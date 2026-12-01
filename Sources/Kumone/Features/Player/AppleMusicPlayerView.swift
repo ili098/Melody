@@ -1628,7 +1628,7 @@ struct PlayerModeSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     // 可用的播放器模式（已排除停用的经典模式）
-    private let availableModes: [NowPlayingMode] = [.appleMusic, .appleMusicStyle, .immersive, .immersiveV2, .vinyl, .minimal]
+    private let availableModes: [NowPlayingMode] = NowPlayingMode.selectableCases
 
     var body: some View {
         NavigationStack {

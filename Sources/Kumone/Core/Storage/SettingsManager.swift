@@ -81,6 +81,18 @@ public enum NowPlayingMode: String, CaseIterable, Identifiable {
 
     public var id: String { rawValue }
 
+    /// 当前对外暴露的选择项。
+    /// 其余模式（沉浸 / 沉浸V2 / 简洁 / 自带 Apple Music）代码保留，只是暂时不列出来。
+    public static var selectableCases: [NowPlayingMode] {
+        #if os(iOS)
+        [.appleMusicStyle, .vinyl]
+        #else
+        [.vinyl, .appleMusic]
+        #endif
+    }
+
+    public static var fallback: NowPlayingMode { selectableCases.first ?? .appleMusic }
+
     public var displayName: String {
         switch self {
         case .vinyl: return String(localized: "黑胶模式")
@@ -685,7 +697,10 @@ final class SettingsManager: ObservableObject {
         autoResumeLastPlayback = defaults.object(forKey: Keys.autoResumeLastPlayback) as? Bool ?? false
         lockScreenDynamicCover = defaults.object(forKey: Keys.lockScreenDynamicCover) as? Bool ?? true
         appearance = defaults.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .auto
-        nowPlayingMode = defaults.string(forKey: Keys.nowPlayingMode).flatMap(NowPlayingMode.init) ?? .appleMusic
+        let storedMode = defaults.string(forKey: Keys.nowPlayingMode)
+            .flatMap(NowPlayingMode.init) ?? NowPlayingMode.fallback
+        nowPlayingMode = NowPlayingMode.selectableCases.contains(storedMode)
+            ? storedMode : NowPlayingMode.fallback
         tabBarStyle = defaults.string(forKey: Keys.tabBarStyle).flatMap(TabBarStyle.init) ?? .default
         customLiquidGlassConfig = (defaults.data(forKey: Keys.customLiquidGlassConfig)
             .flatMap { try? JSONDecoder().decode(LiquidGlassConfig.self, from: $0) })

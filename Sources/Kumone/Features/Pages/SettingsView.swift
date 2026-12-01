@@ -170,8 +170,15 @@ struct SettingsView: View {
                     Text(NowPlayingMode.appleMusic.displayName).tag(NowPlayingMode.appleMusic)
                 }
                 #else
-                Picker("播放页模式", selection: $settings.nowPlayingMode) {
-                    ForEach(NowPlayingMode.allCases) { mode in
+                Picker("播放页模式", selection: Binding(
+                    get: {
+                        NowPlayingMode.selectableCases.contains(settings.nowPlayingMode)
+                            ? settings.nowPlayingMode
+                            : NowPlayingMode.fallback
+                    },
+                    set: { settings.nowPlayingMode = $0 }
+                )) {
+                    ForEach(NowPlayingMode.selectableCases) { mode in
                         Text(mode.displayName).tag(mode)
                     }
                 }
