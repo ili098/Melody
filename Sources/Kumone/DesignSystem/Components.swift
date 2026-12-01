@@ -40,19 +40,13 @@ struct SkeletonCardView: View {
 
 struct SkeletonShelf: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+        VStack(alignment: .leading, spacing: 14) {
             SkeletonView(cornerRadius: 4).frame(width: 120, height: 20)
-            GeometryReader { geometry in
-                let cardSize = Theme.Layout.fittedShelfCardSize(availableWidth: geometry.size.width, leadingInset: 0)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 16) {
-                        ForEach(0..<6, id: \.self) { _ in
-                            SkeletonCardView(size: cardSize)
-                        }
-                    }
+            HStack(spacing: 16) {
+                ForEach(0..<6, id: \.self) { _ in
+                    SkeletonCardView()
                 }
             }
-            .frame(height: Theme.Layout.coverShelfHeight)
         }
     }
 }
@@ -234,14 +228,9 @@ struct MarqueeText: View {
     let text: String
     var fontSize: CGFloat = 13
     var fontWeight: PlatformFont.Weight = .medium
-    /// Takes only the width the text needs, up to what it is offered, so a
-    /// view placed after it follows the text instead of the far edge.
-    var hugsText = false
 
     var body: some View {
-        MarqueeTextView.Representable(
-            text: text, fontSize: fontSize, weight: fontWeight, hugsText: hugsText
-        )
+        MarqueeTextView.Representable(text: text, fontSize: fontSize, weight: fontWeight)
     }
 }
 
@@ -318,14 +307,9 @@ final class MarqueeTextView: PlatformView {
         #endif
     }
 
-    static func textWidth(_ text: String, fontSize: CGFloat, weight: PlatformFont.Weight) -> CGFloat {
-        let font = PlatformFont.systemFont(ofSize: fontSize, weight: weight)
-        return (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
-    }
-
     private func applyText() {
         let font = self.font
-        textWidth = Self.textWidth(text, fontSize: fontSize, weight: weight)
+        textWidth = (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
         for textLayer in [first, second] {
             textLayer.string = text
             textLayer.font = font
@@ -434,24 +418,6 @@ final class MarqueeTextView: PlatformView {
         let text: String
         let fontSize: CGFloat
         let weight: PlatformFont.Weight
-        let hugsText: Bool
-
-        #if os(macOS)
-        func sizeThatFits(_ proposal: ProposedViewSize, nsView: MarqueeTextView, context: Context) -> CGSize? {
-            hugging(proposal)
-        }
-        #else
-        func sizeThatFits(_ proposal: ProposedViewSize, uiView: MarqueeTextView, context: Context) -> CGSize? {
-            hugging(proposal)
-        }
-        #endif
-
-        private func hugging(_ proposal: ProposedViewSize) -> CGSize? {
-            guard hugsText else { return nil }
-            let needed = MarqueeTextView.textWidth(text, fontSize: fontSize, weight: weight)
-            let width = proposal.width.map { min($0, needed) } ?? needed
-            return CGSize(width: width, height: proposal.height ?? fontSize * 1.3)
-        }
 
         #if os(macOS)
         func makeNSView(context: Context) -> MarqueeTextView {
@@ -470,3 +436,4 @@ final class MarqueeTextView: PlatformView {
         #endif
     }
 }
+

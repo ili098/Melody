@@ -38,18 +38,11 @@ struct FMView: View {
         ZStack {
             Platform.windowBackgroundColor
             if let cover = track?.album.picUrl?.resizedImageURL(384) {
-                // Filled over the page without sizing it: a square cover
-                // filling a wide page is taller than the window, and that
-                // height pushed the macOS sidebar up past its top (#227).
-                Color.clear
-                    .overlay {
-                        CachedAsyncImage(url: cover)
-                            .scaledToFill()
-                            .blur(radius: 80)
-                            .opacity(colorScheme == .dark ? 0.45 : 0.3)
-                            .saturation(1.4)
-                    }
-                    .clipped()
+                CachedAsyncImage(url: cover)
+                    .scaledToFill()
+                    .blur(radius: 80)
+                    .opacity(colorScheme == .dark ? 0.45 : 0.3)
+                    .saturation(1.4)
             }
             LinearGradient(
                 colors: [.clear, Platform.windowBackgroundColor.opacity(0.6)],
@@ -185,7 +178,7 @@ struct FMView: View {
             .help("下一首")
 
             if let track {
-                LikeButton(trackID: track.id, size: 16)
+                LikeButton(track: track, size: 16)
                     .frame(width: 48, height: 48)
                     .background(.primary.opacity(0.06), in: Circle())
             }
@@ -199,7 +192,7 @@ struct FMView: View {
                 .foregroundStyle(.tertiary)
             Text("登录后开启私人漫游")
                 .font(.headline)
-            Text("根据你的听歌口味推荐音乐")
+            Text("网易云会根据你的听歌口味推荐音乐")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Button("登录") { openLogin() }

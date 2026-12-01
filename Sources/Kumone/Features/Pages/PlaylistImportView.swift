@@ -1,0 +1,334 @@
+import SwiftUI
+
+struct PlaylistImportView: View {
+    enum Platform: String, CaseIterable, Identifiable {
+        case netease = "网易云"
+        case qq = "QQ音乐"
+        var id: String { rawValue }
+    }
+
+    @State private var platform: Platform = .netease
+    @State private var playlistURL = ""
+    @State private var isLoading = false
+    @State private var importedTracks: [Track] = []
+    @State private var playlistName = ""
+    @State private var errorMessage = ""
+    @State private var showSuccess = false
+
+    var body: some View {
+        Form {
+            Section("选择平台") {
+                Picker("平台", selection: $platform) {
+                    ForEach(Platform.allCases) { p in
+                        Text(p.rawValue).tag(p)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            Section("歌单链接") {
+                TextField("粘贴歌单链接或输入歌单ID", text: $playlistURL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                HStack(spacing: 12) {
+                    Button {
+                        pasteFromClipboard()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Image(systemName: "doc.on.clipboard")
+                            Text("粘贴")
+                            Spacer()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        Task { await importPlaylist() }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if isLoading {
+                                ProgressView()
+                            } else {
+                                Text("解析并导入")
+                                    .foregroundStyle(.blue)
+                            }
+                            Spacer()
+                        }
+                    }
+                    .disabled(playlistURL.trimmingCharacters(in: .whitespaces).isEmpty || isLoading)
+                }
+            }
+
+            if !errorMessage.isEmpty {
+                Section {
+                    Text(errorMessage)
+                        .foregroundStyle(.red)
+                        .font(.caption)
+                }
+            }
+
+            if !importedTracks.isEmpty {
+                Section("已导入 \(importedTracks.count) 首到外部歌单") {
+                    ForEach(Array(importedTracks.prefix(20).enumerated()), id: \.element.id) { idx, track in
+                        HStack(spacing: 10) {
+                            Text("\(idx + 1)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(track.name)
+                                    .font(.subheadline)
+                                    .lineLimit(1)
+                                Text(track.artists.map { $0.name }.joined(separator: " / "))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    if importedTracks.count > 20 {
+                        Text("... 还有 \(importedTracks.count - 20) 首")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section("说明") {
+                Text("支持网易云、QQ音乐歌单链接或ID。导入的歌曲会保存到本地收藏歌单，不依赖平台登录。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("歌单导入")
+        .alert("导入成功", isPresented: $showSuccess) {
+            Button("好的", role: .cancel) {}
+        } message: {
+            Text("已成功导入 \(importedTracks.count) 首歌曲到收藏歌单")
+        }
+    }
+
+    private func pasteFromClipboard() {
+        #if os(iOS)
+        if let text = UIPasteboard.general.string {
+            playlistURL = text
+        }
+        #elseif os(macOS)
+        if let text = NSPasteboard.general.string(forType: .string) {
+            playlistURL = text
+        }
+        #endif
+    }
+
+    private func importPlaylist() async {
+        isLoading = true
+        errorMessage = ""
+        importedTracks = []
+
+        let input = playlistURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else {
+            errorMessage = "请输入歌单链接或ID"
+            isLoading = false
+            return
+        }
+
+        // 先解析短链接（如 163cn.tv），获取真实链接
+        var resolvedInput = input
+        if let shortURL = extractShortURL(from: input) {
+            do {
+                resolvedInput = try await resolveShortURL(shortURL)
+            } catch {
+                errorMessage = "短链接解析失败：\(error.localizedDescription)"
+                isLoading = false
+                return
+            }
+        }
+
+        // 从链接中提取ID
+        let playlistID = extractPlaylistID(from: resolvedInput)
+
+        do {
+            switch platform {
+            case .netease:
+                try await importNeteasePlaylist(id: playlistID)
+            case .qq:
+                try await importQQPlaylist(id: playlistID)
+            }
+        } catch {
+            errorMessage = "导入失败：\(error.localizedDescription)"
+        }
+
+        isLoading = false
+    }
+
+    /// 从输入中提取短链接（如 163cn.tv/xxx）
+    private func extractShortURL(from input: String) -> String? {
+        let patterns = [
+            "https?://163cn\\.tv/[a-zA-Z0-9]+",
+            "https?://t\\.cn/[a-zA-Z0-9]+"
+        ]
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern),
+               let match = regex.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)),
+               let range = Range(match.range, in: input) {
+                return String(input[range])
+            }
+        }
+        return nil
+    }
+
+    /// 解析短链接，跟随重定向获取真实URL
+    private func resolveShortURL(_ shortURL: String) async throws -> String {
+        guard let url = URL(string: shortURL) else { return shortURL }
+        var request = URLRequest(url: url)
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+        // URLSession 会自动跟随重定向，最终的 response.url 就是真实链接
+        let (_, response) = try await URLSession.shared.data(for: request)
+        if let finalURL = response.url?.absoluteString {
+            return finalURL
+        }
+        return shortURL
+    }
+
+    private func extractPlaylistID(from input: String) -> String {
+        // 网易云：https://music.163.com/#/playlist?id=123456
+        // QQ音乐：https://y.qq.com/n/ryqq/playlist/123456
+        // 酷狗PC：https://www.kugou.com/yy/special/single/123456.html
+        // 酷狗移动端：https://m.kugou.com/songlist/gcid_3z1a6y44pz2z0bd/
+        let patterns = [
+            "[?&]id=(\\d+)",
+            "playlist/(\\d+)",
+            "single/(\\d+)",
+            "(gcid_[a-zA-Z0-9]+)"
+        ]
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern),
+               let match = regex.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)),
+               let range = Range(match.range(at: 1), in: input) {
+                return String(input[range])
+            }
+        }
+        // 纯数字ID
+        if input.allSatisfy({ $0.isNumber }) {
+            return input
+        }
+        // gcid 格式
+        if input.hasPrefix("gcid_") {
+            return input
+        }
+        return input
+    }
+
+    // MARK: - 网易云歌单导入
+    private func importNeteasePlaylist(id: String) async throws {
+        guard let playlistID = Int(id) else {
+            errorMessage = "无效的网易云歌单ID"
+            return
+        }
+
+        // 获取歌单详情（包含前部分歌曲）
+        let response = try await NeteaseAPI.playlistDetail(id: playlistID)
+        playlistName = response.playlist.name
+        var tracks = response.playlist.tracks
+
+        // 加载剩余歌曲
+        let trackIds = response.playlist.trackIds.map { $0.id }
+        if tracks.count < trackIds.count {
+            let remaining = Array(trackIds.dropFirst(tracks.count))
+            for chunk in stride(from: 0, to: remaining.count, by: 500) {
+                let ids = Array(remaining.dropFirst(chunk).prefix(500))
+                if let detail = try? await NeteaseAPI.songDetails(ids: ids) {
+                    tracks += detail.songs
+                }
+            }
+        }
+
+        await MainActor.run {
+            let coverURL = tracks.first?.album.picUrl
+            _ = ExternalPlaylistStore.shared.addPlaylist(
+                name: playlistName.isEmpty ? "导入的歌单" : playlistName,
+                sourcePlatform: "wy",
+                coverURL: coverURL,
+                tracks: tracks
+            )
+            importedTracks = tracks
+            showSuccess = true
+        }
+    }
+
+    // MARK: - QQ音乐歌单导入
+    private func importQQPlaylist(id: String) async throws {
+        // QQ音乐歌单详情API
+        let urlStr = "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&disstid=\(id)&format=json"
+        guard let url = URL(string: urlStr) else {
+            errorMessage = "无效的QQ音乐歌单ID"
+            return
+        }
+
+        var request = URLRequest(url: url)
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+        request.setValue("https://y.qq.com/", forHTTPHeaderField: "Referer")
+
+        let (data, _) = try await URLSession.shared.data(for: request)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let cdlist = json["cdlist"] as? [[String: Any]],
+              let cd = cdlist.first,
+              let songList = cd["songlist"] as? [[String: Any]] else {
+            errorMessage = "解析QQ音乐歌单失败"
+            return
+        }
+
+        playlistName = (cd["dissname"] as? String) ?? ""
+
+        var tracks: [Track] = []
+        for item in songList.prefix(500) {
+            guard let songmid = item["songmid"] as? String, !songmid.isEmpty else { continue }
+            let songid = (item["songid"] as? Int) ?? abs(songmid.hashValue)
+            let name = (item["songname"] as? String) ?? ""
+            let interval = (item["interval"] as? Int) ?? 0
+
+            var artists: [ArtistRef] = []
+            if let singerList = item["singer"] as? [[String: Any]] {
+                artists = singerList.map { s in
+                    let sid = (s["id"] as? Int) ?? 0
+                    let sname = (s["name"] as? String) ?? ""
+                    let smid = (s["mid"] as? String) ?? ""
+                    return ArtistRef(id: sid > 0 ? sid : abs(smid.hashValue), name: sname, singerMid: smid.isEmpty ? nil : smid)
+                }
+            }
+
+            let albumName = (item["albumname"] as? String) ?? ""
+            let albumMid = (item["albummid"] as? String) ?? ""
+            let albumID = (item["albumid"] as? Int) ?? 0
+            let picUrl = albumMid.isEmpty ? nil : "https://y.gtimg.cn/music/photo_new/T002R800x800M000\(albumMid).jpg"
+            let album = AlbumRef(id: albumID, name: albumName, picUrl: picUrl, albumMid: albumMid)
+
+            let dict: [String: Any] = [
+                "id": songid, "name": name,
+                "ar": artists.map { ["id": $0.id, "name": $0.name, "singerMid": $0.singerMid ?? ""] },
+                "al": ["id": album.id, "name": album.name, "picUrl": album.picUrl ?? "", "albumMid": album.albumMid ?? ""],
+                "dt": interval * 1000, "alia": [], "tns": [], "fee": 0, "mv": 0, "no": 0,
+                "sourcePlatform": "tx", "platformSongId": songmid
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: dict),
+               let track = try? JSONDecoder().decode(Track.self, from: data) {
+                tracks.append(track)
+            }
+        }
+
+        await MainActor.run {
+            let coverURL = tracks.first?.album.picUrl
+            _ = ExternalPlaylistStore.shared.addPlaylist(
+                name: playlistName.isEmpty ? "导入的QQ音乐歌单" : playlistName,
+                sourcePlatform: "tx",
+                coverURL: coverURL,
+                tracks: tracks
+            )
+            importedTracks = tracks
+            showSuccess = true
+        }
+    }
+
+}

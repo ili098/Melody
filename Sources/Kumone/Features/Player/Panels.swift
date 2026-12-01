@@ -9,6 +9,7 @@ struct LyricsPanel: View {
 
     @State private var activeIndex: Int?
     @State private var isUserScrolling = false
+    @State private var resumeTask: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -83,7 +84,17 @@ struct LyricsPanel: View {
                     activeIndex = nil
                     proxy.scrollTo(0, anchor: .top)
                 }
-                .lyricsScrollTracking(isUserScrolling: $isUserScrolling)
+                .simultaneousGesture(
+                    DragGesture().onChanged { _ in
+                        isUserScrolling = true
+                        resumeTask?.cancel()
+                        resumeTask = Task {
+                            try? await Task.sleep(for: .seconds(3))
+                            guard !Task.isCancelled else { return }
+                            isUserScrolling = false
+                        }
+                    }
+                )
             }
         } else if player.lyrics?.isInstrumental == true {
             EmptyStateView(icon: "music.quarternote.3", title: "纯音乐", subtitle: "请欣赏")
@@ -142,15 +153,14 @@ struct LyricsPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .opacity(isActive ? 1 : 0.75)
-            .blur(radius: isActive || isUserScrolling ? 0 : 0.3)
+            .blur(radius: isActive ? 0 : 0.3)
         }
         .buttonStyle(.plain)
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: isActive)
-        .animation(.easeOut(duration: 0.25), value: isUserScrolling)
     }
 }
 
-// MARK: - Queue panel
+// MARK: - Queue panel (Beans Music 风格)
 
 struct QueuePanel: View {
     @EnvironmentObject private var player: PlayerService
@@ -161,32 +171,24 @@ struct QueuePanel: View {
             Divider().opacity(0.3)
             if let current = player.currentTrack {
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        PlaybackHandoffList()
-                            .padding(.bottom, 6)
+                    LazyVStack(alignment: .leading, spacing: 6) {
                         sectionLabel("正在播放")
                         QueueRow(track: current, isCurrent: true)
 
                         if !player.upcomingTracks.isEmpty {
-                            sectionLabel("即将播放")
+                            sectionLabel(String(format: "接下来 (%d 首)", player.upcomingTracks.count))
                                 .padding(.top, 10)
                             ForEach(Array(player.upcomingTracks.prefix(100).enumerated()),
                                     id: \.offset) { index, track in
-                                QueueRow(track: track, isCurrent: false, upcomingIndex: index)
+                                QueueRow(track: track, isCurrent: false, index: index)
                             }
                         }
                     }
-                    .padding(10)
+                    .padding(12)
                 }
             } else {
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 12) {
-                        PlaybackHandoffList()
-                        EmptyStateView(icon: "list.bullet", title: "播放队列是空的",
-                                       subtitle: "播放一些音乐吧")
-                    }
-                    .padding(10)
-                }
+                EmptyStateView(icon: "music.note.list", title: "播放队列为空",
+                               subtitle: "播放一些音乐吧")
             }
         }
         .frame(width: 340)
@@ -207,6 +209,18 @@ struct QueuePanel: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
             Spacer()
+            Menu {
+                Button(role: .destructive) {
+                    player.clearQueue()
+                } label: {
+                    Label("清空队列", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.trailing, 8)
             Button {
                 player.activePanel = nil
             } label: {
@@ -222,8 +236,8 @@ struct QueuePanel: View {
         .padding(.vertical, 14)
     }
 
-    private func sectionLabel(_ text: LocalizedStringKey) -> some View {
-        Text(text)
+    private func sectionLabel(_ text: String) -> some View {
+        Text(verbatim: text)
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.tertiary)
             .padding(.horizontal, 8)
@@ -234,69 +248,56 @@ struct QueuePanel: View {
 private struct QueueRow: View {
     let track: Track
     let isCurrent: Bool
-    var upcomingIndex: Int? = nil
+    var index: Int = 0
 
     @EnvironmentObject private var player: PlayerService
-    @State private var isHovering = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            Button {
-                guard !isCurrent else { return }
-                if let upcomingIndex { player.jumpToUpcoming(at: upcomingIndex, matching: track.id) }
-                else { player.jumpTo(track) }
-            } label: {
-                HStack(spacing: 10) {
-                    CachedAsyncImage(url: track.album.picUrl?.resizedImageURL(96), animated: false)
-                        .frame(width: 36, height: 36)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(track.name)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(isCurrent ? Theme.accent : .primary)
-                            .lineLimit(1)
-                        Text(track.artistNames)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
+        HStack(spacing: 12) {
+            CachedAsyncImage(url: track.album.picUrl?.resizedImageURL(96), animated: false)
+                .frame(width: 42, height: 42)
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(track.name)
+                    .font(.system(size: 15, weight: isCurrent ? .semibold : .regular))
+                    .foregroundStyle(isCurrent ? Theme.accent : .primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                Text(track.artistNames)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.plain)
-
-            #if os(macOS)
-            TrackDownloadButton(track: track, isVisible: isHovering)
-            #endif
-
-            ZStack {
-                if isCurrent {
-                    PlayingIndicator(animating: player.isPlaying)
-                } else if isHovering {
-                    Button {
-                        if let upcomingIndex { player.removeUpcoming(at: upcomingIndex, matching: track.id) }
-                        else { player.removeFromUpcoming(track) }
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .buttonStyle(.pressable)
-                    .accessibilityLabel("移除")
-                    .help("移除")
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
+            if isCurrent {
+                if player.isPlaying {
+                    PlayingIndicator(animating: true)
                 } else {
-                    Text(Formatters.duration(track.duration))
-                        .font(.system(size: 10.5).monospacedDigit())
-                        .foregroundStyle(.quaternary)
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.accent)
                 }
+            } else {
+                Text(Formatters.duration(track.duration))
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(.tertiary)
+                    .padding(.leading, 4)
             }
-            .frame(width: 32)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(.primary.opacity(isHovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: Theme.Radius.standard))
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .contentShape(Rectangle())
-        .onHover { isHovering = $0 }
+        .onTapGesture {
+            guard !isCurrent else { return }
+            player.jumpTo(track)
+        }
     }
 }

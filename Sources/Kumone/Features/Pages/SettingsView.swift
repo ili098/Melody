@@ -1,141 +1,135 @@
 import SwiftUI
-#if os(macOS)
-import Combine
-#endif
-
-#if os(iOS)
-/// The iOS Settings sheet: its navigation stack, title and 完成 button around
-/// `SettingsView`. Present it from the app's root (`presentSettingsSheet`).
-///
-/// Presented from inside the Library tab, the sheet was re-hosted whenever
-/// the tab view updated, so changing a setting from a pushed page (picking a
-/// sound effect, say) reset the stack and popped the page back to the root.
-/// It also keeps the stack apart from `SettingsView`, which re-renders on
-/// every settings change.
-struct SettingsSheet: View {
-    var titleDisplayMode: NavigationBarItem.TitleDisplayMode = .automatic
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.openDestination) private var openDestination
-    @State private var path: [SettingsView.SettingsPage] = []
-
-    var body: some View {
-        NavigationStack(path: $path) {
-            SettingsView()
-                .navigationTitle("设置")
-                .navigationBarTitleDisplayMode(titleDisplayMode)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("完成") { dismiss() }
-                    }
-                }
-                .navigationDestination(for: SettingsView.SettingsPage.self) { page in
-                    switch page {
-                    case .storage:
-                        StorageSpaceView {
-                            dismiss()
-                            openDestination(.downloaded)
-                        }
-                    case .soundEffects:
-                        SoundEffectsPage()
-                    }
-                }
-        }
-    }
-}
-#endif
 
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsManager
     @EnvironmentObject private var account: AccountStore
-    @Environment(\.openDestination) private var openDestination
-    #if os(macOS)
-    @AppStorage(SettingsManager.Keys.menuBarPlayer) private var showMenuBarPlayer = false
-    @State private var navigationPath: [SettingsPage] = []
-    #endif
-
-    fileprivate enum SettingsPage: Hashable {
-        case storage
-        #if os(iOS)
-        case soundEffects
-        #endif
-        #if os(macOS)
-        case shortcuts
-        #endif
-    }
+    @State private var audioCacheUsage: String = String(localized: "计算中…")
+    @State private var imageCacheUsage: String = String(localized: "计算中…")
+    @State private var cacheError: String?
+    @State private var showLayoutAdjustment = false
+    @State private var showAMLLLyricAdjustment = false
+    @State private var showAppleMusicAMLLLyricAdjustment = false
 
     var body: some View {
-        #if os(macOS)
-        NavigationStack(path: $navigationPath) { settingsForm }
-            .toolbar {
-                if !navigationPath.isEmpty {
-                    ToolbarItem(placement: .navigation) {
-                        Button {
-                            _ = navigationPath.popLast()
-                        } label: {
-                            Label("返回", systemImage: "chevron.backward")
-                        }
-                        .labelStyle(.iconOnly)
-                    }
-                }
-            }
-            .background(SettingsWindowToolbar(onClose: { navigationPath.removeAll() }))
-            .frame(width: 520, height: 620)
-            .overlay(alignment: .top) { SettingsToastOverlay() }
-        #else
-        // Navigation lives in `SettingsSheet`, which observes no settings.
-        settingsForm
-        #endif
-    }
-
-    private var settingsForm: some View {
         Form {
             Section("播放") {
+                Toggle("简洁模式", isOn: $settings.compactSettingsMode)
+                if !settings.compactSettingsMode {
+                    Text("开启后隐藏所有设置项的说明文字，页面更紧凑")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Picker("音质", selection: $settings.audioQuality) {
                     ForEach(AudioQuality.allCases) { quality in
                         Text(quality.displayName).tag(quality)
                     }
                 }
-                Text("无损与 Hi-Res 需要黑胶 VIP，未开通时自动回落到可用音质")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                #if os(iOS)
-                NavigationLink(value: SettingsPage.soundEffects) {
-                    HStack {
-                        Text("音效")
-                        Spacer()
-                        Text(settings.soundEffectPreset.displayName)
+                Toggle("预加载下一首", isOn: $settings.preloadNextTrack)
+                if !settings.compactSettingsMode {
+                    Text("播放5秒后自动预加载下一首歌，切换时秒开不卡顿")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("启动时自动播放上次歌曲", isOn: $settings.autoResumeLastPlayback)
+                if !settings.compactSettingsMode {
+                    Text("打开软件后自动恢复上次未播放完的歌曲")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("断开蓝牙设备自动暂停", isOn: $settings.autoPauseOnRouteChange)
+                if !settings.compactSettingsMode {
+                    Text("断开蓝牙耳机或拔出耳机时自动暂停播放")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("播放暂停淡出淡入", isOn: $settings.fadeEnabled)
+                if !settings.compactSettingsMode {
+                    Text("播放和暂停时音量平滑过渡，避免突然变化")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("播放失败自动切换平台", isOn: $settings.enableSourcePlatformFallback)
+                if !settings.compactSettingsMode {
+                    Text("当前音源播放失败时自动尝试其他平台音源")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("FLAC 精准同步", isOn: $settings.preciseFLAC)
+                if !settings.compactSettingsMode {
+                    Text("播放无损 FLAC 时后台下载到本机并转成无损 PCM，拖动进度条和歌词同步更精准")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if settings.preciseFLAC {
+                    Toggle("精准同步存储", isOn: $settings.preciseSyncStorageEnabled)
+                    if !settings.compactSettingsMode {
+                        Text("开启后切歌不删除下载文件，下次播放直接命中本地缓存，播放更快；超出存储限额自动清理最久未播放的歌曲")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                }
-                .accessibilityValue(settings.soundEffectPreset.displayName)
-                .accessibilityIdentifier("settingsSoundEffectsButton")
-                #endif
-                Toggle("灰色歌曲解锁", isOn: $settings.enableUnblock)
-                Text("无版权或下架歌曲将从已启用音源中匹配播放")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            #if os(macOS)
-
-            AutoMixSettingsSection()
-            #endif
-
-            if settings.enableUnblock {
-                Section {
-                    ForEach(AudioSourceID.allCases, id: \.self) { source in
-                        Toggle(source.displayName, isOn: Binding(
-                            get: { settings.enabledAudioSourceIDs.contains(source) },
-                            set: { isEnabled in
-                                if isEnabled {
-                                    settings.enabledAudioSourceIDs.insert(source)
-                                } else {
-                                    settings.enabledAudioSourceIDs.remove(source)
-                                }
+                    if settings.preciseSyncStorageEnabled {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("最大存储量")
+                                Spacer()
+                                Text("\(settings.preciseSyncStorageMaxGB) GB")
+                                    .foregroundStyle(.secondary)
                             }
-                        ))
+                            Slider(
+                                value: Binding(
+                                    get: { Double(settings.preciseSyncStorageMaxGB) },
+                                    set: { settings.preciseSyncStorageMaxGB = Int($0) }
+                                ),
+                                in: 1...10,
+                                step: 1
+                            )
+                        }
+                        if !settings.compactSettingsMode {
+                            Text("缓存文件超出此容量时，自动删除最久未播放的歌曲")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                } header: {
-                    Text("音源")
+                }
+                NavigationLink {
+                    EqualizerView()
+                } label: {
+                    Text("均衡器")
+                }
+                NavigationLink {
+                    LXSourceManageView()
+                } label: {
+                    Text("自定义音源")
+                }
+                NavigationLink {
+                    LXSourceStatusView()
+                } label: {
+                    Text("音源状态")
+                }
+                if !settings.compactSettingsMode {
+                    Text("激活自定义音源后，所有歌曲（包括网易云歌曲）均通过自定义音源解析播放，不再走网易云官方通道，网易云 VIP 将不生效。无损音质取决于音源脚本实际返回的质量。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("账号") {
+                if let profile = account.profile {
+                    LabeledContent("网易云账号", value: profile.nickname)
+                    Button("退出网易云登录", role: .destructive) {
+                        Task { await AccountStore.shared.logout() }
+                    }
+                } else {
+                    Text("网易云未登录")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("导入外部歌单") {
+                NavigationLink {
+                    PlaylistImportView()
+                } label: {
+                    Text("歌单导入")
                 }
             }
 
@@ -145,18 +139,35 @@ struct SettingsView: View {
                         Text(appearance.displayName).tag(appearance)
                     }
                 }
+                #if os(iOS)
+                Picker("底部栏样式", selection: $settings.tabBarStyle) {
+                    ForEach(TabBarStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                if settings.tabBarStyle == .liquidGlass {
+                    NavigationLink {
+                        LiquidGlassSettingsView()
+                    } label: {
+                        Label("第三方液态玻璃调节", systemImage: "slider.horizontal.3")
+                    }
+                    Text("iOS 26 及以上系统建议保持默认底部栏样式即可。第三方液态玻璃基于 Metal 自定义渲染，可能造成较明显的性能损失和滑动卡顿，低配设备尤其明显。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                #endif
                 #if os(macOS)
                 // macOS only renders two now-playing layouts — 黑胶 and the
                 // regular page; the iOS 沉浸/简洁 options all fall back to the
                 // regular page here, so offering four was misleading (#105).
-                // Map any non-vinyl value onto 经典模式 so a stored default (e.g.
+                // Map any non-vinyl value onto Apple Music so a stored default (e.g.
                 // 沉浸模式) still shows a valid selection.
                 Picker("播放页模式", selection: Binding(
-                    get: { settings.nowPlayingMode == .vinyl ? .vinyl : .classic },
+                    get: { settings.nowPlayingMode == .vinyl ? .vinyl : .appleMusic },
                     set: { settings.nowPlayingMode = $0 }
                 )) {
                     Text(NowPlayingMode.vinyl.displayName).tag(NowPlayingMode.vinyl)
-                    Text(NowPlayingMode.classic.displayName).tag(NowPlayingMode.classic)
+                    Text(NowPlayingMode.appleMusic.displayName).tag(NowPlayingMode.appleMusic)
                 }
                 #else
                 Picker("播放页模式", selection: $settings.nowPlayingMode) {
@@ -164,24 +175,425 @@ struct SettingsView: View {
                         Text(mode.displayName).tag(mode)
                     }
                 }
-                Picker("横屏播放页样式", selection: $settings.landscapeNowPlayingStyle) {
-                    ForEach(LandscapeNowPlayingStyle.allCases) { style in
-                        Text(style.displayName).tag(style)
-                    }
-                }
-                Text("iPhone 横放或 iPad 打开播放页时使用；竖屏仍按上面的「播放页模式」")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                #endif
-                Toggle("点击封面打开专辑", isOn: $settings.openAlbumOnArtworkClick)
-                #if os(iOS)
-                Toggle("左滑歌词查看评论", isOn: $settings.swipeToComments)
-                Text("关闭后仍可在播放页菜单中「查看评论」")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 #endif
                 Toggle("显示歌词翻译", isOn: $settings.showLyricsTranslation)
+                Toggle("显示 VIP 歌曲标识", isOn: $settings.showVIPBadge)
                 Toggle("逐字歌词（卡拉OK）", isOn: $settings.verbatimLyrics)
+                Toggle("动态封面", isOn: $settings.dynamicCoverEnabled)
+                if !settings.compactSettingsMode {
+                    Text("仅 Apple Music 和沉浸模式 V2 生效，需登录网易云账号")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("锁屏动态封面", isOn: $settings.lockScreenDynamicCover)
+                if !settings.compactSettingsMode {
+                    Text("iOS 18+ 锁屏显示动态封面（歌曲有动态封面时生效）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("锁屏沉浸封面", isOn: $settings.lockScreenImmersiveArtwork)
+                if !settings.compactSettingsMode {
+                    Text("iOS 26+ 锁屏全屏沉浸封面，支持动态封面循环播放")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("强制 120Hz 高刷新率", isOn: $settings.forceHighRefresh)
+                if !settings.compactSettingsMode {
+                    Text("强制界面以 80-120Hz 高刷新率运行，滑动更流畅（可能增加耗电）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("Apple Music 使用 AMLL", isOn: $settings.appleMusicUseAMLL)
+                if !settings.compactSettingsMode {
+                    Text("开启后 Apple Music 模式使用 AMLL 流动背景和逐字扫光歌词，关闭则恢复原版")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if settings.nowPlayingMode == .appleMusic {
+                    Picker("Apple Music 背景模式", selection: $settings.appleMusicBackgroundMode) {
+                        ForEach(SettingsManager.AppleMusicBackgroundMode.allCases, id: \.self) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    if !settings.compactSettingsMode {
+                        Text("设置 Apple Music 播放器的背景为暗色或浅色")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    // MARK: Apple Music AMLL歌词调整（独立设置，和沉浸模式v2分开）
+                    if settings.appleMusicUseAMLL {
+                        Divider()
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showAppleMusicAMLLLyricAdjustment.toggle()
+                            }
+                        } label: {
+                            HStack {
+                                Text("AMLL歌词调整")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: showAppleMusicAMLLLyricAdjustment ? "chevron.up" : "chevron.down")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+
+                        if showAppleMusicAMLLLyricAdjustment {
+                            // 歌词顶部位置
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text("歌词顶部位置")
+                                    Spacer()
+                                    Text("\(settings.appleMusicAmllLyricTop)px")
+                                        .foregroundStyle(.secondary)
+                                }
+                                Slider(value: Binding(
+                                    get: { Double(settings.appleMusicAmllLyricTop) },
+                                    set: { settings.appleMusicAmllLyricTop = Int($0) }
+                                ), in: 50...400, step: 5)
+                            }
+                            .padding(.top, 4)
+
+                            // 歌词底部位置
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text("歌词底部位置")
+                                    Spacer()
+                                    Text("\(settings.appleMusicAmllLyricBottom)px")
+                                        .foregroundStyle(.secondary)
+                                }
+                                Slider(value: Binding(
+                                    get: { Double(settings.appleMusicAmllLyricBottom) },
+                                    set: { settings.appleMusicAmllLyricBottom = Int($0) }
+                                ), in: 100...500, step: 5)
+                            }
+
+                            // 歌词左右位置
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text("歌词左右位置")
+                                    Spacer()
+                                    Text(settings.appleMusicAmllLyricHorizontal > 0 ? "+\(settings.appleMusicAmllLyricHorizontal)" : "\(settings.appleMusicAmllLyricHorizontal)")
+                                        .foregroundStyle(.secondary)
+                                }
+                                Slider(value: Binding(
+                                    get: { Double(settings.appleMusicAmllLyricHorizontal) },
+                                    set: { settings.appleMusicAmllLyricHorizontal = Int($0) }
+                                ), in: -200...200, step: 5)
+                            }
+
+                            // 歌词字号
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text("歌词字号")
+                                    Spacer()
+                                    Text("\(settings.appleMusicAmllFontSize)pt")
+                                        .foregroundStyle(.secondary)
+                                }
+                                Slider(value: Binding(
+                                    get: { Double(settings.appleMusicAmllFontSize) },
+                                    set: { settings.appleMusicAmllFontSize = Int($0) }
+                                ), in: 14...40, step: 1)
+                            }
+                            .padding(.top, 4)
+
+                            // 歌词字重
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text("歌词字重")
+                                    Spacer()
+                                    Text("\(settings.appleMusicAmllFontWeight)")
+                                        .foregroundStyle(.secondary)
+                                }
+                                Slider(value: Binding(
+                                    get: { Double(settings.appleMusicAmllFontWeight) },
+                                    set: { settings.appleMusicAmllFontWeight = Int($0) }
+                                ), in: 100...900, step: 100)
+                            }
+
+                            // 歌词字体
+                            Picker("歌词字体", selection: Binding(
+                                get: { settings.appleMusicAmllFontFamily },
+                                set: { settings.appleMusicAmllFontFamily = $0 }
+                            )) {
+                                Text("系统默认").tag("")
+                                Text("黑体 PingFang").tag("PingFang SC")
+                                Text("SF粗体").tag("SF Pro Display")
+                                if !settings.appleMusicAmllFontFamily.isEmpty,
+                                   settings.appleMusicAmllFontFamily != "PingFang SC",
+                                   settings.appleMusicAmllFontFamily != "SF Pro Display" {
+                                    Text("自定义").tag(settings.appleMusicAmllFontFamily)
+                                }
+                            }
+                        }
+                    }
+                }
+                if settings.nowPlayingMode == .immersiveV2 {
+                    Text("沉浸模式V2使用 AMLL 流动背景和逐字扫光歌词")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    // 播放页背景模式：流动背景 / 静态背景
+                    Picker("播放页背景", selection: $settings.amllBackgroundMode) {
+                        ForEach(SettingsManager.AMLLBackgroundMode.allCases, id: \.self) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    if settings.amllBackgroundMode == .flowing {
+                        Text("AMLL 流动渐变背景 + 逐字扫光歌词")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("静止渐变背景 + AMLL 逐字扫光歌词")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    // MARK: AMLL歌词调整
+                    Divider()
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showAMLLLyricAdjustment.toggle()
+                        }
+                    } label: {
+                        HStack {
+                            Text("AMLL歌词调整")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: showAMLLLyricAdjustment ? "chevron.up" : "chevron.down")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    if showAMLLLyricAdjustment {
+                        // 歌词顶部位置
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("歌词顶部位置")
+                                Spacer()
+                                Text("\(settings.amllLyricTop)px")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(
+                                get: { Double(settings.amllLyricTop) },
+                                set: { settings.amllLyricTop = Int($0) }
+                            ), in: 50...400, step: 5)
+                        }
+                        .padding(.top, 4)
+
+                        // 歌词底部位置
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("歌词底部位置")
+                                Spacer()
+                                Text("\(settings.amllLyricBottom)px")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(
+                                get: { Double(settings.amllLyricBottom) },
+                                set: { settings.amllLyricBottom = Int($0) }
+                            ), in: 100...500, step: 5)
+                        }
+
+                        // 歌词左右位置
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("歌词左右位置")
+                                Spacer()
+                                Text(settings.amllLyricHorizontal > 0 ? "+\(settings.amllLyricHorizontal)" : "\(settings.amllLyricHorizontal)")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(
+                                get: { Double(settings.amllLyricHorizontal) },
+                                set: { settings.amllLyricHorizontal = Int($0) }
+                            ), in: -200...200, step: 5)
+                        }
+
+                        // 歌词字号
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("歌词字号")
+                                Spacer()
+                                Text("\(settings.amllFontSize)pt")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(
+                                get: { Double(settings.amllFontSize) },
+                                set: { settings.amllFontSize = Int($0) }
+                            ), in: 14...40, step: 1)
+                        }
+
+                        // 歌词字重
+                        Picker("歌词字重", selection: Binding(
+                            get: { settings.amllFontWeight },
+                            set: { settings.amllFontWeight = $0 }
+                        )) {
+                            Text("常规").tag(400)
+                            Text("中等").tag(500)
+                            Text("半粗").tag(600)
+                            Text("粗体").tag(700)
+                            Text("特粗").tag(800)
+                            Text("超粗").tag(900)
+                        }
+
+                        // 歌词字体
+                        Picker("歌词字体", selection: Binding(
+                            get: { settings.amllFontFamily },
+                            set: { settings.amllFontFamily = $0 }
+                        )) {
+                            Text("系统默认").tag("")
+                            Text("黑体").tag("PingFang SC")
+                            Text("SF粗体").tag("SF Pro Display")
+                            if !settings.amllFontFamily.isEmpty,
+                               settings.amllFontFamily != "PingFang SC",
+                               settings.amllFontFamily != "SF Pro Display" {
+                                Text("自定义").tag(settings.amllFontFamily)
+                            }
+                        }
+                    }
+
+                    // MARK: 沉浸模式V2参数调整
+                    Divider()
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showLayoutAdjustment.toggle()
+                        }
+                    } label: {
+                        HStack {
+                            Text("沉浸模式V2参数调整")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: showLayoutAdjustment ? "chevron.up" : "chevron.down")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    if showLayoutAdjustment {
+                        // 大封面顶部偏移
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("大封面上下位置")
+                                Spacer()
+                                Text(settings.playerArtworkTopOffset > 0 ? "+\(settings.playerArtworkTopOffset)" : "\(settings.playerArtworkTopOffset)")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(
+                                get: { Double(settings.playerArtworkTopOffset) },
+                                set: { settings.playerArtworkTopOffset = Int($0) }
+                            ), in: -300...300, step: 5)
+                        }
+
+                        // 大封面尺寸
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("大封面尺寸")
+                                Spacer()
+                                Text(String(format: "%.0f%%", settings.playerArtworkScale * 100))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(
+                                get: { settings.playerArtworkScale },
+                                set: { settings.playerArtworkScale = $0 }
+                            ), in: 0.7...1.3, step: 0.05)
+                        }
+
+                        // 歌曲信息与封面间距
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("歌曲信息与封面间距")
+                                Spacer()
+                                Text("\(settings.playerTrackInfoSpacing)px")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(
+                                get: { Double(settings.playerTrackInfoSpacing) },
+                                set: { settings.playerTrackInfoSpacing = Int($0) }
+                            ), in: 0...60, step: 2)
+                        }
+
+                        // 控制区域底部偏移
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("控制条上下位置")
+                                Spacer()
+                                Text(settings.playerControlsBottomOffset > 0 ? "+\(settings.playerControlsBottomOffset)" : "\(settings.playerControlsBottomOffset)")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(
+                                get: { Double(settings.playerControlsBottomOffset) },
+                                set: { settings.playerControlsBottomOffset = Int($0) }
+                            ), in: -200...200, step: 5)
+                        }
+
+                        // 歌曲信息上下偏移
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("歌曲信息上下位置")
+                                Spacer()
+                                Text(settings.playerTrackInfoTopOffset > 0 ? "+\(settings.playerTrackInfoTopOffset)" : "\(settings.playerTrackInfoTopOffset)")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(
+                                get: { Double(settings.playerTrackInfoTopOffset) },
+                                set: { settings.playerTrackInfoTopOffset = Int($0) }
+                            ), in: -300...300, step: 5)
+                        }
+
+                        // 左侧歌曲信息左右偏移
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("歌曲名/歌手左右位置")
+                                Spacer()
+                                Text(settings.playerTrackInfoLeftOffset > 0 ? "+\(settings.playerTrackInfoLeftOffset)" : "\(settings.playerTrackInfoLeftOffset)")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(
+                                get: { Double(settings.playerTrackInfoLeftOffset) },
+                                set: { settings.playerTrackInfoLeftOffset = Int($0) }
+                            ), in: -200...200, step: 5)
+                        }
+
+                        // 右侧按钮左右偏移
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("爱心/更多按钮左右位置")
+                                Spacer()
+                                Text(settings.playerTrackInfoRightOffset > 0 ? "+\(settings.playerTrackInfoRightOffset)" : "\(settings.playerTrackInfoRightOffset)")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(
+                                get: { Double(settings.playerTrackInfoRightOffset) },
+                                set: { settings.playerTrackInfoRightOffset = Int($0) }
+                            ), in: -200...200, step: 5)
+                        }
+
+                        // 键盘弹出时迷你播放器位置
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("键盘弹出迷你播放器位置")
+                                Spacer()
+                                Text(settings.keyboardMiniPlayerOffset > 0 ? "+\(settings.keyboardMiniPlayerOffset)" : "\(settings.keyboardMiniPlayerOffset)")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(
+                                get: { Double(settings.keyboardMiniPlayerOffset) },
+                                set: { settings.keyboardMiniPlayerOffset = Int($0) }
+                            ), in: -300...300, step: 5)
+                            Text("正数上移，负数下移，调到键盘上方合适位置")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 Picker("日文歌词读音", selection: $settings.lyricsAnnotation) {
                     ForEach(LyricsAnnotation.allCases) { annotation in
                         Text(annotation.displayName).tag(annotation)
@@ -222,113 +634,151 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 #endif
+                NavigationLink {
+                    BottomBarSettingsView()
+                } label: {
+                    Text("底部栏页面显示")
+                }
             }
 
             Section("存储") {
-                NavigationLink(value: SettingsPage.storage) {
-                    Label("存储空间", systemImage: "internaldrive")
+                NavigationLink {
+                    DataBackupView()
+                } label: {
+                    Text("数据备份")
                 }
-            }
-
-            #if os(macOS)
-            Section("通用") {
-                Toggle("在菜单栏显示", isOn: $showMenuBarPlayer)
-                NavigationLink(value: SettingsPage.shortcuts) {
-                    Label("快捷键", systemImage: "keyboard")
-                }
-            }
-            #endif
-
-            SyncSettingsSection()
-
-            Section("账号") {
-                if let profile = account.profile {
-                    LabeledContent("当前账号", value: profile.nickname)
-                    Button("退出登录", role: .destructive) {
-                        Task {
-                            do { try await AccountStore.shared.logout() }
-                            catch { ToastCenter.shared.show(error.localizedDescription) }
-                        }
-                    }
-                } else {
-                    Text("未登录")
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if showsUpdateControls {
-                Section("更新") {
-                    Toggle("启动时自动检查更新", isOn: $settings.autoCheckUpdates)
-                    Text("关闭后启动不再自动弹出更新提示，仍可手动检查更新")
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(
+                        "歌曲缓存",
+                        isOn: Binding(
+                            get: { settings.enableAudioCache },
+                            set: { enabled in
+                                settings.enableAudioCache = enabled
+                                if enabled {
+                                    Task { await enforceAudioCacheLimit() }
+                                }
+                            }
+                        )
+                    )
+                    Text("关闭后将不读取或缓存歌曲")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    #if os(iOS)
-                    if DistributionChannel.current == .sideload {
-                        Button {
-                            IOSUpdater.shared.check(interactive: true)
-                        } label: {
-                            Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
+                    if settings.enableAudioCache {
+                        Slider(
+                            value: Binding(
+                                get: { Double(settings.audioCacheSizeMB) },
+                                set: { settings.audioCacheSizeMB = Int($0.rounded()) }
+                            ),
+                            in: Double(SettingsManager.audioCacheSizeRangeMB.lowerBound)...Double(
+                                SettingsManager.audioCacheSizeRangeMB.upperBound
+                            ),
+                            step: Double(SettingsManager.audioCacheSizeStepMB)
+                        )
+                        HStack {
+                            Text("100 MB")
+                            Spacer()
+                            Text("1 GB")
                         }
-                        Text("装有 TrollStore（巨魔）可在应用内一键自动安装；否则可下载 IPA 用侧载工具重装（登录状态与设置保留）")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                     }
-                    #endif
+                    HStack {
+                        Text("\(audioCacheUsage) / \(audioCacheLimit)")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("清理") {
+                            Task { await clearAudioCache() }
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("图片缓存")
+                    HStack {
+                        HStack(spacing: 4) {
+                            Text("已占用")
+                            Text(imageCacheUsage)
+                        }
+                        .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("清理") {
+                            Task { await clearImageCache() }
+                        }
+                    }
+                }
+                if let cacheError {
+                    Text(cacheError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
                 }
             }
 
-            Section {
-                VStack(spacing: 2) {
-                    Text("Kumone")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Text(appVersionAndBuild)
-                        .font(.caption2)
-                        .monospacedDigit()
-                        .foregroundStyle(.tertiary)
+            Section("关于") {
+                LabeledContent("版本", value: appVersion)
+                LabeledContent("二次修改开发者", value: "Well")
+
+                // 使用免责声明入口（无图标，仅文字 + 右侧箭头）
+                NavigationLink {
+                    DisclaimerDetailView()
+                } label: {
+                    Text("使用免责声明")
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 24)
-                .padding(.bottom, 32)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(appVersionAccessibilityLabel)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+
+                // 开发者说明（基于 Kumone 二次修改）
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("本软件基于 Kumone 开源项目二次修改开发，在原有基础上新增了多项功能。")
+                        .font(.footnote)
+                        .fontWeight(.bold)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HStack(spacing: 5) {
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.pink)
+                        Text("鸣谢：感谢 Kumone 开源项目提供的优秀基础框架")
+                            .font(.footnote)
+                            .fontWeight(.bold)
+                            .foregroundStyle(.primary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            Section("调试") {
+                Toggle("启用调试日志", isOn: $settings.debugLogEnabled)
+                if settings.debugLogEnabled {
+                    NavigationLink {
+                        DebugLogView()
+                    } label: {
+                        HStack {
+                            Text("查看调试日志")
+                            Spacer()
+                            Text("\(DebugLogger.shared.logs.count)条")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Text("记录 LX 音源请求、QRC 逐字歌词、播放状态等，用于排查问题")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
         #if os(macOS)
-        .navigationDestination(for: SettingsPage.self) { page in
-            Group {
-                switch page {
-                case .storage:
-                    StorageSpaceView {
-                        openDestination(.downloaded)
-                    }
-                case .shortcuts:
-                    ShortcutSettingsView()
-                }
-            }
-            .navigationBarBackButtonHidden()
-            .toolbar(removing: .title)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    switch page {
-                    case .storage: Text("存储空间").font(.headline)
-                    case .shortcuts: Text("快捷键").font(.headline)
-                    }
-                }
-            }
-        }
+        .frame(width: 440, height: 600)
         #endif
-    }
-
-    /// Sparkle on macOS; on iOS only sideload builds carry an updater.
-    private var showsUpdateControls: Bool {
-        #if os(iOS)
-        return DistributionChannel.current.allowsSelfUpdate
+        .task {
+            await refreshCacheUsage()
+            await enforceAudioCacheLimit()
+        }
+        #if os(macOS)
+        .onChange(of: settings.audioCacheSizeMB) { _, _ in
+            Task { await enforceAudioCacheLimit() }
+        }
         #else
-        return true
+        .onChange(of: settings.audioCacheSizeMB) { _ in
+            Task { await enforceAudioCacheLimit() }
+        }
         #endif
     }
 
@@ -336,79 +786,87 @@ struct SettingsView: View {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
     }
 
-    private var appBuild: String? {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+    private var audioCacheLimit: String {
+        ByteCountFormatter.string(
+            fromByteCount: Int64(settings.audioCacheSizeMB) * 1_000_000,
+            countStyle: .file
+        )
     }
 
-    /// "0.1.0 (2)": version, then build in brackets, both read from the bundle.
-    private var appVersionAndBuild: String {
-        guard let build = appBuild, !build.isEmpty else { return appVersion }
-        return "\(appVersion) (\(build))"
-    }
-
-    private var appVersionAccessibilityLabel: String {
-        if let build = appBuild, !build.isEmpty {
-            return "Kumone, version \(appVersion), build \(build)"
+    private func refreshCacheUsage() async {
+        do {
+            audioCacheUsage = (try await AudioCache.shared.usage()).formatted
+        } catch {
+            cacheError = error.localizedDescription
         }
-        return "Kumone, version \(appVersion)"
+        do {
+            imageCacheUsage = (try await ImageCache.shared.usage()).formatted
+        } catch {
+            cacheError = error.localizedDescription
+        }
     }
 
+    private func enforceAudioCacheLimit() async {
+        guard settings.enableAudioCache else { return }
+        do {
+            try await AudioCache.shared.enforce(maximumSizeMB: settings.audioCacheSizeMB)
+            await refreshCacheUsage()
+        } catch {
+            cacheError = error.localizedDescription
+        }
+    }
+
+    private func clearAudioCache() async {
+        do {
+            try await AudioCache.shared.clear()
+            ToastCenter.shared.show(String(localized: "歌曲缓存已清除"))
+            await refreshCacheUsage()
+        } catch {
+            cacheError = error.localizedDescription
+        }
+    }
+
+    private func clearImageCache() async {
+        do {
+            try await ImageCache.shared.clear()
+            ToastCenter.shared.show(String(localized: "图片缓存已清除"))
+            await refreshCacheUsage()
+        } catch {
+            cacheError = error.localizedDescription
+        }
+    }
 }
 
-#if os(macOS)
-private struct SettingsToastOverlay: View {
-    @ObservedObject private var toasts = ToastCenter.shared
+// MARK: - 底部栏设置
+
+/// 底部栏页面显示设置：可隐藏推荐/精选/漫游/搜索，"我的"强制显示不可隐藏。
+struct BottomBarSettingsView: View {
+    @EnvironmentObject private var settings: SettingsManager
 
     var body: some View {
-        Group {
-            if let toast = toasts.current {
-                ToastView(toast: toast)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .padding(.top, 12)
-                    .accessibilityAddTraits(.updatesFrequently)
+        Form {
+            Section {
+                Toggle("推荐", isOn: Binding(
+                    get: { !settings.hideHomeTab },
+                    set: { settings.hideHomeTab = !$0 }
+                ))
+                Toggle("精选", isOn: Binding(
+                    get: { !settings.hideExploreTab },
+                    set: { settings.hideExploreTab = !$0 }
+                ))
+                Toggle("漫游", isOn: Binding(
+                    get: { !settings.hideFmTab },
+                    set: { settings.hideFmTab = !$0 }
+                ))
+                Toggle("搜索", isOn: Binding(
+                    get: { !settings.hideSearchTab },
+                    set: { settings.hideSearchTab = !$0 }
+                ))
+            } footer: {
+                Text("关闭后该页面将从底部栏隐藏。「我的」为固定入口，不可隐藏。若当前所在页面被隐藏，将自动切换到第一个可见页面。")
             }
         }
-        .animation(.spring(duration: 0.3), value: toasts.current)
-        .allowsHitTesting(false)
+        .navigationTitle("底部栏页面显示")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
-
-/// Keep navigation and the title in the native, compact titlebar toolbar.
-/// Settings scenes retain their view state when closed, so reset the path here.
-struct SettingsWindowToolbar: NSViewRepresentable {
-    let onClose: () -> Void
-
-    func makeNSView(context: Context) -> ToolbarHost {
-        let view = ToolbarHost()
-        view.onClose = onClose
-        return view
-    }
-
-    func updateNSView(_ nsView: ToolbarHost, context: Context) {
-        nsView.onClose = onClose
-        nsView.updateToolbar()
-    }
-
-    final class ToolbarHost: NSView {
-        var onClose: () -> Void = {}
-        private var closeObserver: AnyCancellable?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            closeObserver = window.map { window in
-                NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
-                    .sink { [weak self] _ in self?.onClose() }
-            }
-            updateToolbar()
-        }
-
-        func updateToolbar() {
-            guard let window, window.toolbarStyle != .unifiedCompact else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let window = self?.window, window.toolbarStyle != .unifiedCompact else { return }
-                window.toolbarStyle = .unifiedCompact
-            }
-        }
-    }
-}
-#endif

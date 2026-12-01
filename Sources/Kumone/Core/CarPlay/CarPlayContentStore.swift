@@ -5,7 +5,7 @@
 import Foundation
 
 /// Backs the CarPlay templates with playlist / toplist / track data.
-/// Track lists and discovery data have a short TTL; local playback remains shared with the phone.
+/// Each fetcher has a built-in ~5-minute TTL so we don't pound the API on every tab switch.
 @MainActor
 final class CarPlayContentStore {
 
@@ -34,51 +34,16 @@ final class CarPlayContentStore {
     private var officialFetchedAt: Date = .distantPast
     private var chineseFetchedAt: Date = .distantPast
     private var toplistsFetchedAt: Date = .distantPast
-    private var radarFetchedAt: Date = .distantPast
-    private var albumsFetchedAt: Date = .distantPast
-    private var artistsFetchedAt: Date = .distantPast
     private var dailyFetchedAt: Date = .distantPast
     private var recentsFetchedAt: Date = .distantPast
     private var cloudFetchedAt: Date = .distantPast
-    private let resolveTracks: (PlayContext) async throws -> [Track]
-    private let isOnline: @MainActor () -> Bool
+    private var radarFetchedAt: Date = .distantPast
+    private var albumsFetchedAt: Date = .distantPast
+    private var artistsFetchedAt: Date = .distantPast
 
     /// Custom TTL constructor (defaults to 5 minutes; tests can pass a shorter value).
-    init(ttl: TimeInterval = 300,
-         resolveTracks: @escaping (PlayContext) async throws -> [Track] = { try await PlayerService.shared.resolve($0)?.tracks ?? [] },
-         isOnline: @escaping @MainActor () -> Bool = { DownloadManager.shared.network.connected }) {
+    init(ttl: TimeInterval = 300) {
         self.ttl = ttl
-        self.resolveTracks = resolveTracks
-        self.isOnline = isOnline
-    }
-
-    /// A reload works on its own snapshot, retaining TTLs across network changes.
-    func copyForReload() -> CarPlayContentStore {
-        let copy = CarPlayContentStore(ttl: ttl, resolveTracks: resolveTracks, isOnline: isOnline)
-        copy.recommendPlaylists = recommendPlaylists
-        copy.highQualityPlaylists = highQualityPlaylists
-        copy.hotPlaylists = hotPlaylists
-        copy.officialPlaylists = officialPlaylists
-        copy.chinesePlaylists = chinesePlaylists
-        copy.toplists = toplists
-        copy.dailyTracks = dailyTracks
-        copy.recentsTracks = recentsTracks
-        copy.cloudTracks = cloudTracks
-        copy.radarPlaylists = radarPlaylists
-        copy.newAlbums = newAlbums
-        copy.topArtists = topArtists
-        copy.recommendFetchedAt = recommendFetchedAt
-        copy.curatedFetchedAt = curatedFetchedAt
-        copy.officialFetchedAt = officialFetchedAt
-        copy.chineseFetchedAt = chineseFetchedAt
-        copy.toplistsFetchedAt = toplistsFetchedAt
-        copy.radarFetchedAt = radarFetchedAt
-        copy.albumsFetchedAt = albumsFetchedAt
-        copy.artistsFetchedAt = artistsFetchedAt
-        copy.dailyFetchedAt = dailyFetchedAt
-        copy.recentsFetchedAt = recentsFetchedAt
-        copy.cloudFetchedAt = cloudFetchedAt
-        return copy
     }
 
     // MARK: - Recommend
@@ -90,14 +55,14 @@ final class CarPlayContentStore {
         if !force, Date().timeIntervalSince(recommendFetchedAt) < ttl, !recommendPlaylists.isEmpty { return }
 
         if loggedIn {
-            async let recommend = try? MusicAPI.recommendResource()
-            async let personalized = try? MusicAPI.personalizedPlaylists(limit: 30)
+            async let recommend = try? NeteaseAPI.recommendResource()
+            async let personalized = try? NeteaseAPI.personalizedPlaylists(limit: 30)
             let head = await recommend ?? []
             let tail = await personalized ?? []
             var seen = Set<Int>()
             recommendPlaylists = (head + tail).filter { seen.insert($0.id).inserted }
         } else {
-            recommendPlaylists = (try? await MusicAPI.personalizedPlaylists(limit: 30)) ?? []
+            recommendPlaylists = (try? await NeteaseAPI.personalizedPlaylists(limit: 30)) ?? []
         }
         recommendFetchedAt = Date()
     }
@@ -109,8 +74,8 @@ final class CarPlayContentStore {
         if !force, Date().timeIntervalSince(curatedFetchedAt) < ttl,
            !highQualityPlaylists.isEmpty, !hotPlaylists.isEmpty { return }
 
-        async let hq = (try? await MusicAPI.highQualityPlaylists(limit: 50))?.playlists ?? []
-        async let hot = (try? await MusicAPI.topPlaylists(category: "全部", limit: 50))?.playlists ?? []
+        async let hq = (try? await NeteaseAPI.highQualityPlaylists(limit: 50))?.playlists ?? []
+        async let hot = (try? await NeteaseAPI.topPlaylists(category: "全部", limit: 50))?.playlists ?? []
         highQualityPlaylists = await hq
         hotPlaylists = await hot
         curatedFetchedAt = Date()
@@ -121,14 +86,14 @@ final class CarPlayContentStore {
     /// Official playlists — backs the "Official" chip in the App's Curated tab.
     func fetchOfficialPlaylists(force: Bool = false) async {
         if !force, Date().timeIntervalSince(officialFetchedAt) < ttl, !officialPlaylists.isEmpty { return }
-        officialPlaylists = (try? await MusicAPI.topPlaylists(category: "官方", limit: 30))?.playlists ?? []
+        officialPlaylists = (try? await NeteaseAPI.topPlaylists(category: "官方", limit: 30))?.playlists ?? []
         officialFetchedAt = Date()
     }
 
     /// Chinese playlists — backs the "Chinese" chip in the App's Curated tab.
     func fetchChinesePlaylists(force: Bool = false) async {
         if !force, Date().timeIntervalSince(chineseFetchedAt) < ttl, !chinesePlaylists.isEmpty { return }
-        chinesePlaylists = (try? await MusicAPI.topPlaylists(category: "华语", limit: 30))?.playlists ?? []
+        chinesePlaylists = (try? await NeteaseAPI.topPlaylists(category: "华语", limit: 30))?.playlists ?? []
         chineseFetchedAt = Date()
     }
 
@@ -138,7 +103,7 @@ final class CarPlayContentStore {
     func fetchToplists(force: Bool = false) async {
         if !force, Date().timeIntervalSince(toplistsFetchedAt) < ttl, !toplists.isEmpty { return }
 
-        toplists = (try? await MusicAPI.toplists()) ?? []
+        toplists = (try? await NeteaseAPI.toplists()) ?? []
         toplistsFetchedAt = Date()
     }
 
@@ -147,57 +112,54 @@ final class CarPlayContentStore {
     /// Loads the daily-recommend tracks. Login-only — logged-out callers get an
     /// empty array right away so we don't waste a request on a guaranteed 401.
     func fetchDailyTracks(loggedIn: Bool, force: Bool = false) async {
-        guard loggedIn else { dailyTracks = []; dailyFetchedAt = .distantPast; return }
-        if !force, Date().timeIntervalSince(dailyFetchedAt) < ttl { return }
-        let online = isOnline()
-        if let tracks = try? await resolveTracks(.daily), !Task.isCancelled {
-            dailyTracks = tracks
-            if online && isOnline() { dailyFetchedAt = Date() }
-        }
+        guard loggedIn else { dailyTracks = []; return }
+        if !force, Date().timeIntervalSince(dailyFetchedAt) < ttl, !dailyTracks.isEmpty { return }
+        dailyTracks = (try? await NeteaseAPI.dailyRecommendSongs()) ?? []
+        dailyFetchedAt = Date()
     }
 
     // MARK: - Recently played
 
-    /// Loads the account's 最近播放 list, newest first, as plain `[Track]`.
+    /// Loads the all-time recently-played tracks. We unwrap `.song` on each
+    /// `PlayRecordItem` so callers get a plain `[Track]`.
     func fetchRecentsTracks(loggedIn: Bool, force: Bool = false) async {
-        guard loggedIn else { recentsTracks = []; recentsFetchedAt = .distantPast; return }
-        if !force, Date().timeIntervalSince(recentsFetchedAt) < ttl { return }
-        let online = isOnline()
-        if let tracks = try? await resolveTracks(.recents), !Task.isCancelled {
-            recentsTracks = tracks
-            if online && isOnline() { recentsFetchedAt = Date() }
+        guard loggedIn, let uid = AccountStore.shared.profile?.userId else {
+            recentsTracks = []
+            return
         }
+        if !force, Date().timeIntervalSince(recentsFetchedAt) < ttl, !recentsTracks.isEmpty { return }
+        recentsTracks = (try? await NeteaseAPI.playRecords(uid: uid, week: false))?.map(\.song) ?? []
+        recentsFetchedAt = Date()
     }
 
     // MARK: - Cloud disk
 
-    /// Uses the same cloud track metadata and local fallback as phone playback.
+    /// Loads cloud-disk tracks, capped at 300 to match the upper bound that
+    /// `trackListTemplate` renders anyway (no point pulling more).
     func fetchCloudTracks(loggedIn: Bool, force: Bool = false) async {
-        guard loggedIn else { cloudTracks = []; cloudFetchedAt = .distantPast; return }
-        if !force, Date().timeIntervalSince(cloudFetchedAt) < ttl { return }
-        let online = isOnline()
-        if let tracks = try? await resolveTracks(.cloud), !Task.isCancelled {
-            cloudTracks = tracks
-            if online && isOnline() { cloudFetchedAt = Date() }
-        }
+        guard loggedIn else { cloudTracks = []; return }
+        if !force, Date().timeIntervalSince(cloudFetchedAt) < ttl, !cloudTracks.isEmpty { return }
+        cloudTracks = (try? await NeteaseAPI.cloudSongs(limit: 300, offset: 0))?
+            .data?.compactMap(\.simpleSong) ?? []
+        cloudFetchedAt = Date()
     }
 
     // MARK: - Radar playlists
 
     /// Loads the four fixed-ID personalized radar playlists (login-only).
-    /// The service names the radar playlists in the form "<seed-track intro>|Personal Radar", so we split on `|`
+    /// NetEase names the radar playlists in the form "<seed-track intro>|Personal Radar", so we split on `|`
     /// to peel off the "Personal Radar" subtitle and keep the rest as the title.
     func fetchRadarPlaylists(loggedIn: Bool, force: Bool = false) async {
         guard loggedIn else { radarPlaylists = []; return }
         if !force, Date().timeIntervalSince(radarFetchedAt) < ttl, !radarPlaylists.isEmpty { return }
         let ids = CarPlayRadarPlaylist.ids
-        let briefs = await withTaskGroup(of: (Int, MusicAPI.PlaylistBrief.Body?).self) { group in
+        let briefs = await withTaskGroup(of: (Int, NeteaseAPI.PlaylistBrief.Body?).self) { group in
             for id in ids {
                 group.addTask {
-                    (id, try? await MusicAPI.playlistBrief(id: id))
+                    (id, try? await NeteaseAPI.playlistBrief(id: id))
                 }
             }
-            var byID: [Int: MusicAPI.PlaylistBrief.Body] = [:]
+            var byID: [Int: NeteaseAPI.PlaylistBrief.Body] = [:]
             for await (id, brief) in group {
                 if let brief { byID[id] = brief }
             }
@@ -206,7 +168,7 @@ final class CarPlayContentStore {
         radarPlaylists = ids.compactMap { id in
             guard let brief = briefs[id] else { return nil }
             let parts = (brief.name ?? "").components(separatedBy: "|")
-            let title = parts.count > 1 ? parts.last! : (brief.name ?? String(localized: "雷达歌单"))
+            let title = parts.count > 1 ? parts.last! : (brief.name ?? "雷达歌单")
             let subtitle = parts.count > 1 ? parts.dropLast().joined(separator: "|") : nil
             return CarPlayRadarPlaylist(id: id, title: title, subtitle: subtitle, coverURL: brief.coverImgUrl)
         }
@@ -218,7 +180,7 @@ final class CarPlayContentStore {
     /// Loads the latest albums (first 20).
     func fetchNewAlbums(force: Bool = false) async {
         if !force, Date().timeIntervalSince(albumsFetchedAt) < ttl, !newAlbums.isEmpty { return }
-        newAlbums = (try? await MusicAPI.newAlbums(limit: 20)) ?? []
+        newAlbums = (try? await NeteaseAPI.newAlbums(limit: 20)) ?? []
         albumsFetchedAt = Date()
     }
 
@@ -229,7 +191,7 @@ final class CarPlayContentStore {
     /// the same — otherwise the same faces show up every time the user opens CarPlay.
     func fetchTopArtists(force: Bool = false) async {
         if !force, Date().timeIntervalSince(artistsFetchedAt) < ttl, !topArtists.isEmpty { return }
-        let artists = (try? await MusicAPI.topArtists()) ?? []
+        let artists = (try? await NeteaseAPI.topArtists()) ?? []
         topArtists = Array(artists.shuffled().prefix(6))
         artistsFetchedAt = Date()
     }

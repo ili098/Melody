@@ -7,8 +7,6 @@ enum TrackRowStyle {
     case albumTrack
     /// Compact with artwork, no album column (artist hot songs, panels).
     case compact
-
-    var desktopRowHeight: CGFloat { self == .albumTrack ? 46 : 52 }
 }
 
 enum RecommendationContext {
@@ -28,48 +26,23 @@ struct TrackRow: View {
     /// Set when the row lives inside a user's own playlist (enables 删除).
     var removableFromPlaylistID: Int?
     var onRemoved: (() -> Void)?
-    var onRecommendationReplaced: ((Track) -> Void)?
+    var onRecommendationReduced: ((Track) -> Void)?
     let onPlay: () -> Void
 
     @EnvironmentObject private var player: PlayerService
     @EnvironmentObject private var account: AccountStore
+    @EnvironmentObject private var settings: SettingsManager
     @Environment(\.openDestination) private var openDestination
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @ScaledMetric(relativeTo: .body) private var compactArtworkSize: CGFloat = 48
     @ScaledMetric(relativeTo: .body) private var compactRowHeight: CGFloat = 64
     @ScaledMetric(relativeTo: .body) private var compactAlbumRowHeight: CGFloat = 50
-    // Native cells retain this view graph when rebound to another song. Scope
-    // transient state and asynchronous completions to the song they belong to.
-    @State private var hoveredTrackID: Int?
-    @State private var addToPlaylistTrack: Track?
-    @State private var commentsTrack: Track?
-    @State private var replacingRecommendationIDs: Set<Int> = []
-    /// Only this track's download state, so another row's transfer cannot
-    /// re-evaluate this body four times a second.
-    @ObservedObject private var downloadState: TrackDownloadState
-
-    init(track: Track, index: Int, style: TrackRowStyle = .full, playability: TrackPlayability = .playable,
-         trailingText: String? = nil, removableFromPlaylistID: Int? = nil, onRemoved: (() -> Void)? = nil,
-         onRecommendationReplaced: ((Track) -> Void)? = nil, onPlay: @escaping () -> Void) {
-        self.track = track
-        self.index = index
-        self.style = style
-        self.playability = playability
-        self.trailingText = trailingText
-        self.removableFromPlaylistID = removableFromPlaylistID
-        self.onRemoved = onRemoved
-        self.onRecommendationReplaced = onRecommendationReplaced
-        self.onPlay = onPlay
-        _downloadState = ObservedObject(wrappedValue: DownloadManager.shared.trackState(for: track.id))
-    }
+    @State private var isHovering = false
+    @State private var showAddToPlaylist = false
+    @State private var isReducingRecommendation = false
 
     private var isCurrent: Bool { player.currentTrack?.id == track.id }
-    private var isHovering: Bool { hoveredTrackID == track.id }
-    private var isReplacingRecommendation: Bool { replacingRecommendationIDs.contains(track.id) }
-    private var isOffline: Bool { downloadState.isOffline }
-    private var isPlayable: Bool { playability == .playable || isOffline }
-    private var needsNetwork: Bool { downloadState.needsNetwork }
+    private var isPlayable: Bool { playability == .playable }
     private var showsArtwork: Bool { style != .albumTrack }
 
     private var hidesLeadingIndex: Bool {
@@ -82,8 +55,7 @@ struct TrackRow: View {
 
     private var isCompact: Bool {
         #if os(iOS)
-        return LayoutSizeClass.isCompact(horizontal: horizontalSizeClass, vertical: verticalSizeClass,
-                                         fallback: UIDevice.current.userInterfaceIdiom == .phone)
+        return UIDevice.current.userInterfaceIdiom == .phone || horizontalSizeClass == .compact
         #else
         return false
         #endif
@@ -111,7 +83,7 @@ struct TrackRow: View {
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
-                    if track.fee == 1 {
+                    if track.fee == 1, settings.showVIPBadge {
                         VIPBadge()
                     }
                 }
@@ -141,7 +113,7 @@ struct TrackRow: View {
                 }
             }
 
-            if let reason = playability.reason, !isOffline {
+            if let reason = playability.reason {
                 Text(reason)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.tertiary)
@@ -157,49 +129,34 @@ struct TrackRow: View {
             }
 
             likeAndDuration
-                .padding(.leading, isCompact ? 12 : 0)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, isCompact ? 6 : 5)
-        // Keep the row and its virtual scroll extent in agreement (#3).
+        // Fixed row height keeps lazy-stack height estimation exact,
+        // preventing scroll-offset jumps in long lists (#3).
         .frame(height: rowHeight)
-        .opacity(isPlayable && !needsNetwork ? 1 : 0.45)
+        .opacity(isPlayable ? 1 : 0.45)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous)
                 .fill(isHovering ? Color.primary.opacity(0.06) : .clear)
         )
         .contentShape(Rectangle())
         .onHover { hovering in
-            // Scrolling moves many rows beneath the pointer. Avoid starting a
-            // new implicit animation for every row crossed during a scroll.
-            hoveredTrackID = hovering ? track.id : nil
+            withAnimation(AppAnimation.quick) { isHovering = hovering }
         }
         #if os(macOS)
         .onTapGesture(count: 2) {
-            playSelectedTrack()
+            if isPlayable { onPlay() }
         }
         #else
         .onTapGesture {
-            playSelectedTrack()
+            if isPlayable { onPlay() }
         }
         #endif
         .contextMenu { contextMenuItems }
-        .sheet(item: $addToPlaylistTrack) { selectedTrack in
-            AddToPlaylistSheet(track: selectedTrack)
+        .sheet(isPresented: $showAddToPlaylist) {
+            AddToPlaylistSheet(track: track)
         }
-        .sheet(item: $commentsTrack) { selectedTrack in
-            SongCommentsView(track: selectedTrack)
-        }
-        .onChange(of: track.id) { _ in
-            hoveredTrackID = nil
-            addToPlaylistTrack = nil
-            commentsTrack = nil
-        }
-    }
-
-    private func playSelectedTrack() {
-        if needsNetwork { ToastCenter.shared.show(String(localized: "此歌曲需要联网播放")) }
-        else if isPlayable { onPlay() }
     }
 
     @ViewBuilder
@@ -272,7 +229,12 @@ struct TrackRow: View {
                         Text(" / ")
                     }
                     Button {
-                        openDestination(.artist(artist.id))
+                        if let mid = artist.singerMid, !mid.isEmpty {
+                            let summary = ArtistSummary(id: artist.id, name: artist.name, picUrl: nil, sourcePlatform: "tx", singerMid: mid)
+                            openDestination(.artistWithMid(artist.id, mid, summary))
+                        } else {
+                            openDestination(.artist(artist.id))
+                        }
                     } label: {
                         Text(artist.name)
                     }
@@ -289,9 +251,9 @@ struct TrackRow: View {
 
     private var rowHeight: CGFloat {
         if style == .albumTrack {
-            return isCompact ? compactAlbumRowHeight : style.desktopRowHeight
+            return isCompact ? compactAlbumRowHeight : 46
         }
-        return isCompact ? compactRowHeight : style.desktopRowHeight
+        return isCompact ? compactRowHeight : 52
     }
 
     @ViewBuilder
@@ -317,18 +279,9 @@ struct TrackRow: View {
 
     private var likeAndDuration: some View {
         HStack(spacing: 8) {
-            #if os(macOS)
-            // A saved track already keeps the button visible through its own state.
-            TrackDownloadButton(track: track, isVisible: isHovering)
-                // Keep download confirmation and in-flight button state bound
-                // to their original song without replacing the whole row.
-                .id(track.id)
-            #else
-            TrackDownloadButton(track: track, isVisible: false)
-            #endif
-            let liked = account.isLiked(track.id)
+            let liked = account.isLiked(track: track)
             Button {
-                Task { await account.toggleLike(trackID: track.id) }
+                Task { await account.toggleLike(trackID: track.id, track: track) }
             } label: {
                 Image(systemName: liked ? "heart.fill" : "heart")
                     .font(.system(size: 12))
@@ -347,23 +300,22 @@ struct TrackRow: View {
     @ViewBuilder
     private var contextMenuItems: some View {
         Button("播放") { onPlay() }
-        TrackDownloadActions(track: track)
         Button("下一首播放") {
             player.addToPlayNext(track)
         }
         Divider()
-        let liked = account.isLiked(track.id)
+        let liked = account.isLiked(track: track)
         Button(liked ? String(localized: "从「我喜欢」中移除") : String(localized: "添加到「我喜欢」")) {
-            Task { await account.toggleLike(trackID: track.id) }
+            Task { await account.toggleLike(trackID: track.id, track: track) }
         }
         Button("收藏到歌单…") {
-            addToPlaylistTrack = track
+            showAddToPlaylist = true
         }
         if let pid = removableFromPlaylistID {
             Button("从歌单中删除", role: .destructive) {
                 Task {
                     do {
-                        try await MusicAPI.playlistTracks(op: "del", playlistID: pid, trackIDs: [track.id])
+                        try await NeteaseAPI.playlistTracks(op: "del", playlistID: pid, trackIDs: [track.id])
                         onRemoved?()
                         ToastCenter.shared.show(String(localized: "已从歌单中删除"))
                     } catch {
@@ -372,28 +324,25 @@ struct TrackRow: View {
                 }
             }
         }
-        if !account.isLiked(track.id), let onRecommendationReplaced {
-            Button(String(localized: "不感兴趣")) {
-                guard !isReplacingRecommendation else { return }
-                let trackID = track.id
-                replacingRecommendationIDs.insert(trackID)
+        #if os(macOS)
+        if !account.isLiked(track: track), let onRecommendationReduced {
+            Button(String(localized: "减少推荐"), role: .destructive) {
+                guard !isReducingRecommendation else { return }
+                isReducingRecommendation = true
                 Task {
-                    defer { replacingRecommendationIDs.remove(trackID) }
+                    defer { isReducingRecommendation = false }
                     do {
-                        let replacement = try await MusicAPI.dislikeRecommendedSong(id: track.id)
-                        onRecommendationReplaced(replacement)
+                        let replacement = try await NeteaseAPI.dislikeRecommendedSong(id: track.id)
+                        onRecommendationReduced(replacement)
                         ToastCenter.shared.show(String(localized: "已减少推荐"))
                     } catch {
                         ToastCenter.shared.show(error.localizedDescription)
                     }
                 }
             }
-            .disabled(isReplacingRecommendation)
+            .disabled(isReducingRecommendation)
         }
-        TrackBlacklistMenu(track: track)
-        SongCommentsMenuButton(track: track) {
-            commentsTrack = track
-        }
+        #endif
         Divider()
         if track.album.id > 0 {
             Button("查看专辑") {
@@ -402,12 +351,20 @@ struct TrackRow: View {
         }
         ForEach(track.artists.filter { $0.id > 0 && !$0.name.isEmpty }.prefix(3)) { artist in
             Button("查看歌手：\(artist.name)") {
-                openDestination(.artist(artist.id))
+                if let mid = artist.singerMid, !mid.isEmpty {
+                    let summary = ArtistSummary(id: artist.id, name: artist.name, picUrl: nil, sourcePlatform: "tx", singerMid: mid)
+                    openDestination(.artistWithMid(artist.id, mid, summary))
+                } else {
+                    openDestination(.artist(artist.id))
+                }
             }
         }
         Divider()
+        Button("同名搜索") {
+            openDestination(.search(track.name))
+        }
         Button("复制链接") {
-            Platform.copyToPasteboard(string: Upstream.songPageURL(id: track.id)?.absoluteString ?? "")
+            Platform.copyToPasteboard(string: "https://music.163.com/#/song?id=\(track.id)")
             ToastCenter.shared.show(String(localized: "链接已复制"))
         }
     }
@@ -600,16 +557,6 @@ final class SpectrumBarsView: PlatformView {
 // MARK: - Track list
 
 struct TrackListView: View {
-    enum Layout {
-        case stack
-        #if os(macOS)
-        /// One reusable native table cell, retaining the complete playback queue.
-        case singleRow(Int)
-        #endif
-    }
-
-    private let rowSpacing: CGFloat = 1
-
     let tracks: [Track]
     var style: TrackRowStyle = .full
     var privileges: [Int: TrackPrivilege] = [:]
@@ -619,90 +566,40 @@ struct TrackListView: View {
     var removableFromPlaylistID: Int?
     var onRemoved: ((Track) -> Void)?
     var recommendationContext: RecommendationContext?
-    var onRecommendationReplaced: ((Track, Track) -> Void)?
-    var selection: Binding<Set<Int>>?
-    var layout: Layout = .stack
-    /// What a row tap plays, starting at that row; defaults to `tracks`. A
-    /// search shows a subset but passes the whole list, so a result plays in
-    /// its place in the playlist rather than as a queue of matches.
-    var queue: [Track]?
+    var onRecommendationReduced: ((Track, Track) -> Void)?
 
-    // Playback state belongs to TrackRow; the list only starts playback.
-    private let player = PlayerService.shared
+    @EnvironmentObject private var player: PlayerService
     @EnvironmentObject private var account: AccountStore
 
-    @ViewBuilder
     var body: some View {
-        switch layout {
-        case .stack:
-            LazyVStack(spacing: rowSpacing) { rows(in: tracks.indices) }
-        #if os(macOS)
-        case .singleRow(let index):
-            // The native table already provides one reusable cell. A keyed
-            // ForEach here would discard the entire row graph on every reuse.
-            row(at: index)
-        #endif
-        }
-    }
-
-    private func rows(in range: Range<Int>) -> some View {
-        ForEach(range.map { (index: $0, track: tracks[$0]) }, id: \.track.id) { index, _ in
-            row(at: index)
-        }
-    }
-
-    private func row(at index: Int) -> some View {
-        let track = tracks[index]
-        let recommendationHandler = onRecommendationReplaced
-        let row = TrackRow(
-            track: track,
-            index: style == .albumTrack ? (track.trackNo > 0 ? track.trackNo : index + 1) : index + 1,
-            style: style,
-            playability: playability(of: track),
-            removableFromPlaylistID: removableFromPlaylistID,
-            onRemoved: { onRemoved?(track) },
-            onRecommendationReplaced: recommendationContext == nil || recommendationHandler == nil
-                ? nil
-                : { replacement in recommendationHandler?(track, replacement) }
-        ) {
-            player.play(tracks: playableTracks, source: source, startAt: track,
-                        context: context)
-        }
-        return VStack(spacing: 0) {
-            if let selection {
-                let selected = selection.wrappedValue.contains(track.id)
-                Button {
-                    if selected { selection.wrappedValue.remove(track.id) }
-                    else { selection.wrappedValue.insert(track.id) }
-                } label: {
-                    HStack(spacing: 0) {
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 20))
-                            .foregroundStyle(selected ? Theme.accent : Color.secondary)
-                            .frame(width: 32)
-                        row.disabled(true).allowsHitTesting(false).accessibilityHidden(true)
-                    }
-                    .contentShape(Rectangle())
-                    .background(Theme.accent.opacity(selected ? 0.07 : 0), in: RoundedRectangle(cornerRadius: Theme.Radius.standard))
+        LazyVStack(spacing: 1) {
+            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                let recommendationHandler = onRecommendationReduced
+                TrackRow(
+                    track: track,
+                    index: style == .albumTrack ? (track.trackNo > 0 ? track.trackNo : index + 1) : index + 1,
+                    style: style,
+                    playability: playability(of: track),
+                    removableFromPlaylistID: removableFromPlaylistID,
+                    onRemoved: { onRemoved?(track) },
+                    onRecommendationReduced: recommendationContext == nil || recommendationHandler == nil
+                        ? nil
+                        : { replacement in recommendationHandler?(track, replacement) }
+                ) {
+                    player.play(tracks: playableTracks, source: source, startAt: track,
+                                context: context)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("\(track.name), \(track.artistNames)"))
-                .accessibilityValue(selected ? Text("已选择") : Text("未选择"))
-                .accessibilityIdentifier("select-download-\(track.id)")
-            } else { row }
+            }
         }
     }
 
     private var playableTracks: [Track] {
-        (queue ?? tracks).filter { playability(of: $0) == .playable }
+        tracks.filter { playability(of: $0) == .playable }
     }
 
     private func playability(of track: Track) -> TrackPlayability {
-        // Read, not observed: each row watches its own download state, so a
-        // transfer elsewhere must not rebuild the whole list.
-        if DownloadManager.shared.offlineTracksByID[track.id] != nil { return .playable }
-        // With unblock enabled, gray tracks resolve from third-party sources.
-        if SettingsManager.shared.canResolveUnblockedTracks { return .playable }
+        // 有激活的 LX 自定义音源时，所有歌曲都可播放（通过音源获取地址）
+        if LXSourceStore.shared.activeSourceID != nil { return .playable }
         return track.playability(
             privilege: privileges[track.id],
             isLoggedIn: account.isLoggedIn,
@@ -720,25 +617,12 @@ struct AddToPlaylistSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var newName = ""
     @State private var creating = false
-    @State private var busyPlaylistID: Int?
-    @State private var statusMessage: String?
-
-    private var isBusy: Bool { creating || busyPlaylistID != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("收藏到歌单")
                 .font(.headline)
                 .padding(16)
-            if let statusMessage {
-                Text(statusMessage)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
-                    .accessibilityIdentifier("addToPlaylistStatus")
-            }
             Divider().opacity(0.4)
             if account.createdPlaylists.isEmpty {
                 EmptyStateView(icon: "music.note.list", title: "还没有创建歌单")
@@ -764,21 +648,12 @@ struct AddToPlaylistSheet: View {
                                             .foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    if busyPlaylistID == playlist.id {
-                                        ProgressView()
-                                            .controlSize(.small)
-                                    }
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.interactiveRow)
-                            // The sheet hands first responder to this row on
-                            // open, and macOS 27 draws its blue focus ring
-                            // there before a key has been pressed (#97).
-                            .noFocusRing()
-                            .disabled(isBusy)
                         }
                     }
                     .padding(8)
@@ -792,7 +667,7 @@ struct AddToPlaylistSheet: View {
                 Button("创建并收藏") {
                     createAndAdd()
                 }
-                .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty || isBusy)
+                .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty || creating)
             }
             .padding(12)
         }
@@ -800,79 +675,34 @@ struct AddToPlaylistSheet: View {
     }
 
     private func add(to playlist: PlaylistSummary) {
-        guard !isBusy else { return }
-        statusMessage = nil
-        busyPlaylistID = playlist.id
         Task {
-            defer { busyPlaylistID = nil }
             do {
-                try await MusicAPI.playlistTracks(op: "add", playlistID: playlist.id, trackIDs: [track.id])
-                await finishSuccess(playlistName: playlist.name)
+                try await NeteaseAPI.playlistTracks(op: "add", playlistID: playlist.id, trackIDs: [track.id])
+                ToastCenter.shared.show(String(localized: "已收藏到「\(playlist.name)」"))
+                await account.refreshLibrary()
+                dismiss()
             } catch {
-                await finishFailure(error)
+                ToastCenter.shared.show(error.localizedDescription)
             }
         }
     }
 
     private func createAndAdd() {
         let name = newName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, !isBusy else { return }
-        statusMessage = nil
+        guard !name.isEmpty else { return }
         creating = true
         Task {
             defer { creating = false }
             do {
-                if let id = try await MusicAPI.createPlaylist(name: name, isPrivate: false) {
-                    try await MusicAPI.playlistTracks(op: "add", playlistID: id, trackIDs: [track.id])
-                    await finishSuccess(playlistName: name)
+                if let id = try await NeteaseAPI.createPlaylist(name: name, isPrivate: false) {
+                    try await NeteaseAPI.playlistTracks(op: "add", playlistID: id, trackIDs: [track.id])
+                    ToastCenter.shared.show(String(localized: "已收藏到「\(name)」"))
+                    await account.refreshLibrary()
+                    dismiss()
                 }
             } catch {
-                await finishFailure(error)
+                ToastCenter.shared.show(error.localizedDescription)
             }
         }
-    }
-
-    @MainActor
-    private func finishSuccess(playlistName: String) async {
-        let message = String(localized: "已收藏到「\(playlistName)」")
-        // Dismiss first so the toast is not trapped behind this sheet or the
-        // Now Playing cover (see #182).
-        dismiss()
-        ToastCenter.shared.show(message)
-        await account.refreshLibrary()
-    }
-
-    @MainActor
-    private func finishFailure(_ error: Error) async {
-        if PlaylistAddError.isAlreadyInPlaylist(error) {
-            let message = String(localized: "歌单中已有此歌曲")
-            dismiss()
-            ToastCenter.shared.show(message)
-            return
-        }
-        let message = error.localizedDescription
-        statusMessage = message
-        ToastCenter.shared.show(message)
-    }
-}
-
-enum PlaylistAddError {
-    /// NetEase (and mirrored clients) report an already-present track with a
-    /// business code or a Chinese/English "already exists" message.
-    static func isAlreadyInPlaylist(_ error: Error) -> Bool {
-        if case MusicAPIError.business(_, let message) = error,
-           let message, looksLikeDuplicate(message) {
-            return true
-        }
-        return looksLikeDuplicate(error.localizedDescription)
-    }
-
-    private static func looksLikeDuplicate(_ text: String) -> Bool {
-        let lowered = text.lowercased()
-        return text.contains("重复")
-            || text.contains("已存在")
-            || text.contains("已在歌单")
-            || lowered.contains("already")
-            || lowered.contains("duplicate")
     }
 }

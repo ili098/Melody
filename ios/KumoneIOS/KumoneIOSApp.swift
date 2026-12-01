@@ -3,18 +3,15 @@ import KumoneIOSFeature
 
 @main
 struct KumoneIOSApp: App {
-    @UIApplicationDelegateAdaptor(DownloadAppDelegate.self) private var downloadDelegate
+    init() {
+        // 强制中文本地化，确保系统控件（搜索取消按钮等）显示中文
+        UserDefaults.standard.set(["zh_CN", "zh-Hans", "en"], forKey: "AppleLanguages")
+    }
+
     var body: some Scene {
         WindowGroup {
             IOSMainWindow()
         }
-    }
-}
-
-final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
-    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
-                     completionHandler: @escaping () -> Void) {
-        OfflineDownloadEvents.handleBackgroundSession(identifier: identifier, completion: completionHandler)
     }
 }
 

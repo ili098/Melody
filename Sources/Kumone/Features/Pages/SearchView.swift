@@ -12,18 +12,37 @@ final class SearchViewModel: ObservableObject {
         var id: String { rawValue }
     }
 
+    enum Platform: String, CaseIterable, Identifiable {
+        case netease = "网易云"
+        case qq = "QQ音乐"
+        case kugou = "酷狗"
+
+        var id: String { rawValue }
+    }
+
     var query: String
-    @Published var tab: Tab = .all
+    @Published var tab: Tab = .all {
+        didSet {
+            // 模块切换时清空已加载标签，强制重新搜索
+            loadedTabs.removeAll()
+        }
+    }
+    @Published var platform: Platform = .netease {
+        didSet {
+            // 平台切换时清空已加载标签和所有结果，强制重新搜索
+            loadedTabs.removeAll()
+            songs = []
+            artists = []
+            albums = []
+            playlists = []
+        }
+    }
     @Published var songs: [Track] = []
     @Published var artists: [ArtistSummary] = []
     @Published var albums: [AlbumSummary] = []
     @Published var playlists: [PlaylistSummary] = []
+    @Published var isLoading = false
     @Published var loadedTabs: Set<Tab> = []
-    @Published private var loadingTabs: Set<Tab> = []
-    /// Bumped on every query change so responses to an older query are dropped.
-    private var generation = 0
-
-    var isLoading: Bool { !loadingTabs.isEmpty }
 
     init(query: String) {
         self.query = query
@@ -32,9 +51,17 @@ final class SearchViewModel: ObservableObject {
     func setQuery(_ newQuery: String) {
         guard newQuery != query else { return }
         query = newQuery
-        generation &+= 1
         loadedTabs.removeAll()
-        loadingTabs.removeAll()
+        songs = []
+        artists = []
+        albums = []
+        playlists = []
+    }
+
+    func setPlatform(_ newPlatform: Platform) {
+        guard newPlatform != platform else { return }
+        platform = newPlatform
+        loadedTabs.removeAll()
         songs = []
         artists = []
         albums = []
@@ -45,47 +72,68 @@ final class SearchViewModel: ObservableObject {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         guard !loadedTabs.contains(tab) else { return }
-        let requestGeneration = generation
+        isLoading = true
+        defer { isLoading = false }
         loadedTabs.insert(tab)
-        loadingTabs.insert(tab)
-        defer {
-            if generation == requestGeneration { loadingTabs.remove(tab) }
-        }
 
-        // A failed request leaves the tab unloaded so submitting again retries
-        // instead of keeping an empty result for this query.
         switch tab {
         case .all:
-            async let songsTask = try? MusicAPI.search(trimmed, type: .songs, limit: 12)
-            async let artistsTask = try? MusicAPI.search(trimmed, type: .artists, limit: 10)
-            async let albumsTask = try? MusicAPI.search(trimmed, type: .albums, limit: 10)
-            async let playlistsTask = try? MusicAPI.search(trimmed, type: .playlists, limit: 10)
-            let (songResult, artistResult, albumResult, playlistResult) =
-                await (songsTask, artistsTask, albumsTask, playlistsTask)
-            guard generation == requestGeneration else { return }
-            songs = songResult?.songs ?? []
-            artists = artistResult?.artists ?? []
-            albums = albumResult?.albums ?? []
-            playlists = playlistResult?.playlists ?? []
-            if songResult == nil || artistResult == nil || albumResult == nil || playlistResult == nil {
-                loadedTabs.remove(tab)
+            if platform == .qq {
+                async let songsTask = try? QQMusicAPI.searchSongs(trimmed, limit: 12)
+                async let artistsTask = try? QQMusicAPI.searchArtists(trimmed, limit: 10)
+                async let albumsTask = try? QQMusicAPI.searchAlbums(trimmed, limit: 10)
+                songs = await songsTask ?? []
+                artists = await artistsTask ?? []
+                albums = await albumsTask ?? []
+                playlists = []
+            } else if platform == .kugou {
+                async let songsTask = try? KugouAPI.searchSongs(trimmed, limit: 12)
+                async let artistsTask = try? KugouAPI.searchArtists(trimmed, limit: 10)
+                async let albumsTask = try? KugouAPI.searchAlbums(trimmed, limit: 10)
+                songs = await songsTask ?? []
+                artists = await artistsTask ?? []
+                albums = await albumsTask ?? []
+                playlists = []
+            } else {
+                async let songsTask = try? NeteaseAPI.search(trimmed, type: .songs, limit: 12)
+                async let artistsTask = try? NeteaseAPI.search(trimmed, type: .artists, limit: 10)
+                async let albumsTask = try? NeteaseAPI.search(trimmed, type: .albums, limit: 10)
+                async let playlistsTask = try? NeteaseAPI.search(trimmed, type: .playlists, limit: 10)
+                songs = (await songsTask)?.songs ?? []
+                artists = (await artistsTask)?.artists ?? []
+                albums = (await albumsTask)?.albums ?? []
+                playlists = (await playlistsTask)?.playlists ?? []
             }
         case .songs:
-            let result = try? await MusicAPI.search(trimmed, type: .songs, limit: 100)
-            guard generation == requestGeneration else { return }
-            if let result { songs = result.songs ?? songs } else { loadedTabs.remove(tab) }
+            if platform == .qq {
+                songs = (try? await QQMusicAPI.searchSongs(trimmed, limit: 50)) ?? songs
+            } else if platform == .kugou {
+                songs = (try? await KugouAPI.searchSongs(trimmed, limit: 50)) ?? songs
+            } else {
+                songs = (try? await NeteaseAPI.search(trimmed, type: .songs, limit: 100))?.songs ?? songs
+            }
         case .artists:
-            let result = try? await MusicAPI.search(trimmed, type: .artists, limit: 50)
-            guard generation == requestGeneration else { return }
-            if let result { artists = result.artists ?? artists } else { loadedTabs.remove(tab) }
+            if platform == .qq {
+                artists = (try? await QQMusicAPI.searchArtists(trimmed, limit: 50)) ?? artists
+            } else if platform == .kugou {
+                artists = (try? await KugouAPI.searchArtists(trimmed, limit: 50)) ?? artists
+            } else {
+                artists = (try? await NeteaseAPI.search(trimmed, type: .artists, limit: 50))?.artists ?? artists
+            }
         case .albums:
-            let result = try? await MusicAPI.search(trimmed, type: .albums, limit: 50)
-            guard generation == requestGeneration else { return }
-            if let result { albums = result.albums ?? albums } else { loadedTabs.remove(tab) }
+            if platform == .qq {
+                albums = (try? await QQMusicAPI.searchAlbums(trimmed, limit: 50)) ?? albums
+            } else if platform == .kugou {
+                albums = (try? await KugouAPI.searchAlbums(trimmed, limit: 50)) ?? albums
+            } else {
+                albums = (try? await NeteaseAPI.search(trimmed, type: .albums, limit: 50))?.albums ?? albums
+            }
         case .playlists:
-            let result = try? await MusicAPI.search(trimmed, type: .playlists, limit: 50)
-            guard generation == requestGeneration else { return }
-            if let result { playlists = result.playlists ?? playlists } else { loadedTabs.remove(tab) }
+            if platform == .qq || platform == .kugou {
+                playlists = []
+            } else {
+                playlists = (try? await NeteaseAPI.search(trimmed, type: .playlists, limit: 50))?.playlists ?? playlists
+            }
         }
     }
 }
@@ -93,6 +141,8 @@ final class SearchViewModel: ObservableObject {
 struct SearchView: View {
     @StateObject private var model: SearchViewModel
     @State private var searchText: String = ""
+    @EnvironmentObject private var player: PlayerService
+    @Environment(\.openDestination) private var openDestination
 
     init(query: String) {
         _model = StateObject(wrappedValue: SearchViewModel(query: query))
@@ -100,19 +150,47 @@ struct SearchView: View {
     }
 
     var body: some View {
-        searchContent
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
+                    // 平台切换：网易云 / QQ音乐
+                    Picker("", selection: $model.platform) {
+                        ForEach(SearchViewModel.Platform.allCases) { p in
+                            Text(p.rawValue).tag(p)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                    .padding(.top, 12)
+
+                    Picker("", selection: $model.tab) {
+                        ForEach(SearchViewModel.Tab.allCases) { tab in
+                            Text(LocalizedStringKey(tab.rawValue)).tag(tab)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                    .padding(.top, 8)
+
+                    if model.isLoading && currentEmpty {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, minHeight: 300)
+                    } else {
+                        tabContent
+                    }
+                } else {
+                    emptySearchPrompt
+                }
+                PlayerClearanceSpacer()
+            }
+        }
         #if os(iOS)
         // iPad enters SearchView from the sidebar, where the desktop window
         // toolbar search field is unavailable. On macOS, MainWindow owns the
         // only search field and navigates here with its submitted query.
-        // Keep the field pinned under the title. The default drawer collapses
-        // until the page scrolls, and the empty search page has nothing to
-        // scroll, so the field stayed hidden on the iPhone Search tab.
-        .searchable(
-            text: $searchText,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "搜索歌曲、歌手、专辑、歌单"
-        )
+        .searchable(text: $searchText, prompt: "搜索歌曲、歌手、专辑、歌单")
         .onSubmit(of: .search) {
             model.setQuery(searchText)
             Task { await model.load(tab: model.tab) }
@@ -131,63 +209,9 @@ struct SearchView: View {
         .task(id: model.tab) {
             await model.load(tab: model.tab)
         }
-    }
-
-    @ViewBuilder
-    private var searchContent: some View {
-        #if os(macOS)
-        if model.tab == .songs, !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
-            TrackListScrollView(trackIDs: model.songs.map(\.id)) {
-                VStack(spacing: 20) {
-                    tabPicker
-                    if model.isLoading && currentEmpty {
-                        ProgressView().frame(maxWidth: .infinity, minHeight: 300)
-                    }
-                }
-            } rows: { layout in
-                TrackListView(tracks: model.songs, layout: layout)
-                    .padding(.horizontal, Theme.Layout.contentInset - 10)
-            } footer: {
-                PlayerClearanceSpacer()
-            }
-        } else {
-            mixedResults.clipped()
+        .task(id: model.platform) {
+            await model.load(tab: model.tab)
         }
-        #else
-        mixedResults
-        #endif
-    }
-
-    private var mixedResults: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
-                    tabPicker
-
-                    if model.isLoading && currentEmpty {
-                        ProgressView()
-                            .frame(maxWidth: .infinity, minHeight: 300)
-                    } else {
-                        tabContent
-                    }
-                } else {
-                    emptySearchPrompt
-                }
-                PlayerClearanceSpacer()
-            }
-        }
-    }
-
-    private var tabPicker: some View {
-        Picker("", selection: $model.tab) {
-            ForEach(SearchViewModel.Tab.allCases) { tab in
-                Text(LocalizedStringKey(tab.rawValue)).tag(tab)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .padding(.horizontal, Theme.Layout.contentInset)
-        .padding(.top, 12)
     }
 
     private var emptySearchPrompt: some View {
@@ -273,8 +297,12 @@ struct SearchView: View {
 
     private func artistCards(_ items: some Collection<ArtistSummary>) -> some View {
         ForEach(Array(items)) { artist in
-            NavigationLink {
-                ArtistDetailView(artistID: artist.id)
+            Button {
+                if let mid = artist.singerMid, !mid.isEmpty {
+                    openDestination(.artistWithMid(artist.id, mid, artist))
+                } else {
+                    openDestination(.artist(artist.id))
+                }
             } label: {
                 VStack(spacing: 10) {
                     CachedAsyncImage(url: artist.picUrl?.resizedImageURL(256))
@@ -293,8 +321,12 @@ struct SearchView: View {
 
     private func albumCards(_ items: some Collection<AlbumSummary>) -> some View {
         ForEach(Array(items)) { album in
-            NavigationLink {
-                AlbumDetailView(albumID: album.id)
+            Button {
+                if let mid = album.albumMid, !mid.isEmpty {
+                    openDestination(.albumWithMid(album.id, mid, album))
+                } else {
+                    openDestination(.album(album.id))
+                }
             } label: {
                 CoverCardBody(
                     coverURL: album.picUrl?.resizedImageURL(384),
@@ -308,8 +340,8 @@ struct SearchView: View {
 
     private func playlistCards(_ items: some Collection<PlaylistSummary>) -> some View {
         ForEach(Array(items)) { playlist in
-            NavigationLink {
-                PlaylistDetailView(playlistID: playlist.id)
+            Button {
+                openDestination(.playlist(playlist.id))
             } label: {
                 CoverCardBody(
                     coverURL: playlist.coverURL?.resizedImageURL(384),

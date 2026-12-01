@@ -105,7 +105,7 @@ struct Shelf<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+        VStack(alignment: .leading, spacing: 14) {
             SectionHeader(title: title, action: seeAll)
                 .padding(.horizontal, Theme.Layout.contentInset)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -113,7 +113,6 @@ struct Shelf<Content: View>: View {
                     .padding(.vertical, 6)
             }
             .compatScrollClipDisabled()
-            .shelfEdgeClip()
         }
     }
 

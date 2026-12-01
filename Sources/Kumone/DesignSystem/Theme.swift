@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Design tokens: color, radius, spacing, layout metrics.
 enum Theme {
-    /// Accent red, tuned slightly warmer for macOS.
+    /// NetEase red, tuned slightly warmer for macOS.
     static let accent = Color(red: 0.925, green: 0.286, blue: 0.286) // #EC4949
     static let accentDeep = Color(red: 0.788, green: 0.161, blue: 0.161) // #C92929
 
@@ -22,32 +22,11 @@ enum Theme {
     enum Layout {
         static let contentInset: CGFloat = 24
         static let cardSize: CGFloat = 160
-        static func fittedShelfCardSize(availableWidth: CGFloat, leadingInset: CGFloat, spacing: CGFloat = 16) -> CGFloat {
-            let usableWidth = availableWidth - leadingInset - spacing
-            // A zero-width proposal while the split view is resizing still needs one 1pt card.
-            let visibleCount = max(1, Int(ceil((usableWidth + spacing) / (cardSize + spacing))))
-            return max(1, (usableWidth - CGFloat(visibleCount - 1) * spacing) / CGFloat(visibleCount))
-        }
-        #if os(iOS)
-        /// Row height for a shelf of cover cards: artwork, one line of title
-        /// and one of subtitle. Shelf titles are single-line on iOS
-        /// (`shelfTitleLineLimit`), so the row carries no slack below them.
-        static let coverShelfHeight: CGFloat = 206
-        /// Row height for a shelf of artist cards: circular artwork, one name.
-        static let artistShelfHeight: CGFloat = 160
-        static let shelfTitleLineLimit = 1
-        /// Top inset of a browsing page; the large navigation title already
-        /// separates it from the status bar.
-        static let pageTopPadding: CGFloat = 4
-        #else
         /// Row height for a shelf of cover cards: artwork, then up to two lines
         /// of title and one of subtitle.
         static let coverShelfHeight: CGFloat = 226
         /// Row height for a shelf of artist cards: circular artwork, one name.
         static let artistShelfHeight: CGFloat = 196
-        static let shelfTitleLineLimit = 2
-        static let pageTopPadding: CGFloat = contentInset - 8
-        #endif
         static let sidebarWidth: CGFloat = 220
         static let playerBarHeight: CGFloat = 56
         /// Gap between the floating player bar and the window's bottom edge.
@@ -57,17 +36,6 @@ enum Theme {
         static var playerChromeClearance: CGFloat { playerBarHeight + playerBarBottomMargin }
         /// Extra breathing margin for scrollable content clearing chrome.
         static let scrollBreathingMargin: CGFloat = 8
-
-        /// Vertical gap between the sections of a browsing page, and between a
-        /// section header and its cards. iOS shows one column on a short
-        /// screen, so its sections sit tighter than the desktop ones.
-        #if os(iOS)
-        static let sectionSpacing: CGFloat = 20
-        static let sectionHeaderSpacing: CGFloat = 10
-        #else
-        static let sectionSpacing: CGFloat = 34
-        static let sectionHeaderSpacing: CGFloat = 14
-        #endif
 
         #if os(iOS)
         enum FloatingChrome {
@@ -94,6 +62,18 @@ enum Theme {
         }
         #endif
         static let minWindowWidth: CGFloat = 1020
+        /// Width the split view's divider occupies between the two columns.
+        static let splitDividerWidth: CGFloat = 8
+        /// Window minimum while the sidebar is collapsed. The window-wide
+        /// minimum is a *content* constraint, so with the sidebar hidden it
+        /// lands entirely on the detail column; restoring the sidebar would
+        /// then add its width on top and `.contentMinSize` would widen the
+        /// window every time the now-playing page is dismissed (#19).
+        /// Subtracting the sidebar here keeps the restored total at
+        /// `minWindowWidth`.
+        static var minWindowWidthSidebarCollapsed: CGFloat {
+            minWindowWidth - sidebarWidth - splitDividerWidth
+        }
         static let minWindowHeight: CGFloat = 640
         static let defaultWindowWidth: CGFloat = 1200
         static let defaultWindowHeight: CGFloat = 780

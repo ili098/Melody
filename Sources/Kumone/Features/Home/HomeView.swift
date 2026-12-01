@@ -32,6 +32,7 @@ final class HomeViewModel: ObservableObject {
     @Published var toplists: [ToplistItem] = []
     @Published var newAlbums: [AlbumSummary] = []
     @Published var topArtists: [ArtistSummary] = []
+    @Published var showingFollowedArtists = false
     @Published var dailyFirstCover: String?
 
     func load(loggedIn: Bool) async {
@@ -39,9 +40,8 @@ final class HomeViewModel: ObservableObject {
         state = .loading
 
         async let playlistsTask = fetchRecommendPlaylists(loggedIn: loggedIn)
-        async let toplistsTask = try? MusicAPI.toplists()
-        async let albumsTask = try? MusicAPI.newAlbums(limit: 20)
-        async let artistsTask = try? MusicAPI.topArtists()
+        async let toplistsTask = try? NeteaseAPI.toplists()
+        async let albumsTask = try? NeteaseAPI.newAlbums(limit: 20)
 
         let playlists = await playlistsTask
         recommendPlaylists = playlists
@@ -49,17 +49,45 @@ final class HomeViewModel: ObservableObject {
             [19_723_756, 3_779_629, 2_884_035, 3_778_678, 60198].contains($0.id)
         }
         newAlbums = await albumsTask ?? []
-        let artists = await artistsTask ?? []
-        topArtists = Array(artists.shuffled().prefix(6))
+
+        // 关注歌手：登录用户显示网易云关注的歌手，未登录显示热门歌手
+        if loggedIn, let uid = AccountStore.shared.profile?.userId {
+            // 分页获取所有关注歌手
+            var allFollowed: [ArtistSummary] = []
+            var offset = 0
+            let pageSize = 30
+            while true {
+                if let page = try? await NeteaseAPI.userFollowedArtists(uid: uid, limit: pageSize, offset: offset), !page.isEmpty {
+                    allFollowed.append(contentsOf: page)
+                    if page.count < pageSize { break }
+                    offset += pageSize
+                    if offset > 500 { break } // 安全上限
+                } else {
+                    break
+                }
+            }
+            topArtists = allFollowed
+            showingFollowedArtists = true
+        } else {
+            let artists = try? await NeteaseAPI.topArtists()
+            topArtists = Array((artists ?? []).shuffled().prefix(6))
+            showingFollowedArtists = false
+        }
 
         if loggedIn {
-            if let daily = try? await MusicAPI.dailyRecommendSongs() {
+            if let daily = try? await NeteaseAPI.dailyRecommendSongs() {
                 dailyFirstCover = daily.first?.album.picUrl
             }
             await loadRadarPlaylists()
         }
 
-        state = playlists.isEmpty && newAlbums.isEmpty ? .error(String(localized: "网络连接失败")) : .loaded
+        if playlists.isEmpty && newAlbums.isEmpty {
+            // 未登录时数据可能为空（登录态还在恢复中），保持loading等登录态变化后自动重载
+            // 已登录时数据为空才显示网络错误
+            state = loggedIn ? .error(String(localized: "网络连接失败")) : .loading
+        } else {
+            state = .loaded
+        }
     }
 
     func reload(loggedIn: Bool) async {
@@ -68,13 +96,13 @@ final class HomeViewModel: ObservableObject {
     }
 
     private func loadRadarPlaylists() async {
-        let briefs = await withTaskGroup(of: (Int, MusicAPI.PlaylistBrief.Body?).self) { group in
+        let briefs = await withTaskGroup(of: (Int, NeteaseAPI.PlaylistBrief.Body?).self) { group in
             for id in Self.radarPlaylistIDs {
                 group.addTask {
-                    (id, try? await MusicAPI.playlistBrief(id: id))
+                    (id, try? await NeteaseAPI.playlistBrief(id: id))
                 }
             }
-            var byID: [Int: MusicAPI.PlaylistBrief.Body] = [:]
+            var byID: [Int: NeteaseAPI.PlaylistBrief.Body] = [:]
             for await (id, brief) in group {
                 if let brief { byID[id] = brief }
             }
@@ -92,14 +120,14 @@ final class HomeViewModel: ObservableObject {
 
     private func fetchRecommendPlaylists(loggedIn: Bool) async -> [PlaylistSummary] {
         if loggedIn {
-            async let recommend = try? MusicAPI.recommendResource()
-            async let personalized = try? MusicAPI.personalizedPlaylists(limit: 30)
+            async let recommend = try? NeteaseAPI.recommendResource()
+            async let personalized = try? NeteaseAPI.personalizedPlaylists(limit: 30)
             let head = await recommend ?? []
             let tail = await personalized ?? []
             var seen = Set<Int>()
             return (head + tail).filter { seen.insert($0.id).inserted }
         }
-        return (try? await MusicAPI.personalizedPlaylists(limit: 30)) ?? []
+        return (try? await NeteaseAPI.personalizedPlaylists(limit: 30)) ?? []
     }
 }
 
@@ -129,13 +157,11 @@ struct HomeView: View {
     }
 
     private var loadingBody: some View {
-        VStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 16) {
-                    ForEach(0..<3, id: \.self) { _ in
-                        SkeletonView(cornerRadius: Theme.Radius.large)
-                            .frame(width: 230, height: 132)
-                    }
+        VStack(alignment: .leading, spacing: 32) {
+            HStack(spacing: 16) {
+                ForEach(0..<3, id: \.self) { _ in
+                    SkeletonView(cornerRadius: Theme.Radius.large)
+                        .frame(width: 230, height: 132)
                 }
             }
             SkeletonShelf()
@@ -146,7 +172,7 @@ struct HomeView: View {
     }
 
     private var loadedBody: some View {
-        LazyVStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
+        LazyVStack(alignment: .leading, spacing: 34) {
             // Anonymous users go straight to recommended playlists;
             // the login entry lives in the sidebar / 我的 tab only.
             if account.isLoggedIn {
@@ -170,8 +196,7 @@ struct HomeView: View {
                             CoverCardBody(
                                 coverURL: radar.coverURL?.resizedImageURL(384),
                                 title: radar.title,
-                                subtitle: radar.subtitle,
-                                titleLineLimit: Theme.Layout.shelfTitleLineLimit
+                                subtitle: radar.subtitle
                             ) {
                                 playPlaylist(radar.id)
                             }
@@ -193,28 +218,15 @@ struct HomeView: View {
             }
 
             if !model.newAlbums.isEmpty {
-                VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
-                    SectionHeader(title: "新碟上架")
-                        .padding(.horizontal, Theme.Layout.contentInset)
-                    GeometryReader { geometry in
-                        let size = Theme.Layout.fittedShelfCardSize(availableWidth: geometry.size.width, leadingInset: Theme.Layout.contentInset)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(alignment: .top, spacing: 16) {
-                                ForEach(model.newAlbums) { album in
-                                    albumCard(album, size: size)
-                                }
-                            }
-                            .padding(.horizontal, Theme.Layout.contentInset)
-                            .frame(height: Theme.Layout.coverShelfHeight)
-                        }
-                        .shelfEdgeClip()
+                Shelf(title: "新碟上架", rowHeight: Theme.Layout.coverShelfHeight) {
+                    ForEach(model.newAlbums) { album in
+                        albumCard(album)
                     }
-                    .frame(height: Theme.Layout.coverShelfHeight)
                 }
             }
 
             if !model.topArtists.isEmpty {
-                Shelf(title: "推荐歌手", rowHeight: Theme.Layout.artistShelfHeight) {
+                Shelf(title: model.showingFollowedArtists ? "关注歌手" : "热门歌手", rowHeight: Theme.Layout.artistShelfHeight) {
                     ForEach(model.topArtists) { artist in
                         artistCard(artist)
                     }
@@ -223,8 +235,7 @@ struct HomeView: View {
 
             PlayerClearanceSpacer()
         }
-        .padding(.top, Theme.Layout.pageTopPadding)
-        .padding(.bottom, Theme.Layout.contentInset - 8)
+        .padding(.vertical, Theme.Layout.contentInset - 8)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -277,7 +288,6 @@ struct HomeView: View {
             .padding(.vertical, 6)
         }
         .compatScrollClipDisabled()
-        .shelfEdgeClip()
     }
 
     private func startHeartbeatMode() {
@@ -288,7 +298,7 @@ struct HomeView: View {
                 return
             }
             do {
-                let tracks = try await MusicAPI.intelligenceList(songID: seed, playlistID: likedList.id)
+                let tracks = try await NeteaseAPI.intelligenceList(songID: seed, playlistID: likedList.id)
                 guard !tracks.isEmpty else {
                     ToastCenter.shared.show(String(localized: "心动模式暂时不可用"))
                     return
@@ -310,8 +320,7 @@ struct HomeView: View {
                 coverURL: playlist.coverURL?.resizedImageURL(384),
                 title: playlist.name,
                 subtitle: playlist.copywriter,
-                playCount: playlist.playCount,
-                titleLineLimit: Theme.Layout.shelfTitleLineLimit
+                playCount: playlist.playCount
             ) {
                 playPlaylist(playlist.id)
             }
@@ -319,17 +328,15 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    private func albumCard(_ album: AlbumSummary, size: CGFloat) -> some View {
+    private func albumCard(_ album: AlbumSummary) -> some View {
         NavigationLink(value: Destination.album(album.id)) {
             CoverCardBody(
                 coverURL: album.picUrl?.resizedImageURL(384),
                 title: album.name,
-                subtitle: album.artistName,
-                size: size,
-                titleLineLimit: Theme.Layout.shelfTitleLineLimit
+                subtitle: album.artistName
             ) {
                 Task {
-                    if let detail = try? await MusicAPI.album(id: album.id) {
+                    if let detail = try? await NeteaseAPI.album(id: album.id) {
                         player.play(tracks: detail.songs, source: .album(album.id),
                                     context: .album(id: album.id, name: album.name))
                     }
@@ -381,11 +388,11 @@ struct HomeView: View {
 
     private func playPlaylist(_ id: Int) {
         Task {
-            guard let detail = try? await MusicAPI.playlistDetail(id: id) else { return }
+            guard let detail = try? await NeteaseAPI.playlistDetail(id: id) else { return }
             var tracks = detail.playlist.tracks
             if tracks.isEmpty {
                 let ids = detail.playlist.trackIds.map(\.id)
-                tracks = (try? await MusicAPI.songDetails(ids: Array(ids.prefix(500))))?.songs ?? []
+                tracks = (try? await NeteaseAPI.songDetails(ids: Array(ids.prefix(500))))?.songs ?? []
             }
             player.play(tracks: tracks, source: .playlist(id),
                         context: .playlist(id: id, name: detail.playlist.name))
@@ -458,7 +465,6 @@ struct CoverCardBody: View {
     var subtitle: String?
     var playCount: Int = 0
     var size: CGFloat = Theme.Layout.cardSize
-    var titleLineLimit = 2
     var onPlay: (() -> Void)?
 
     @State private var isHovering = false
@@ -487,7 +493,7 @@ struct CoverCardBody: View {
 
             Text(title)
                 .font(.system(size: 13, weight: .medium))
-                .lineLimit(titleLineLimit)
+                .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .foregroundStyle(.primary)
                 .frame(maxWidth: flexibleWidth ? .infinity : size, alignment: .leading)

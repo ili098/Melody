@@ -2,6 +2,10 @@ import SwiftUI
 
 struct AlbumDetailView: View {
     let albumID: Int
+    /// QQ音乐专辑 mid（字符串），不为空时使用 QQ 音乐 API
+    let albumMid: String?
+    /// 初始专辑信息（QQ音乐专辑从搜索结果传入）
+    let initialAlbum: AlbumSummary?
 
     @State private var album: AlbumDetail?
     @State private var tracks: [Track] = []
@@ -10,92 +14,82 @@ struct AlbumDetailView: View {
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var showFullDescription = false
-    @State private var loadGeneration = 0
-    @ObservedObject private var downloads = DownloadManager.shared
 
-    private let player = PlayerService.shared
+    @EnvironmentObject private var player: PlayerService
     @EnvironmentObject private var account: AccountStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var isQQ: Bool { initialAlbum?.sourcePlatform == "tx" || (albumMid != nil && initialAlbum?.sourcePlatform != "kg") }
+    private var isKugou: Bool { initialAlbum?.sourcePlatform == "kg" }
+
+    init(albumID: Int, albumMid: String? = nil, initialAlbum: AlbumSummary? = nil) {
+        self.albumID = albumID
+        self.albumMid = albumMid
+        self.initialAlbum = initialAlbum
+    }
 
     private var isCompact: Bool {
         #if os(iOS)
-        return LayoutSizeClass.isCompact(horizontal: horizontalSizeClass, vertical: verticalSizeClass,
-                                         fallback: UIDevice.current.userInterfaceIdiom == .phone)
+        return UIDevice.current.userInterfaceIdiom == .phone || horizontalSizeClass == .compact
         #else
         return false
         #endif
     }
 
-    /// Only a collection with songs to show may replace the online page,
-    /// otherwise an empty list would hide the error and its retry button.
-    private var savedCollectionID: String? {
-        let id = "album:\(albumID)"
-        return downloads.downloadedSongs(in: id).isEmpty ? nil : id
-    }
-
     var body: some View {
-        Group {
-            if let savedCollectionID, !downloads.network.connected || errorMessage != nil {
-                DownloadedMusicView(collectionID: savedCollectionID)
-            } else { onlineContent }
-        }
-        .task(id: "\(albumID):\(downloads.network.connected)") {
-            if downloads.network.connected || savedCollectionID == nil { await load() }
-        }
-        .toolbar {
-            if errorMessage != nil, downloads.network.connected, album != nil || savedCollectionID != nil {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }
-                        .accessibilityLabel("重试")
-                        .help("重试")
-                }
-            }
-        }
-    }
-
-    private var onlineContent: some View {
-        TrackListScrollView(trackIDs: tracks.map(\.id), spacing: isCompact ? 16 : 20) {
-            if let album {
-                if isCompact {
-                    compactHeader(album).padding(.horizontal, 16).padding(.top, 12)
-                } else {
-                    regularHeader(album).padding(.horizontal, Theme.Layout.contentInset).padding(.top, 16)
-                }
-            } else if isLoading {
-                loadingHeader
-            } else if let errorMessage {
-                ErrorStateView(message: errorMessage) { Task { await load() } }
-                    .frame(minHeight: 400)
-            }
-        } rows: { layout in
-            TrackListView(tracks: tracks, source: .album(albumID),
-                          context: album.map { .album(id: albumID, name: $0.name) }, layout: layout)
-                .padding(.horizontal, isCompact ? 6 : Theme.Layout.contentInset - 10)
-        } footer: {
+        ScrollView {
             VStack(alignment: .leading, spacing: isCompact ? 16 : 20) {
-                if !otherAlbums.isEmpty {
-                    SectionHeader(title: "该歌手的其他专辑")
-                        .padding(.horizontal, isCompact ? 16 : Theme.Layout.contentInset)
-                        .padding(.top, 12)
+                if let album {
+                    if isCompact {
+                        compactHeader(album)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 12)
+                    } else {
+                        regularHeader(album)
+                            .padding(.horizontal, Theme.Layout.contentInset)
+                            .padding(.top, 16)
+                    }
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 16) {
-                            Spacer().frame(width: (isCompact ? 16 : Theme.Layout.contentInset) - 16)
-                            ForEach(otherAlbums) { item in
-                                NavigationLink(value: Destination.album(item.id)) {
-                                    CoverCardBody(
-                                        coverURL: item.picUrl?.resizedImageURL(384),
-                                        title: item.name,
-                                        subtitle: Formatters.date(fromMS: item.publishTime)
-                                    )
+                    TrackListView(
+                        tracks: tracks,
+                        source: .album(albumID),
+                        context: .album(id: albumID, name: album.name)
+                    )
+                    .padding(.horizontal, isCompact ? 6 : Theme.Layout.contentInset - 10)
+
+                    if !otherAlbums.isEmpty {
+                        SectionHeader(title: "该歌手的其他专辑")
+                            .padding(.horizontal, isCompact ? 16 : Theme.Layout.contentInset)
+                            .padding(.top, 12)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 16) {
+                                Spacer().frame(width: (isCompact ? 16 : Theme.Layout.contentInset) - 16)
+                                ForEach(otherAlbums) { item in
+                                    NavigationLink {
+                                        AlbumDetailView(albumID: item.id, albumMid: item.albumMid, initialAlbum: item)
+                                    } label: {
+                                        CoverCardBody(
+                                            coverURL: item.picUrl?.resizedImageURL(384),
+                                            title: item.name,
+                                            subtitle: Formatters.date(fromMS: item.publishTime)
+                                        )
+                                    }
+                                    .buttonStyle(.interactiveCard)
                                 }
-                                .buttonStyle(.interactiveCard)
+                                Spacer().frame(width: (isCompact ? 16 : Theme.Layout.contentInset) - 16)
                             }
-                            Spacer().frame(width: (isCompact ? 16 : Theme.Layout.contentInset) - 16)
                         }
                     }
+                } else if isLoading {
+                    loadingHeader
+                } else if let errorMessage {
+                    ErrorStateView(message: errorMessage) {
+                        Task { await load() }
+                    }
+                    .frame(minHeight: 400)
                 }
+
                 PlayerClearanceSpacer()
             }
         }
@@ -104,31 +98,89 @@ struct AlbumDetailView: View {
         #else
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .task(id: albumMid ?? String(albumID)) {
+            await load()
+        }
     }
 
     private func load() async {
-        loadGeneration += 1
-        let generation = loadGeneration
         isLoading = true
         errorMessage = nil
-        defer { if generation == loadGeneration { isLoading = false } }
+
+        if isQQ, let mid = albumMid {
+            // QQ音乐专辑：用初始信息构造 AlbumDetail，加载歌曲列表
+            if let initAlbum = initialAlbum {
+                let artistDict: [String: Any] = ["id": 0, "name": initAlbum.artistName]
+                var dict: [String: Any] = [
+                    "id": initAlbum.id, "name": initAlbum.name,
+                    "artist": artistDict,
+                    "publishTime": initAlbum.publishTime,
+                    "size": initAlbum.size
+                ]
+                if let pic = initAlbum.picUrl { dict["picUrl"] = pic }
+                if let subType = initAlbum.subType { dict["subType"] = subType }
+                if let data = try? JSONSerialization.data(withJSONObject: dict),
+                   let detail = try? JSONDecoder().decode(AlbumDetail.self, from: data) {
+                    album = detail
+                }
+            }
+            isLoading = false
+            tracks = (try? await QQMusicAPI.albumInfo(albumMid: mid)) ?? []
+            otherAlbums = []
+            return
+        }
+
+        if isKugou, let albumIDStr = albumMid {
+            // 酷狗专辑：先加载歌曲，从歌曲中获取歌手信息
+            let albumName = initialAlbum?.name ?? ""
+            let artistName = initialAlbum?.artistName ?? ""
+            let loadedTracks = (try? await KugouAPI.albumInfo(albumID: albumIDStr, albumName: albumName, artistName: artistName)) ?? []
+            tracks = loadedTracks
+
+            // 从第一首歌获取歌手信息
+            let firstArtist = loadedTracks.first?.artists.first
+            let artistSingerMid = firstArtist?.singerMid
+            let artistID = firstArtist?.id ?? 0
+            let resolvedArtistName = firstArtist?.name ?? initialAlbum?.artistName ?? ""
+
+            if let initAlbum = initialAlbum {
+                var artistDict: [String: Any] = [
+                    "id": artistID, "name": resolvedArtistName,
+                    "albumSize": 0, "musicSize": 0, "followed": false, "alias": [],
+                    "sourcePlatform": "kg"
+                ]
+                if let mid = artistSingerMid, !mid.isEmpty { artistDict["singerMid"] = mid }
+                var dict: [String: Any] = [
+                    "id": initAlbum.id, "name": initAlbum.name,
+                    "artist": artistDict,
+                    "publishTime": initAlbum.publishTime,
+                    "size": loadedTracks.count
+                ]
+                if let pic = initAlbum.picUrl { dict["picUrl"] = pic }
+                if let data = try? JSONSerialization.data(withJSONObject: dict),
+                   let detail = try? JSONDecoder().decode(AlbumDetail.self, from: data) {
+                    album = detail
+                }
+            }
+            isLoading = false
+            otherAlbums = []
+            return
+        }
+
         do {
-            let response = try await MusicAPI.album(id: albumID)
-            guard generation == loadGeneration, !Task.isCancelled else { return }
+            let response = try await NeteaseAPI.album(id: albumID)
             album = response.album
             tracks = response.songs
             isLoading = false
-            if let dynamic = try? await MusicAPI.albumDynamic(id: albumID) {
-                guard generation == loadGeneration, !Task.isCancelled else { return }
+            if let dynamic = try? await NeteaseAPI.albumDynamic(id: albumID) {
                 isSubscribed = dynamic.isSub ?? false
             }
             if let artistID = response.album.artist?.id,
-               let albums = try? await MusicAPI.artistAlbums(id: artistID, limit: 12) {
-                guard generation == loadGeneration, !Task.isCancelled else { return }
+               let albums = try? await NeteaseAPI.artistAlbums(id: artistID, limit: 12) {
                 otherAlbums = albums.hotAlbums.filter { $0.id != albumID }
             }
         } catch {
-            guard generation == loadGeneration, !Task.isCancelled else { return }
+            isLoading = false
             errorMessage = error.localizedDescription
         }
     }
@@ -149,7 +201,9 @@ struct AlbumDetailView: View {
                         .lineLimit(3)
 
                     if let artist = album.artist {
-                        NavigationLink(value: Destination.artist(artist.id)) {
+                        NavigationLink {
+                            ArtistDetailView(artistID: artist.id, singerMid: artist.singerMid, initialArtist: artist)
+                        } label: {
                             Text(artist.name)
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(Theme.accent)
@@ -218,8 +272,6 @@ struct AlbumDetailView: View {
                 }
                 .buttonStyle(.pressable)
 
-                DownloadCollectionButton(tracks: tracks, owner: "album:\(albumID)", name: album.name, compact: true)
-
                 if account.isLoggedIn {
                     Button {
                         toggleSubscribe()
@@ -255,7 +307,9 @@ struct AlbumDetailView: View {
                     .lineLimit(2)
 
                 if let artist = album.artist {
-                    NavigationLink(value: Destination.artist(artist.id)) {
+                    NavigationLink {
+                        ArtistDetailView(artistID: artist.id, singerMid: artist.singerMid, initialArtist: artist)
+                    } label: {
                         Text(artist.name)
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(Theme.accent)
@@ -306,8 +360,6 @@ struct AlbumDetailView: View {
                     }
                     .buttonStyle(.pressable)
 
-                    DownloadCollectionButton(tracks: tracks, owner: "album:\(albumID)", name: album.name)
-
                     if account.isLoggedIn {
                         Button {
                             toggleSubscribe()
@@ -336,7 +388,7 @@ struct AlbumDetailView: View {
     private func toggleSubscribe() {
         Task {
             do {
-                try await MusicAPI.subscribeAlbum(id: albumID, subscribe: !isSubscribed)
+                try await NeteaseAPI.subscribeAlbum(id: albumID, subscribe: !isSubscribed)
                 isSubscribed.toggle()
                 ToastCenter.shared.show(isSubscribed ? String(localized: "已收藏专辑") : String(localized: "已取消收藏"))
             } catch {

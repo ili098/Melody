@@ -2,43 +2,27 @@ import SwiftUI
 
 // MARK: - 最近播放
 
-/// 最近播放 lists songs by when they were last played, like the official
-/// client; the two ranking tabs are its 听歌排行, ordered by play count.
 struct RecentsView: View {
-    private enum Mode: Hashable {
-        case recent, week, allTime
-    }
-
-    /// A row of either list: the song plus what its trailing column shows.
-    private struct Record: Hashable {
-        let song: Track
-        let detail: String?
-    }
-
-    @State private var records: [Record] = []
-    @State private var mode = Mode.recent
-    /// Which tab `records` holds, so a revisit refreshes in place.
-    @State private var loadedMode: Mode?
+    @State private var records: [PlayRecordItem] = []
+    @State private var week = false
     @State private var isLoading = true
 
     @EnvironmentObject private var account: AccountStore
-    private let player = PlayerService.shared
+    @EnvironmentObject private var player: PlayerService
 
     var body: some View {
-        TrackListScrollView(trackIDs: records.map { $0.song.id }, style: .compact, spacing: 16) {
+        ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Picker("", selection: $mode) {
-                        Text("最近播放").tag(Mode.recent)
-                        Text("本周排行").tag(Mode.week)
-                        Text("总排行").tag(Mode.allTime)
+                    Picker("", selection: $week) {
+                        Text("所有时间").tag(false)
+                        Text("最近一周").tag(true)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    // Gives way on a narrow phone rather than pushing 播放全部 out.
-                    .frame(maxWidth: 270)
+                    .frame(width: 200)
 
-                    Spacer(minLength: 12)
+                    Spacer()
 
                     Button {
                         player.play(tracks: records.map(\.song), source: .none, context: .recents)
@@ -62,44 +46,33 @@ struct RecentsView: View {
                 } else if records.isEmpty {
                     EmptyStateView(icon: "clock", title: "暂无播放记录")
                         .frame(minHeight: 300)
+                } else {
+                    recordList
+                        .padding(.horizontal, Theme.Layout.contentInset - 10)
                 }
+                PlayerClearanceSpacer()
             }
-        } rows: { layout in
-            recordList(layout: layout)
-                .padding(.horizontal, Theme.Layout.contentInset - 10)
-        } footer: {
-            PlayerClearanceSpacer()
         }
-        .navigationTitle("最近播放")
-        .task(id: mode) {
+        // 听歌排行（即历史播放记录）
+        .navigationTitle("听歌排行")
+        .task(id: week) {
             await load()
         }
     }
 
-    @ViewBuilder
-    private func recordList(layout: TrackListView.Layout) -> some View {
-        switch layout {
-        case .stack:
-            LazyVStack(spacing: 1) {
-                ForEach(Array(records.enumerated()), id: \.element.song.id) { index, _ in recordRow(at: index) }
+    private var recordList: some View {
+        LazyVStack(spacing: 1) {
+            ForEach(Array(records.prefix(100).enumerated()), id: \.element.song.id) { index, record in
+                TrackRow(
+                    track: record.song,
+                    index: index + 1,
+                    style: .compact,
+                    trailingText: String(localized: "\(record.playCount) 次")
+                ) {
+                    player.play(tracks: records.map(\.song), source: .none, startAt: record.song,
+                                   context: .recents)
+                }
             }
-        #if os(macOS)
-        case .singleRow(let index):
-            recordRow(at: index)
-        #endif
-        }
-    }
-
-    private func recordRow(at index: Int) -> some View {
-        let record = records[index]
-        return TrackRow(
-            track: record.song,
-            index: index + 1,
-            style: .compact,
-            trailingText: record.detail
-        ) {
-            player.play(tracks: records.map(\.song), source: .none, startAt: record.song,
-                        context: .recents)
         }
     }
 
@@ -108,229 +81,281 @@ struct RecentsView: View {
             isLoading = false
             return
         }
-        // Switching tabs shows the spinner instead of the other tab's rows.
-        let requested = mode
-        if loadedMode != requested {
-            records = []
-            loadedMode = nil
-        }
         isLoading = records.isEmpty
-        let loaded: [Record]
-        switch requested {
-        case .recent:
-            let plays = (try? await MusicAPI.recentSongs()) ?? []
-            loaded = plays.map { Record(song: $0.song, detail: Self.relativeTime($0.playedAt)) }
-        case .week, .allTime:
-            let ranking = (try? await MusicAPI.playRecords(uid: uid, week: requested == .week)) ?? []
-            loaded = ranking.map { Record(song: $0.song, detail: String(localized: "\($0.playCount) 次")) }
-        }
-        guard !Task.isCancelled, requested == mode else { return }
-        records = loaded
-        loadedMode = requested
+        records = (try? await NeteaseAPI.playRecords(uid: uid, week: week)) ?? []
         isLoading = false
     }
+}
 
-    private static func relativeTime(_ date: Date?) -> String? {
-        guard let date else { return nil }
-        return min(date, Date()).formatted(.relative(presentation: .named))
+// MARK: - 本地近期播放（本地记录 + 网易云同步）
+
+struct RecentPlaysView: View {
+    @EnvironmentObject private var player: PlayerService
+    @ObservedObject private var store = RecentPlaysStore.shared
+    @State private var neteaseTracks: [Track] = []
+
+    // 合并后的歌曲列表：本地记录优先，网易云补充
+    private var mergedTracks: [Track] {
+        var result = store.recentTracks
+        var existingIDs = Set(result.map { $0.id })
+        for t in neteaseTracks where !existingIDs.contains(t.id) {
+            result.append(t)
+            existingIDs.insert(t.id)
+        }
+        return Array(result.prefix(100))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Spacer()
+                    Button {
+                        player.play(tracks: mergedTracks, source: .none, context: .recents)
+                    } label: {
+                        Label("播放全部", systemImage: "play.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(Theme.accentGradient, in: Capsule())
+                    }
+                    .buttonStyle(.pressable)
+                    .disabled(mergedTracks.isEmpty)
+                }
+                .padding(.horizontal, Theme.Layout.contentInset)
+                .padding(.top, 12)
+
+                if mergedTracks.isEmpty {
+                    EmptyStateView(icon: "clock", title: "暂无最近播放")
+                        .frame(minHeight: 300)
+                } else {
+                    TrackListView(tracks: mergedTracks)
+                        .padding(.horizontal, Theme.Layout.contentInset - 10)
+                }
+                PlayerClearanceSpacer()
+            }
+        }
+        .navigationTitle("本地近期播放")
+        .task {
+            // 后台请求网易云最近播放作为补充
+            neteaseTracks = (try? await NeteaseAPI.recentSongs(limit: 100)) ?? []
+        }
+    }
+}
+
+// MARK: - 最近播放（网易云云端，与我喜欢的音乐同模板）
+
+struct NeteaseRecentPlaysView: View {
+    @EnvironmentObject private var player: PlayerService
+    @EnvironmentObject private var account: AccountStore
+    @State private var tracks: [Track] = []
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Color.clear.frame(height: 0).id("recentTop")
+
+                if isLoading {
+                    loadingHeader
+                } else if let message = errorMessage {
+                    ErrorStateView(message: message) {
+                        Task { await load() }
+                    }
+                    .frame(minHeight: 400)
+                } else {
+                    // 大封面头部（与我喜欢的音乐同模板）
+                    compactHeader
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+
+                    // 播放全部按钮
+                    HStack(spacing: 10) {
+                        Button {
+                            player.play(tracks: tracks, source: .none, context: .recents)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "play.fill")
+                                Text("播放全部 (\(tracks.count))")
+                            }
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(Theme.accentGradient, in: Capsule())
+                            .shadow(color: Theme.accent.opacity(0.3), radius: 6, y: 2)
+                        }
+                        .buttonStyle(.pressable)
+                        .disabled(tracks.isEmpty)
+                    }
+                    .padding(.horizontal, 16)
+
+                    if tracks.isEmpty {
+                        EmptyStateView(icon: "clock", title: "暂无最近播放记录")
+                            .frame(minHeight: 300)
+                    } else {
+                        TrackListView(tracks: tracks)
+                            .padding(.horizontal, 6)
+                    }
+                }
+                PlayerClearanceSpacer()
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("")
+        .task {
+            await load()
+        }
+    }
+
+    // MARK: - 大封面头部（与 PlaylistDetailView compactHeader 一致）
+
+    private var compactHeader: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                // 封面：网易云用户头像
+                CachedAsyncImage(url: account.profile?.avatarUrl?.resizedImageURL(384)) {
+                    ZStack {
+                        Theme.accentGradient
+                        Image(systemName: "clock.fill")
+                            .font(.system(size: 40))
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                }
+                .frame(width: 120, height: 120)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous))
+                .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("最近播放")
+                        .font(.system(size: 16, weight: .bold))
+                        .lineLimit(3)
+
+                    // 网易云用户信息：头像 + 昵称
+                    if let profile = account.profile {
+                        HStack(spacing: 6) {
+                            CachedAsyncImage(url: profile.avatarUrl?.resizedImageURL(48), animated: false)
+                                .frame(width: 18, height: 18)
+                                .clipShape(Circle())
+                            Text(profile.nickname)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Text("\(tracks.count) 首歌曲 · 网易云云端同步")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var loadingHeader: some View {
+        HStack(alignment: .top, spacing: 14) {
+            SkeletonView(cornerRadius: Theme.Radius.standard)
+                .frame(width: 120, height: 120)
+
+            VStack(alignment: .leading, spacing: 10) {
+                SkeletonView(cornerRadius: 4).frame(width: 80, height: 14)
+                SkeletonView(cornerRadius: 4).frame(maxWidth: 160, minHeight: 14, maxHeight: 14)
+                SkeletonView(cornerRadius: 4).frame(width: 120, height: 14)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+    }
+
+    private func load() async {
+        isLoading = tracks.isEmpty
+        errorMessage = nil
+        do {
+            tracks = try await NeteaseAPI.recentSongs(limit: 100)
+            isLoading = false
+        } catch {
+            isLoading = false
+            if tracks.isEmpty {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 }
 
 // MARK: - 音乐云盘
 
 struct CloudView: View {
-    @StateObject private var model = CloudLibraryContent()
-    #if os(iOS)
-    @State private var showSearch = false
-    @State private var searchFocused = false
-    #endif
+    @State private var items: [CloudSongItem] = []
+    @State private var sizeInfo: String?
+    @State private var isLoading = true
 
-    private let player = PlayerService.shared
-
-    private var isSearchActive: Bool {
-        #if os(iOS)
-        return showSearch
-        #else
-        return false
-        #endif
-    }
-
-    private var isFiltering: Bool { TrackSearch.query(model.filter) != nil }
+    @EnvironmentObject private var player: PlayerService
 
     var body: some View {
-        ScrollViewReader { proxy in
-            list
-                .navigationTitle(isSearchActive ? String(localized: "搜索云盘歌曲") : String(localized: "音乐云盘"))
-                #if os(iOS)
-                .scrollDismissesKeyboard(.interactively)
-                .toolbar {
-                    if !isSearchActive && !model.items.isEmpty {
-                        ToolbarItem(placement: .navigationBarTrailing) {
-                            Button {
-                                withAnimation(AppAnimation.standard) {
-                                    showSearch = true
-                                    proxy.scrollTo("cloudTop", anchor: .top)
-                                }
-                                searchFocused = true
-                            } label: {
-                                Label("在云盘内查找", systemImage: "magnifyingglass")
-                            }
-                            .accessibilityIdentifier("cloudSearchButton")
-                        }
-                    }
-                }
-                #endif
-        }
-        .task {
-            if !model.isComplete {
-                await model.load()
-            }
-        }
-    }
-
-    private var list: some View {
-        let displayed = model.filteredTracks
-        return TrackListScrollView(trackIDs: displayed.map(\.id), style: .compact, spacing: 16) {
+        ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                header(matchCount: displayed.count)
-            }
-            .id("cloudTop")
-            #if os(iOS)
-            .background {
-                if !model.items.isEmpty {
-                    PlaylistSearchScrollGesture(isSearchActive: showSearch, onPullDown: {
-                        withAnimation(AppAnimation.standard) { showSearch = true }
-                        searchFocused = true
-                    }, onScrollUp: {
-                        searchFocused = false
-                        withAnimation(AppAnimation.standard) { showSearch = false }
-                    })
+                HStack {
+                    if let sizeInfo {
+                        Text(sizeInfo)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        player.play(tracks: tracks, source: .cloud, context: .cloud)
+                    } label: {
+                        Label("播放全部", systemImage: "play.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(Theme.accentGradient, in: Capsule())
+                    }
+                    .buttonStyle(.pressable)
+                    .disabled(items.isEmpty)
                 }
-            }
-            #endif
-        } rows: { layout in
-            // A search result plays the whole cloud list from that song.
-            TrackListView(tracks: displayed, style: .compact, source: .cloud, context: .cloud,
-                          layout: layout, queue: model.tracks)
-                .padding(.horizontal, Theme.Layout.contentInset - 10)
-        } footer: {
-            VStack(spacing: 12) {
-                status
+                .padding(.horizontal, Theme.Layout.contentInset)
+                .padding(.top, 12)
+
+                if isLoading {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, minHeight: 300)
+                } else if items.isEmpty {
+                    EmptyStateView(icon: "icloud", title: "云盘还没有歌曲",
+                                   subtitle: "在网易云音乐客户端上传的歌曲会出现在这里")
+                        .frame(minHeight: 300)
+                } else {
+                    TrackListView(tracks: tracks, style: .compact, source: .cloud, context: .cloud)
+                        .padding(.horizontal, Theme.Layout.contentInset - 10)
+                }
                 PlayerClearanceSpacer()
             }
         }
-    }
-
-    @ViewBuilder
-    private func header(matchCount: Int) -> some View {
-        #if os(iOS)
-        if isSearchActive {
-            ListSearchBar(text: $model.filter, isFocused: $searchFocused,
-                          placeholder: String(localized: "搜索云盘歌曲"),
-                          hint: String(localized: "按歌名、歌手、专辑或文件名搜索"),
-                          identifier: "cloudSearch") {
-                model.filter = ""
-                searchFocused = false
-                withAnimation(AppAnimation.standard) { showSearch = false }
-            }
-            .padding(.horizontal, Theme.Layout.contentInset - 8)
-            .padding(.top, 8)
-            .transition(.opacity)
-        } else {
-            actionRow
-        }
-        #else
-        actionRow
-        #endif
-
-        if model.isLoading {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 300)
-        } else if model.items.isEmpty, let message = model.errorMessage {
-            ErrorStateView(message: message) {
-                Task { await model.load() }
-            }
-            .frame(minHeight: 300)
-        } else if model.items.isEmpty {
-            EmptyStateView(icon: "icloud", title: "云盘还没有歌曲",
-                           subtitle: "在官方客户端上传的歌曲会出现在这里")
-                .frame(minHeight: 300)
-        } else if isFiltering {
-            SongSearchSummary(
-                count: matchCount,
-                isSettled: !model.isLoadingMore && model.errorMessage == nil,
-                emptySubtitle: "试试其他歌名、歌手、专辑或文件名",
-                onClear: isSearchActive ? nil : { model.filter = "" },
-                horizontalPadding: Theme.Layout.contentInset
-            )
-        }
-    }
-
-    private var actionRow: some View {
-        HStack {
-            if let sizeInfo {
-                Text(sizeInfo)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button {
-                player.play(tracks: model.tracks, source: .cloud, context: .cloud)
-            } label: {
-                Label("播放全部", systemImage: "play.fill")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(Theme.accentGradient, in: Capsule())
-            }
-            .buttonStyle(.pressable)
-            .disabled(model.items.isEmpty)
-            #if os(macOS)
-            ListFilterField(placeholder: "搜索云盘歌曲", text: $model.filter)
-            #endif
-        }
-        .padding(.horizontal, Theme.Layout.contentInset)
-        .padding(.top, 12)
-    }
-
-    /// Paging progress and a partial load's retry, so a search's results are
-    /// never mistaken for the whole cloud.
-    @ViewBuilder
-    private var status: some View {
-        if !model.items.isEmpty {
-            if model.isLoadingMore {
-                HStack(spacing: 8) {
-                    Spacer()
-                    ProgressView().controlSize(.small)
-                    Text(isFiltering ? String(localized: "正在加载云盘，搜索结果会继续更新…")
-                                     : String(localized: "正在加载云盘…"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(.vertical, 12)
-            } else if !model.isComplete, let message = model.errorMessage {
-                VStack(spacing: 8) {
-                    Text("云盘未完整加载，搜索结果可能不完整")
-                        .font(.subheadline)
-                    Text(message)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Button("重试") { Task { await model.load() } }
-                        .buttonStyle(.bordered)
-                }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, Theme.Layout.contentInset)
+        .navigationTitle("音乐云盘")
+        .task {
+            if items.isEmpty {
+                await load()
             }
         }
     }
 
-    private var sizeInfo: String? {
-        guard let size = model.usedBytes, let max = model.maxBytes, max > 0 else { return nil }
-        let used = String(format: "%.1f", Double(size) / 1_073_741_824)
-        let total = String(format: "%.0f", Double(max) / 1_073_741_824)
-        return String(localized: "已使用 \(used) GB / \(total) GB")
+    private var tracks: [Track] {
+        items.compactMap(\.simpleSong)
+    }
+
+    private func load() async {
+        isLoading = items.isEmpty
+        if let response = try? await NeteaseAPI.cloudSongs() {
+            items = response.data ?? []
+            if let size = response.size, let max = response.maxSize, max > 0 {
+                let used = String(format: "%.1f", Double(size) / 1_073_741_824)
+                let total = String(format: "%.0f", Double(max) / 1_073_741_824)
+                sizeInfo = String(localized: "已使用 \(used) GB / \(total) GB")
+            }
+        }
+        isLoading = false
     }
 }

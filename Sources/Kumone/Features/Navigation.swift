@@ -1,9 +1,5 @@
 import SwiftUI
 
-extension Notification.Name {
-    static let showDownloadedMusic = Notification.Name("Kumone.showDownloadedMusic")
-}
-
 private struct OpenLoginKey: EnvironmentKey {
     static let defaultValue: () -> Void = {}
 }
@@ -12,22 +8,10 @@ private struct OpenDestinationKey: EnvironmentKey {
     static let defaultValue: (Destination) -> Void = { _ in }
 }
 
-private struct PresentSettingsSheetKey: EnvironmentKey {
-    static let defaultValue: () -> Void = {}
-}
-
 extension EnvironmentValues {
     var openLogin: () -> Void {
         get { self[OpenLoginKey.self] }
         set { self[OpenLoginKey.self] = newValue }
-    }
-
-    /// iOS: presents the Settings sheet from the app's root view. A sheet
-    /// presented from inside a tab is re-hosted when the tab view updates,
-    /// which reset its navigation (a pushed page popped back to the root).
-    var presentSettingsSheet: () -> Void {
-        get { self[PresentSettingsSheetKey.self] }
-        set { self[PresentSettingsSheetKey.self] = newValue }
     }
 
     var openDestination: (Destination) -> Void {
@@ -38,12 +22,13 @@ extension EnvironmentValues {
 
 struct PlayerChromeModifier: ViewModifier {
     @EnvironmentObject private var player: PlayerService
-    let geometry: MainColumnGeometry
+    let detailWidth: CGFloat
 
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottomTrailing) {
-                MainColumnPlayerBar(geometry: geometry)
+                PlayerBar()
+                    .frame(width: detailWidth)
             }
             .overlay(alignment: .trailing) {
                 rightPanel
@@ -70,16 +55,7 @@ struct PlayerChromeModifier: ViewModifier {
     }
 }
 
-private struct MainColumnPlayerBar: View {
-    @ObservedObject var geometry: MainColumnGeometry
-
-    var body: some View {
-        PlayerBar().frame(width: geometry.layout.width)
-    }
-}
-
 enum SidebarItem: Hashable {
-    case downloaded
     case home
     case explore
     case fm
@@ -93,17 +69,22 @@ enum SidebarItem: Hashable {
 }
 
 enum Destination: Hashable {
-    case downloaded, downloadTasks
     case playlist(Int)
     case radarPlaylist(Int)
     case album(Int)
     case artist(Int)
+    case artistWithMid(Int, String, ArtistSummary)
+    case albumWithMid(Int, String, AlbumSummary)
     case daily
     case toplists
     case recents
+    case recentPlays
+    case neteaseRecentPlays
     case collections
     case cloud
     case search(String)
+    case localPlaylist
+    case externalPlaylist(ExternalPlaylist)
 }
 
 extension Array where Element == Destination {
@@ -119,10 +100,6 @@ struct DestinationsModifier: ViewModifier {
         content.navigationDestination(for: Destination.self) { destination in
             Group {
                 switch destination {
-                case .downloaded:
-                    DownloadedMusicView()
-                case .downloadTasks:
-                    DownloadTasksView()
                 case .playlist(let id):
                     PlaylistDetailView(playlistID: id)
                 case .radarPlaylist(let id):
@@ -131,33 +108,40 @@ struct DestinationsModifier: ViewModifier {
                     AlbumDetailView(albumID: id)
                 case .artist(let id):
                     ArtistDetailView(artistID: id)
+                case .artistWithMid(let id, let mid, let artist):
+                    ArtistDetailView(artistID: id, singerMid: mid, initialArtist: artist)
+                case .albumWithMid(let id, let mid, let album):
+                    AlbumDetailView(albumID: id, albumMid: mid, initialAlbum: album)
                 case .daily:
                     DailySongsView()
                 case .toplists:
                     ToplistsView()
                 case .recents:
                     RecentsView()
+                case .recentPlays:
+                    RecentPlaysView()
+                case .neteaseRecentPlays:
+                    NeteaseRecentPlaysView()
                 case .collections:
                     CollectionsView()
                 case .cloud:
                     CloudView()
                 case .search(let query):
                     SearchView(query: query)
+                case .localPlaylist:
+                    LocalPlaylistView()
+                case .externalPlaylist(let playlist):
+                    ExternalPlaylistView(playlist: playlist)
                 }
             }
             .playerContentInset()
-            #if os(macOS)
-            // The main window draws navigation beside the detail title
-            // (`PageNavigationBand`), keeping the sidebar toggle fixed.
-            .navigationBarBackButtonHidden(true)
-            #endif
         }
     }
 }
 
 extension View {
-    func playerChrome(geometry: MainColumnGeometry) -> some View {
-        modifier(PlayerChromeModifier(geometry: geometry))
+    func playerChrome(detailWidth: CGFloat) -> some View {
+        modifier(PlayerChromeModifier(detailWidth: detailWidth))
     }
 
     /// Pages clear the floating player bar with an explicit trailing

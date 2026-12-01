@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import UIKit
 
 /// Floating tab bar for iOS 16–25 (no native Liquid Glass), modelled on
 /// Telegram's `TabBarComponent` / `LiquidLensView`:

@@ -8,9 +8,10 @@ public struct IOSMainWindow: View {
     @StateObject private var toasts = ToastCenter.shared
     @StateObject private var updater = IOSUpdater.shared
     @StateObject private var artworkStore = NowPlayingArtworkStore()
+    @StateObject private var localPlaylist = LocalPlaylistStore.shared
+    @StateObject private var externalPlaylists = ExternalPlaylistStore.shared
     @Namespace private var nowPlayingTransition
     @Environment(\.colorScheme) private var systemColorScheme
-    @Environment(\.scenePhase) private var scenePhase
 
     /// The app's intended scheme, read on this ancestor so the search-active
     /// tab environment can't invert it (#31).
@@ -19,33 +20,44 @@ public struct IOSMainWindow: View {
     }
 
     @State private var selectedTab: IOSTab = .home
-
-    /// Returning from the lock screen every few minutes must not rescan
-
-    /// every download and playlist each time.
-
-    @State private var lastForegroundRefresh: Date?
     @State private var showLogin = false
-    @State private var showSettings = false
     @State private var homePath: [Destination] = []
     @State private var explorePath: [Destination] = []
     @State private var fmPath: [Destination] = []
     @State private var searchPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
     @State private var iPadPath: [Destination] = []
+    /// 播放器内部导航路径（点击歌手/专辑在播放器内打开，不退出播放器）
+    @State private var playerNavPath: [Destination] = []
+    @State private var hasAppeared = false
+    /// 首次启动免责声明是否已同意（@AppStorage 记录，Bool）。
+    @AppStorage(DisclaimerContent.acceptedKey) private var disclaimerAccepted: Bool = false
 
-    public init() {}
-
-    public var body: some View {
-        UpstreamGate { gatedBody }
-            .tint(Theme.accent)
-            .preferredColorScheme(settings.appearance.colorScheme)
+    /// 可见的底部栏 tab（"我的"强制显示，不可隐藏）
+    private var visibleTabs: [IOSTab] {
+        var tabs: [IOSTab] = []
+        if !settings.hideHomeTab { tabs.append(.home) }
+        if !settings.hideExploreTab { tabs.append(.explore) }
+        if !settings.hideFmTab { tabs.append(.fm) }
+        if !settings.hideSearchTab { tabs.append(.search) }
+        tabs.append(.library) // "我的"强制显示
+        return tabs
     }
 
-    private var gatedBody: some View {
+    /// 如果当前选中的 tab 被隐藏，自动切换到第一个可见的 tab
+    private func ensureSelectedTabVisible() {
+        if !visibleTabs.contains(selectedTab), let first = visibleTabs.first {
+            selectedTab = first
+        }
+    }
+
+    public init() {
+        // 启动时立即加载 LX 音源列表和激活状态，避免第一次播放时音源未就绪
+        _ = LXSourceStore.shared
+    }
+
+    public var body: some View {
         presentationRoot
-            .modifier(OfflinePlaybackAlert(player: player, onDownloads: { openDestination(.downloaded) }, enabled: !player.showNowPlaying))
-            .modifier(MeteredDownloadAlert(enabled: !player.showNowPlaying))
             .environmentObject(player)
             .environmentObject(account)
             .environmentObject(settings)
@@ -53,25 +65,22 @@ public struct IOSMainWindow: View {
             .environmentObject(artworkStore)
             .tint(Theme.accent)
             .preferredColorScheme(settings.appearance.colorScheme)
+            .environment(\.locale, Locale(identifier: "zh_CN"))
             .environment(\.openLogin, { showLogin = true })
-            .environment(\.presentSettingsSheet, { showSettings = true })
             .environment(\.openDestination, openDestination)
-            .modifier(PlaybackLifecycle())
-            .task {
-                await DownloadManager.shared.start()
-                await account.bootstrap()
-                if settings.autoCheckUpdates, DistributionChannel.current.allowsSelfUpdate {
-                    IOSUpdater.shared.check(interactive: false)
+            // 启动动画：从底部向上浮动 + 淡入
+            .offset(y: hasAppeared ? 0 : 24)
+            .opacity(hasAppeared ? 1 : 0)
+            .onAppear {
+                // 延迟50ms，等视图布局完成后再触发，避免和其他动画冲突
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    withAnimation(.easeOut(duration: 0.45)) {
+                        hasAppeared = true
+                    }
                 }
             }
-            .onChange(of: scenePhase) { phase in
-                guard phase == .active else { return }
-                if let last = lastForegroundRefresh, Date().timeIntervalSince(last) < 300 { return }
-                lastForegroundRefresh = Date()
-                Task {
-                    await DownloadManager.shared.refreshLibrary()
-                    if DownloadManager.shared.network.connected { await account.refreshLibrary() }
-                }
+            .task {
+                await account.bootstrap()
             }
             .task(id: settings.showMainWindowAmbientBackground) {
                 artworkStore.setArtworkNeeded(settings.showMainWindowAmbientBackground)
@@ -79,71 +88,44 @@ public struct IOSMainWindow: View {
             .sheet(isPresented: $updater.showSheet) {
                 IOSUpdaterSheet()
             }
-            // Presented here rather than from the Library tab or the iPad
-            // sidebar: a sheet hosted inside the tab view is re-hosted when
-            // the tabs update, which reset its navigation (#191 review).
-            .sheet(isPresented: $showSettings) {
-                // Outside the modifiers above, so hand the sheet the same
-                // environment the rest of the app gets.
-                SettingsSheet(
-                    titleDisplayMode: UIDevice.current.userInterfaceIdiom == .pad ? .inline : .automatic
-                )
-                .environmentObject(player)
-                .environmentObject(account)
-                .environmentObject(settings)
-                .environmentObject(toasts)
-                .environmentObject(artworkStore)
-                .tint(Theme.accent)
-                .preferredColorScheme(settings.appearance.colorScheme)
-                .environment(\.openLogin, { showLogin = true })
-                .environment(\.openDestination, openDestination)
-            }
             .sheet(isPresented: $showLogin) {
                 LoginSheet()
                     .environmentObject(account)
                     .environmentObject(toasts)
             }
             .overlay(alignment: .top) {
-                VStack(spacing: 8) {
-                    if let toast = toasts.current {
-                        ToastView(toast: toast)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                    if !player.hasCurrentTrack {
-                        PlaybackHandoffBanner()
-                    }
+                if let toast = toasts.current {
+                    ToastView(toast: toast)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .padding(.top, 8)
                 }
-                .padding(.top, 8)
             }
             .animation(.spring(duration: 0.3), value: toasts.current)
-            .animation(.spring(duration: 0.35), value: player.hasCurrentTrack)
+            // 首次启动强制阅读免责声明（未同意时全屏覆盖在最上层）
+            .overlay {
+                if !disclaimerAccepted {
+                    DisclaimerModalView()
+                        .transition(.opacity)
+                        .zIndex(999)
+                }
+            }
+            .animation(.easeInOut(duration: 0.25), value: disclaimerAccepted)
     }
 
     @ViewBuilder
     private var presentationRoot: some View {
         if UIDevice.current.userInterfaceIdiom == .phone {
-            if #available(iOS 18.0, *) {
-                zoomNowPlayingRoot
-            } else {
-                // iOS 16/17 used to slide the page up in place, inside a
-                // ZStack over the tabs. On iOS 17 that transition could stop
-                // part way, leaving the page stuck short of the top (#213), so
-                // these systems use the system cover too. Without the zoom
-                // there is no system swipe to close it, so the page keeps its
-                // own pull-down; what it uncovers is the cover's backdrop.
-                systemNowPlayingRoot(usesSystemInteractiveDismissal: false)
-            }
+            // iPhone 使用自定义 ZStack 展示，支持全页面下滑关闭
+            customPresentationRoot
         } else {
-            systemNowPlayingRoot(usesSystemInteractiveDismissal: true)
+            systemNowPlayingRoot
         }
     }
 
-    private func systemNowPlayingRoot(usesSystemInteractiveDismissal: Bool) -> some View {
+    private var systemNowPlayingRoot: some View {
         appContent
             .fullScreenCover(isPresented: $player.showNowPlaying) {
-                systemNowPlayingPresentation(
-                    usesSystemInteractiveDismissal: usesSystemInteractiveDismissal
-                )
+                systemNowPlayingPresentation
             }
     }
 
@@ -151,7 +133,7 @@ public struct IOSMainWindow: View {
     private var zoomNowPlayingRoot: some View {
         appContent
             .fullScreenCover(isPresented: $player.showNowPlaying) {
-                systemNowPlayingPresentation(usesSystemInteractiveDismissal: true)
+                systemNowPlayingPresentation
                     .navigationTransition(
                         .zoom(
                             sourceID: NowPlayingTransitionID.surface,
@@ -161,17 +143,36 @@ public struct IOSMainWindow: View {
             }
     }
 
+    /// 自定义展示：ZStack 叠加，支持全页面下滑关闭
+    private var customPresentationRoot: some View {
+        ZStack {
+            appContent
+
+            if player.showNowPlaying {
+                nowPlayingPresentation(
+                    usesSystemInteractiveDismissal: false,
+                    dismissAnimation: NowPlayingPresentationMetrics.presentationAnimation
+                )
+                .transition(.move(edge: .bottom))
+                .zIndex(1)
+            }
+        }
+        .animation(NowPlayingPresentationMetrics.presentationAnimation, value: player.showNowPlaying)
+    }
+
     @ViewBuilder
-    private func systemNowPlayingPresentation(usesSystemInteractiveDismissal: Bool) -> some View {
-        // A clear cover background sends iOS 17 into an endless layout pass
-        // over the page: the cover never comes up and the app freezes at
-        // full CPU (#213, reproduced on the iOS 17.5 simulator). Earlier
-        // systems keep the cover's own background.
-        if #available(iOS 18.0, *) {
-            nowPlayingPresentation(usesSystemInteractiveDismissal: usesSystemInteractiveDismissal)
-                .presentationBackground(.clear)
+    private var systemNowPlayingPresentation: some View {
+        if #available(iOS 16.4, *) {
+            nowPlayingPresentation(
+                usesSystemInteractiveDismissal: true,
+                dismissAnimation: nil
+            )
+            .presentationBackground(.clear)
         } else {
-            nowPlayingPresentation(usesSystemInteractiveDismissal: usesSystemInteractiveDismissal)
+            nowPlayingPresentation(
+                usesSystemInteractiveDismissal: true,
+                dismissAnimation: nil
+            )
         }
     }
 
@@ -193,37 +194,35 @@ public struct IOSMainWindow: View {
         }
     }
 
-    private func nowPlayingPresentation(usesSystemInteractiveDismissal: Bool) -> some View {
-        // The cover animates its own way out; a SwiftUI animation would only
-        // be layered on top of it.
+    private func nowPlayingPresentation(
+        usesSystemInteractiveDismissal: Bool,
+        dismissAnimation: Animation?
+    ) -> some View {
         IOSNowPlayingPresentation(
             isPresented: $player.showNowPlaying,
             mode: settings.nowPlayingMode,
             usesSystemInteractiveDismissal: usesSystemInteractiveDismissal,
-            dismissAnimation: nil
+            dismissAnimation: dismissAnimation
         ) {
-            NowPlayingView(onOpenDestination: openDestination)
-                .environmentObject(player)
-                .environmentObject(account)
-                .environmentObject(settings)
-        }
-        .modifier(NowPlayingLoginPresenter())
-        // A fullScreenCover sits above the root toast overlay, so re-host the
-        // same ToastCenter on the page (#182).
-        .overlay(alignment: .top) {
-            if let toast = toasts.current {
-                ToastView(toast: toast)
-                    .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+            // 播放器内部导航栈：点击歌手/专辑在播放器内打开，不退出播放器
+            NavigationStack(path: $playerNavPath) {
+                NowPlayingView(onOpenDestination: openDestinationInPlayer)
+                    .environmentObject(player)
+                    .environmentObject(account)
+                    .environmentObject(settings)
+                    .appDestinations()
             }
+            // 播放器关闭时清空内部导航路径
+            .onDisappear { playerNavPath.removeAll() }
         }
-        .animation(.spring(duration: 0.3), value: toasts.current)
-        .environmentObject(toasts)
     }
 
     @ViewBuilder
     private var tabInterface: some View {
-        if #available(iOS 26.0, *) {
+        // iOS 26 + 默认底部栏 = 原生 TabView（系统自动液态玻璃，性能好）
+        // iOS 26 + 第三方液态玻璃 = 自定义 LiquidGlassTabBar
+        // iOS 16-25 = 自定义底部栏（GlassTabBar 或 LiquidGlassTabBar）
+        if #available(iOS 26.0, *), settings.tabBarStyle == .default {
             iOS26TabInterface
         } else {
             customTabInterface
@@ -255,37 +254,50 @@ public struct IOSMainWindow: View {
     @available(iOS 26.0, *)
     private var iOS26TabView: some View {
         TabView(selection: $selectedTab) {
-            Tab("推荐", systemImage: "house", value: .home) {
-                tabStack(.home) { HomeView() }
+            if !settings.hideHomeTab {
+                Tab("推荐", systemImage: "house", value: .home) {
+                    tabStack(.home) { HomeView() }
+                }
             }
 
-            Tab("精选", systemImage: "square.grid.2x2", value: .explore) {
-                tabStack(.explore) { ExploreView() }
+            if !settings.hideExploreTab {
+                Tab("精选", systemImage: "square.grid.2x2", value: .explore) {
+                    tabStack(.explore) { ExploreView() }
+                }
             }
 
-            Tab("漫游", systemImage: "wave.3.right.circle", value: .fm) {
-                tabStack(.fm) { FMView() }
+            if !settings.hideFmTab {
+                Tab("漫游", systemImage: "wave.3.right.circle", value: .fm) {
+                    tabStack(.fm) { FMView() }
+                }
             }
 
+            // "我的"强制显示
             Tab("我的", systemImage: "person.crop.circle", value: .library) {
                 tabStack(.library) { IOSLibraryView(showLogin: $showLogin) }
             }
 
-            Tab(value: .search, role: .search) {
-                tabStack(.search) { SearchView(query: "") }
-            } label: {
-                Label("搜索", systemImage: "magnifyingglass")
+            if !settings.hideSearchTab {
+                Tab(value: .search, role: .search) {
+                    tabStack(.search) { SearchView(query: "") }
+                } label: {
+                    Label("搜索", systemImage: "magnifyingglass")
+                }
             }
         }
+        .onReceive(settings.$hideHomeTab) { _ in ensureSelectedTabVisible() }
+        .onReceive(settings.$hideExploreTab) { _ in ensureSelectedTabVisible() }
+        .onReceive(settings.$hideFmTab) { _ in ensureSelectedTabVisible() }
+        .onReceive(settings.$hideSearchTab) { _ in ensureSelectedTabVisible() }
     }
 
     private var customTabInterface: some View {
         ZStack(alignment: .bottom) {
             ZStack {
-                page(.home) { tabStack(.home) { HomeView() } }
-                page(.explore) { tabStack(.explore) { ExploreView() } }
-                page(.fm) { tabStack(.fm) { FMView() } }
-                page(.search) { tabStack(.search) { SearchView(query: "") } }
+                if !settings.hideHomeTab { page(.home) { tabStack(.home) { HomeView() } } }
+                if !settings.hideExploreTab { page(.explore) { tabStack(.explore) { ExploreView() } } }
+                if !settings.hideFmTab { page(.fm) { tabStack(.fm) { FMView() } } }
+                if !settings.hideSearchTab { page(.search) { tabStack(.search) { SearchView(query: "") } } }
                 page(.library) { tabStack(.library) { IOSLibraryView(showLogin: $showLogin) } }
             }
 
@@ -297,13 +309,48 @@ public struct IOSMainWindow: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
-                GlassTabBar(items: Self.tabItems, selection: $selectedTab) { tab in
-                    popToRoot(tab)
+                if settings.tabBarStyle == .liquidGlass {
+                    LiquidGlassTabBar(items: visibleLiquidTabItems, selection: $selectedTab) { tab in
+                        popToRoot(tab)
+                    }
+                } else {
+                    GlassTabBar(items: visibleGlassTabItems, selection: $selectedTab) { tab in
+                        popToRoot(tab)
+                    }
                 }
             }
             .padding(.bottom, 6)
         }
         .animation(AppAnimation.standard, value: player.hasCurrentTrack)
+        .onReceive(settings.$hideHomeTab) { _ in ensureSelectedTabVisible() }
+        .onReceive(settings.$hideExploreTab) { _ in ensureSelectedTabVisible() }
+        .onReceive(settings.$hideFmTab) { _ in ensureSelectedTabVisible() }
+        .onReceive(settings.$hideSearchTab) { _ in ensureSelectedTabVisible() }
+    }
+
+    /// 根据设置过滤后的可见 tab items（"我的"强制显示）
+    private var visibleGlassTabItems: [GlassTabBar.Item] {
+        Self.glassTabItems.filter { item in
+            switch item.tab {
+            case .home: return !settings.hideHomeTab
+            case .explore: return !settings.hideExploreTab
+            case .fm: return !settings.hideFmTab
+            case .search: return !settings.hideSearchTab
+            case .library: return true
+            }
+        }
+    }
+
+    private var visibleLiquidTabItems: [LiquidGlassTabBar.Item] {
+        Self.liquidTabItems.filter { item in
+            switch item.tab {
+            case .home: return !settings.hideHomeTab
+            case .explore: return !settings.hideExploreTab
+            case .fm: return !settings.hideFmTab
+            case .search: return !settings.hideSearchTab
+            case .library: return true
+            }
+        }
     }
 
     private func popToRoot(_ tab: IOSTab) {
@@ -329,6 +376,11 @@ public struct IOSMainWindow: View {
         path.wrappedValue = destinations
     }
 
+    /// 播放器内部导航：不退出播放器，直接在播放器内的 NavigationStack 中 push
+    private func openDestinationInPlayer(_ destination: Destination) {
+        playerNavPath.appendIfNotCurrent(destination)
+    }
+
     @ViewBuilder
     private func tabStack<Content: View>(
         _ tab: IOSTab,
@@ -337,7 +389,6 @@ public struct IOSMainWindow: View {
         NavigationStack(path: binding(for: tab)) {
             content().appDestinations()
         }
-        .publishesWindowHorizontalInsets()
     }
 
     @ViewBuilder
@@ -367,7 +418,15 @@ enum IOSTab: Hashable {
 }
 
 extension IOSMainWindow {
-    static let tabItems: [GlassTabBar.Item] = [
+    static let glassTabItems: [GlassTabBar.Item] = [
+        .init(tab: .home, title: "推荐", icon: "house"),
+        .init(tab: .explore, title: "精选", icon: "square.grid.2x2"),
+        .init(tab: .fm, title: "漫游", icon: "dot.radiowaves.left.and.right"),
+        .init(tab: .search, title: "搜索", icon: "magnifyingglass"),
+        .init(tab: .library, title: "我的", icon: "person.crop.circle"),
+    ]
+
+    static let liquidTabItems: [LiquidGlassTabBar.Item] = [
         .init(tab: .home, title: "推荐", icon: "house"),
         .init(tab: .explore, title: "精选", icon: "square.grid.2x2"),
         .init(tab: .fm, title: "漫游", icon: "dot.radiowaves.left.and.right"),
@@ -378,23 +437,6 @@ extension IOSMainWindow {
 
 private enum NowPlayingTransitionID {
     static let surface = "now-playing-surface"
-}
-
-/// Login requested from the player must be presented by the player itself:
-/// the main window is already presenting its full-screen cover on iOS 18+.
-/// Keeping this state here also makes cancellation return to the same player.
-private struct NowPlayingLoginPresenter: ViewModifier {
-    @EnvironmentObject private var account: AccountStore
-    @State private var showLogin = false
-
-    func body(content: Content) -> some View {
-        content
-            .environment(\.openLogin, { showLogin = true })
-            .sheet(isPresented: $showLogin) {
-                LoginSheet()
-                    .environmentObject(account)
-            }
-    }
 }
 
 // MARK: - Mini player bar for iOS
@@ -423,26 +465,18 @@ private struct MiniPlayerAccessoryModifier: ViewModifier {
 @available(iOS 26.0, *)
 private struct IOSMiniPlayerAccessory: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
-    @State private var lastKnownPlacementIsInline: Bool?
     let transitionNamespace: Namespace.ID
 
     var body: some View {
         IOSMiniPlayerBar(presentation: presentation)
             // Match the complete system accessory, never only its artwork.
             .nowPlayingTransitionSource(in: transitionNamespace)
-            .onChange(of: placementIsInline, initial: true) { _, isInline in
-                if let isInline { lastKnownPlacementIsInline = isInline }
-            }
-    }
-
-    private var placementIsInline: Bool? {
-        placement.map { $0 == .inline }
     }
 
     private var presentation: IOSMiniPlayerBar.Presentation {
-        NowPlayingPresentationMetrics.shouldUseInlineMiniPlayerLayout(
-            placementIsInline: placementIsInline,
-            lastKnownPlacementIsInline: lastKnownPlacementIsInline
+        let placementIsInline = placement.map { $0 == .inline }
+        return NowPlayingPresentationMetrics.shouldUseInlineMiniPlayerLayout(
+            placementIsInline: placementIsInline
         ) ? .inlineAccessory : .bottomAccessory
     }
 }
@@ -456,8 +490,8 @@ private extension View {
                 in: namespace
             )
         } else {
-            // Pre-18 slides the full-screen cover up; there is no zoom to
-            // pair with.
+            // Pre-18 presents full-screen with a slide transition (see
+            // legacyPresentationRoot); no matched-geometry pairing needed.
             self
         }
     }
@@ -480,6 +514,7 @@ struct IOSMiniPlayerBar: View {
     }
 
     @EnvironmentObject private var player: PlayerService
+    @EnvironmentObject private var settings: SettingsManager
     let presentation: Presentation
 
     var body: some View {
@@ -490,13 +525,26 @@ struct IOSMiniPlayerBar: View {
     @ViewBuilder
     private var playerBarSurface: some View {
         if presentation.drawsBackground {
-            content
-                .background(.regularMaterial, in: Capsule())
-                .overlay {
-                    Capsule()
-                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
-                }
-                .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+            if settings.tabBarStyle == .liquidGlass {
+                content
+                    .background {
+                        LiquidGlassBackground(config: settings.liquidGlassConfig, contentScaleFactor: 0.3)
+                            .clipShape(Capsule())
+                    }
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                    }
+                    .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+            } else {
+                content
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                    }
+                    .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+            }
         } else {
             content
         }
@@ -510,7 +558,6 @@ struct IOSMiniPlayerBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel(nowPlayingAccessibilityLabel)
             .accessibilityHint("打开正在播放")
-            .accessibilityIdentifier("mini-player-now-playing")
 
             if !presentation.isInline {
                 Button(action: player.previous) {
@@ -606,17 +653,19 @@ struct IOSMiniPlayerBar: View {
     }
 
     private var expandGesture: some Gesture {
-        DragGesture(minimumDistance: 8)
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onEnded { value in
-                guard NowPlayingPresentationMetrics.shouldExpandFromMiniPlayer(
+                if NowPlayingPresentationMetrics.shouldExpandFromMiniPlayer(
                     translation: value.translation.height,
                     predictedTranslation: value.predictedEndTranslation.height
-                ) else { return }
-                showNowPlaying()
+                ) {
+                    showNowPlaying()
+                }
             }
     }
 
     private func showNowPlaying() {
+        // 不使用 withAnimation，避免与 fullScreenCover 自带动画冲突导致概率性只展开一半
         player.showNowPlaying = true
     }
 }
@@ -626,7 +675,9 @@ struct IOSMiniPlayerBar: View {
 struct IOSLibraryView: View {
     @Binding var showLogin: Bool
     @EnvironmentObject private var account: AccountStore
-    @Environment(\.presentSettingsSheet) private var presentSettingsSheet
+    @StateObject private var localPlaylist = LocalPlaylistStore.shared
+    @StateObject private var externalPlaylists = ExternalPlaylistStore.shared
+    @State private var showSettings = false
     @State private var showNewPlaylist = false
     @State private var newPlaylistName = ""
 
@@ -634,7 +685,6 @@ struct IOSLibraryView: View {
         List {
             // Profile / Login header
             Section {
-                SyncedLoginButtons()
                 if let profile = account.profile {
                     HStack(spacing: 14) {
                         CachedAsyncImage(url: profile.avatarUrl?.resizedImageURL(128))
@@ -666,7 +716,7 @@ struct IOSLibraryView: View {
                                 .font(.system(size: 32))
                                 .foregroundStyle(Theme.accent)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("登录账号")
+                                Text("登录网易云音乐")
                                     .font(.headline)
                                     .foregroundStyle(.primary)
                                 Text("同步我喜欢的音乐、歌单与每日推荐")
@@ -679,32 +729,91 @@ struct IOSLibraryView: View {
                 }
             }
 
-            Section {
-                NavigationLink(value: Destination.downloaded) {
-                    Label("已下载", systemImage: "arrow.down.circle.fill")
-                }
-            }
-
             if account.hasAuthCookie {
                 Section("我的音乐") {
                     if let liked = account.likedSongsPlaylist {
                         NavigationLink(value: Destination.playlist(liked.id)) {
                             Label("我喜欢的音乐", systemImage: "heart.fill")
                                 .foregroundStyle(Theme.accent)
+                                .font(.system(size: 15))
                         }
                     }
                     NavigationLink(value: Destination.daily) {
                         Label("每日推荐", systemImage: "calendar")
+                            .font(.system(size: 15))
+                    }
+                    NavigationLink(value: Destination.neteaseRecentPlays) {
+                        Label("最近播放", systemImage: "clock.fill")
+                            .font(.system(size: 15))
+                    }
+                    NavigationLink(value: Destination.recentPlays) {
+                        Label("本地近期播放", systemImage: "tray.full")
+                            .font(.system(size: 15))
                     }
                     NavigationLink(value: Destination.recents) {
-                        Label("最近播放", systemImage: "clock.fill")
+                        // 听歌排行（即历史播放记录）
+                        Label("听歌排行", systemImage: "chart.bar.fill")
+                            .font(.system(size: 15))
                     }
                     NavigationLink(value: Destination.collections) {
                         Label("我的收藏", systemImage: "star.fill")
+                            .font(.system(size: 15))
                     }
                     NavigationLink(value: Destination.cloud) {
                         Label("音乐云盘", systemImage: "icloud.fill")
+                            .font(.system(size: 15))
                     }
+                }
+
+                // 本地歌单：收藏的歌曲自动保存一份到本地
+                Section {
+                    NavigationLink(value: Destination.localPlaylist) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "tray.full.fill")
+                                .font(.system(size: 16))
+                                .foregroundStyle(Theme.accent)
+                                .frame(width: 32, height: 32)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("收藏的音乐")
+                                    .font(.system(size: 14))
+                                    .lineLimit(1)
+                                Text("\(localPlaylist.count) 首")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    ForEach(externalPlaylists.playlists) { playlist in
+                        NavigationLink(value: Destination.externalPlaylist(playlist)) {
+                            HStack(spacing: 10) {
+                                if let coverURL = playlist.coverURL {
+                                    CachedAsyncImage(url: coverURL.resizedImageURL(80), animated: false)
+                                        .frame(width: 32, height: 32)
+                                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                } else if let firstTrack = externalPlaylists.getTracks(for: playlist.id).first, let coverUrl = firstTrack.album.picUrl {
+                                    CachedAsyncImage(url: coverUrl.resizedImageURL(80), animated: false)
+                                        .frame(width: 32, height: 32)
+                                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                } else {
+                                    Image(systemName: "music.note.list")
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 32, height: 32)
+                                        .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(playlist.name)
+                                        .font(.system(size: 14))
+                                        .lineLimit(1)
+                                    Text("\(externalPlaylists.getTracks(for: playlist.id).count) 首")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("外部歌单")
                 }
 
                 if !account.createdPlaylists.isEmpty {
@@ -768,15 +877,28 @@ struct IOSLibraryView: View {
                     .listRowBackground(Color.clear)
             }
         }
+        .environment(\.defaultMinListHeaderHeight, 0)
         .navigationTitle("我的")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    presentSettingsSheet()
+                    showSettings = true
                 } label: {
                     Image(systemName: "gearshape")
                 }
-                .accessibilityLabel("设置")
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            NavigationStack {
+                SettingsView()
+                    .navigationTitle("设置")
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("完成") {
+                                showSettings = false
+                            }
+                        }
+                    }
             }
         }
         .alert("新建歌单", isPresented: $showNewPlaylist) {
@@ -787,7 +909,7 @@ struct IOSLibraryView: View {
                 guard !name.isEmpty else { return }
                 Task {
                     do {
-                        try await MusicAPI.createPlaylist(name: name, isPrivate: false)
+                        try await NeteaseAPI.createPlaylist(name: name, isPrivate: false)
                         await account.refreshLibrary()
                         ToastCenter.shared.show(String(localized: "歌单已创建"))
                     } catch {

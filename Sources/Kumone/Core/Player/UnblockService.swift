@@ -2,9 +2,9 @@ import Foundation
 import os.log
 
 /// Resolves gray tracks from the direct pyncmd source, then built-in search
-/// providers when pyncmd cannot serve the original song ID.
+/// providers when pyncmd cannot serve the original NetEase song ID.
 enum UnblockService {
-    private static let log = Logger(subsystem: "sb.moe.kumone", category: "audio-source")
+    private static let log = Logger(subsystem: "im.missuo.kumone", category: "audio-source")
     private static let httpClient = AudioSourceClient.shared
     private static let fallbackProviders: [any AudioSourceProvider] = [
         KugouAudioSourceProvider(),
@@ -22,7 +22,6 @@ enum UnblockService {
         excluding attemptedSources: Set<AudioSourceID>
     ) async -> Resolution {
         var newlyAttemptedSources = Set<AudioSourceID>()
-        guard !Task.isCancelled else { return Resolution(source: nil, attemptedSources: []) }
         if enabledSources.contains(.pyncmd), !attemptedSources.contains(.pyncmd) {
             newlyAttemptedSources.insert(.pyncmd)
             do {
@@ -31,21 +30,18 @@ enum UnblockService {
                     attemptedSources: newlyAttemptedSources
                 )
             } catch {
-                if Task.isCancelled { return Resolution(source: nil, attemptedSources: newlyAttemptedSources) }
                 logFailure(source: .pyncmd, operation: "resolve", error: error)
             }
         }
 
         for provider in fallbackProviders where enabledSources.contains(provider.id)
             && !attemptedSources.contains(provider.id) {
-            guard !Task.isCancelled else { break }
             newlyAttemptedSources.insert(provider.id)
             do {
                 if let resolved = try await provider.resolve(track: track) {
                     return Resolution(source: resolved, attemptedSources: newlyAttemptedSources)
                 }
             } catch {
-                if Task.isCancelled { break }
                 logFailure(source: provider.id, operation: "resolve", error: error)
             }
         }
@@ -53,7 +49,7 @@ enum UnblockService {
     }
 
     private static func pyncmd(_ track: Track) async throws -> ResolvedAudioSource {
-        let urlString = "https://music-api.gdstudio.xyz/api.php?types=url&source=\(Upstream.tag)&id=\(track.id)&br=320"
+        let urlString = "https://music-api.gdstudio.xyz/api.php?types=url&source=netease&id=\(track.id)&br=320"
         let data = try await httpClient.data(
             from: urlString,
             source: .pyncmd,

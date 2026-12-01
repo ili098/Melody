@@ -68,6 +68,7 @@ enum NowPlayingPresentationMetrics {
         translation: CGFloat,
         predictedTranslation: CGFloat
     ) -> Bool {
+        // 下滑关闭：translation 为正值（向下拖拽）
         translation > dismissDistance || predictedTranslation > dismissPrediction
     }
 
@@ -79,18 +80,14 @@ enum NowPlayingPresentationMetrics {
             || predictedTranslation < -miniPlayerExpandPrediction
     }
 
-    /// The system reports no accessory placement while it reparents the view,
-    /// both between the expanded and inline tab-bar containers and for several
-    /// seconds after the now-playing zoom transition hands the accessory back.
-    /// Keep the last placement the system reported through that interval so
-    /// returning from now playing doesn't collapse the expanded bar; only fall
-    /// back to the compact layout before any placement is known, so a
-    /// full-width player cannot be laid out inside the inline container.
+    /// The system can briefly report no accessory placement while it reparents
+    /// the view between the expanded and inline tab-bar containers. Prefer the
+    /// compact layout during that undefined interval so a full-width player
+    /// cannot be laid out inside the inline container for a transient frame.
     static func shouldUseInlineMiniPlayerLayout(
-        placementIsInline: Bool?,
-        lastKnownPlacementIsInline: Bool?
+        placementIsInline: Bool?
     ) -> Bool {
-        placementIsInline ?? lastKnownPlacementIsInline ?? true
+        placementIsInline ?? true
     }
 }
 
@@ -107,6 +104,10 @@ private struct DismissNowPlayingDragActionKey: EnvironmentKey {
     static let defaultValue: NowPlayingDismissDragAction? = nil
 }
 
+private struct AllowsNowPlayingDismissKey: EnvironmentKey {
+    static let defaultValue: Bool = true
+}
+
 extension EnvironmentValues {
     var dismissNowPlayingAction: (() -> Void)? {
         get { self[DismissNowPlayingActionKey.self] }
@@ -116,6 +117,11 @@ extension EnvironmentValues {
     var dismissNowPlayingDragAction: NowPlayingDismissDragAction? {
         get { self[DismissNowPlayingDragActionKey.self] }
         set { self[DismissNowPlayingDragActionKey.self] = newValue }
+    }
+
+    var allowsNowPlayingDismiss: Bool {
+        get { self[AllowsNowPlayingDismissKey.self] }
+        set { self[AllowsNowPlayingDismissKey.self] = newValue }
     }
 }
 
@@ -130,6 +136,9 @@ struct IOSNowPlayingPresentation<Content: View>: View {
 
     @Binding private var isPresented: Bool
     @State private var dragOffset: CGFloat = 0
+    @State private var isDragging = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.allowsNowPlayingDismiss) private var allowsDismiss
 
     init(
         isPresented: Binding<Bool>,
@@ -146,40 +155,47 @@ struct IOSNowPlayingPresentation<Content: View>: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            let isInteractive = proxy.size.width < 720 && mode != .classic
-            let usesCustomDrag = isInteractive && !usesSystemInteractiveDismissal
+        // 不用 GeometryReader，避免 fullScreenCover 动画过程中尺寸不正确导致播放器只展开一半
+        let isInteractive = horizontalSizeClass == .compact
+        let usesCustomDrag = isInteractive && !usesSystemInteractiveDismissal && allowsDismiss
 
-            ZStack(alignment: .top) {
-                content
-                    .environment(\.dismissNowPlayingAction, dismiss)
-                    .environment(
-                        \.dismissNowPlayingDragAction,
-                        dismissDragAction(usesCustomDrag: usesCustomDrag)
-                    )
+        ZStack(alignment: .top) {
+            content
+                .environment(\.dismissNowPlayingAction, dismiss)
+                .environment(
+                    \.dismissNowPlayingDragAction,
+                    dismissDragAction(usesCustomDrag: usesCustomDrag)
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if isInteractive {
-                    dragIndicator
-                }
+            if isInteractive {
+                dragIndicator
+                    .zIndex(1)
+                    .contentShape(Rectangle())
+                    .gesture(usesCustomDrag ? dismissGesture : nil)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .offset(y: usesCustomDrag ? dragOffset : 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // 只有用户正在拖拽时才使用dragOffset，否则强制为0
+        // 这样即使dragOffset残留旧值，打开播放器时也不会出现半屏/偏移
+        .offset(y: (usesCustomDrag && isDragging) ? dragOffset : 0)
+        .onAppear {
+            dragOffset = 0
+            isDragging = false
+        }
+        .onChange(of: isPresented) { newValue in
+            if newValue {
+                dragOffset = 0
+                isDragging = false
+            }
         }
     }
 
     @ViewBuilder
     private var dragIndicator: some View {
-        if usesSystemInteractiveDismissal {
-            dragIndicatorSurface
-                .accessibilityLabel("下拉关闭播放页")
-                .accessibilityAction(named: Text("关闭播放页"), dismiss)
-        } else {
-            dragIndicatorSurface
-                .contentShape(Rectangle())
-                .gesture(dismissGesture)
-                .accessibilityLabel("下拉关闭播放页")
-                .accessibilityAction(named: Text("关闭播放页"), dismiss)
-        }
+        dragIndicatorSurface
+            .accessibilityLabel("下滑关闭播放页")
+            .accessibilityAction(named: Text("关闭播放页"), dismiss)
     }
 
     private var dragIndicatorSurface: some View {
@@ -228,6 +244,8 @@ struct IOSNowPlayingPresentation<Content: View>: View {
     }
 
     private func updateDismissDrag(_ translation: CGFloat) {
+        isDragging = true
+        // 下滑关闭：只接受向下的拖拽（正值），视图跟随手指向下移动
         dragOffset = max(translation, 0)
     }
 
@@ -236,8 +254,10 @@ struct IOSNowPlayingPresentation<Content: View>: View {
             translation: translation,
             predictedTranslation: predictedTranslation
         ) {
+            // 关闭时保持isDragging=true，避免视图先弹回原位再关闭导致"弹一下"
             dismiss()
         } else {
+            isDragging = false
             withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
                 dragOffset = 0
             }

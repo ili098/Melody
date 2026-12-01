@@ -9,12 +9,12 @@ struct AudioCacheTests {
             (
                 SettingsManager.normalizedAudioCacheSizeMB(20),
                 SettingsManager.normalizedAudioCacheSizeMB(550),
-                SettingsManager.normalizedAudioCacheSizeMB(25_000)
+                SettingsManager.normalizedAudioCacheSizeMB(2_500)
             )
         }
         #expect(normalizedValues.0 == 100)
         #expect(normalizedValues.1 == 600)
-        #expect(normalizedValues.2 == 10_000)
+        #expect(normalizedValues.2 == 1_000)
     }
 
     @Test func exactQualityHitRestoresMetadata() async throws {
@@ -25,7 +25,7 @@ struct AudioCacheTests {
             trackID: 1,
             requestedQuality: "lossless",
             servedQuality: "exhigh",
-            source: .origin,
+            source: .netease,
             into: cache
         )
 
@@ -36,7 +36,7 @@ struct AudioCacheTests {
         )
 
         #expect(entry?.metadata.servedQuality == "exhigh")
-        #expect(entry?.metadata.source == .origin)
+        #expect(entry?.metadata.source == .netease)
         #expect(try await cache.entry(
             for: 1,
             requestedQuality: "standard",
@@ -69,28 +69,6 @@ struct AudioCacheTests {
 
         #expect(blocked == nil)
         #expect(allowed?.metadata.source == .unblock("Kuwo"))
-    }
-
-    @Test func kuwoPlaceholderClipIsDroppedFromTheCache() async throws {
-        let (cache, directory) = makeCache()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let placeholderSize = Int(KuwoAudioSourceProvider.placeholderByteCount)
-
-        try await write(trackID: 3, requestedQuality: "exhigh", servedQuality: nil,
-                        source: .unblock("酷我音乐"), byteCount: placeholderSize, into: cache)
-        try await write(trackID: 4, requestedQuality: "exhigh", servedQuality: nil,
-                        source: .origin, byteCount: placeholderSize, into: cache)
-
-        #expect(try await cache.fallbackEntry(for: 3, allowsUnblock: true) == nil)
-        #expect(try await cache.cachedTrackIDs(allowsUnblock: true) == [4])
-        #expect(try await cache.fallbackEntry(for: 4, allowsUnblock: true) != nil)
-    }
-
-    @Test func kuwoPlaceholderLinkIsRecognised() {
-        #expect(KuwoAudioSourceProvider.isPlaceholder(URL(string:
-            "https://kw-bj.kuwo.cn/d95c6e/6af82d4a/nf/resource/n1/69/32/588957081.mp3")!))
-        #expect(!KuwoAudioSourceProvider.isPlaceholder(URL(string:
-            "https://kw-lv.kuwo.cn/85a435/6af82d42/resource/30106/trackmedia/M500001RklfW32eAAv.mp3")!))
     }
 
     @Test func cacheUsageDeletesPartialFilesLeftByAnEarlierRun() async throws {
@@ -130,14 +108,14 @@ struct AudioCacheTests {
             trackID: 3,
             requestedQuality: "exhigh",
             servedQuality: "exhigh",
-            source: .origin,
+            source: .netease,
             into: cache
         )
         try await write(
             trackID: 4,
             requestedQuality: "exhigh",
             servedQuality: "exhigh",
-            source: .origin,
+            source: .netease,
             into: cache
         )
         let playingEntry = try #require(await cache.entry(
@@ -166,7 +144,7 @@ struct AudioCacheTests {
             trackID: 5,
             requestedQuality: "exhigh",
             servedQuality: "exhigh",
-            source: .origin,
+            source: .netease,
             fileExtension: "mp3",
             maximumSizeMB: 500
         )
@@ -203,7 +181,7 @@ struct AudioCacheTests {
             trackID: 8,
             requestedQuality: "hires",
             servedQuality: "hires",
-            source: .origin,
+            source: .netease,
             fileExtension: "flac",
             maximumSizeMB: 1_000
         )
@@ -234,7 +212,7 @@ struct AudioCacheTests {
             trackID: 6,
             requestedQuality: "exhigh",
             servedQuality: "exhigh",
-            source: .origin,
+            source: .netease,
             fileExtension: "mp3",
             maximumSizeMB: 500
         )
@@ -298,7 +276,6 @@ struct AudioCacheTests {
         requestedQuality: String,
         servedQuality: String?,
         source: AudioCacheSource,
-        byteCount: Int = 1_024,
         into cache: AudioCache
     ) async throws {
         let session = try await cache.beginWrite(
@@ -309,7 +286,7 @@ struct AudioCacheTests {
             fileExtension: "mp3",
             maximumSizeMB: AudioCache.defaultMaximumSizeMB
         )
-        let data = Data(repeating: UInt8(trackID), count: byteCount)
+        let data = Data(repeating: UInt8(trackID), count: 1_024)
         try data.write(to: session.partialFileURL)
         let result = try await cache.commitAndRetain(
             session,

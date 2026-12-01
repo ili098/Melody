@@ -1,5 +1,3 @@
-import AVFoundation
-import Combine
 import Foundation
 import MediaPlayer
 
@@ -10,116 +8,118 @@ final class NowPlayingManager {
 
     private weak var player: PlayerService?
     private var artworkTask: Task<Void, Never>?
-    private var playbackStateCancellables: Set<AnyCancellable> = []
     private var info: [String: Any] = [:]
-    #if os(iOS)
-    /// Binds the app's Now Playing state to its AVPlayer. The system's Now
-    /// Playing / lock-screen / Dynamic Island surface launches the app behind
-    /// the session on a tap; publishing through the process-wide centers
-    /// leaves that association implicit. `MPNowPlayingSession` is the iOS 16+
-    /// API for it (macOS has no equivalent). This is the client-side
-    /// hardening for #124/#40 — the launch itself is still controlled by the
-    /// system and the installed app's signing identity.
-    private var session: MPNowPlayingSession?
-    #endif
-
-    /// Where metadata is published. With a session this must be the session's
-    /// own center — the default center is not associated with it.
-    private var infoCenter: MPNowPlayingInfoCenter {
-        #if os(iOS)
-        if let session { return session.nowPlayingInfoCenter }
-        #endif
-        return .default()
-    }
-
-    /// Where remote commands are registered. The session owns its own
-    /// command center; registering on `.shared()` would leave those commands
-    /// outside the session.
-    private var commandCenter: MPRemoteCommandCenter {
-        #if os(iOS)
-        if let session { return session.remoteCommandCenter }
-        #endif
-        return .shared()
-    }
+    private var baseAlbumTitle = ""
+    private var baseArtist = ""
+    private var currentLyric = ""
+    private var currentTrack: Track?
+    /// The full-size cover of the current track, kept so the immersive switch can apply without a download.
+    private var fullImage: UIImage?
+    private var fullImageKey: String?
 
     private init() {}
 
-    #if os(iOS)
-    private var activationAttemptInFlight = false
-    private var lastActivationAttempt: Date = .distantPast
-    /// `updateElapsed` ticks several times a second; activation is retried
-    /// no more often than this.
-    private static let activationRetryInterval: TimeInterval = 2
+    // MARK: External sessions (Bilibili videos)
 
-    /// Claims the session again when it has lost its active slot (another app
-    /// took Now Playing while we were paused). While audio is audibly playing
-    /// a refusal means this install cannot activate a session at all, which
-    /// happens with some re-signed builds; the shared centers then take over
-    /// so the lock screen and Control Center keep their controls.
-    private func reclaimSessionIfNeeded(whilePlaying playing: Bool) {
-        guard let session, !session.isActive, !activationAttemptInFlight,
-              Date().timeIntervalSince(lastActivationAttempt) >= Self.activationRetryInterval
-        else { return }
-        activationAttemptInFlight = true
-        lastActivationAttempt = Date()
-        session.becomeActiveIfPossible { [weak self] success in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.activationAttemptInFlight = false
-                if !success, playing { self.fallBackToSharedCenters() }
+    struct ExternalHandler {
+        let play: () -> Void
+        let pause: () -> Void
+        let toggle: () -> Void
+        let seek: (Double) -> Void
+        let skip: (Double) -> Void
+    }
+
+    /// While a video owns the system player, remote commands go to it and music metadata
+    /// updates are held back; the music info is restored when the video ends.
+    private(set) var external: ExternalHandler?
+    private var savedMusicInfo: [String: Any]?
+    private var externalCover: String?
+
+    func updateExternal(title: String, artist: String, coverURL: String?, elapsed: Double,
+                        duration: Double, rate: Double, handler: ExternalHandler) {
+        if external == nil { savedMusicInfo = info }
+        external = handler
+        var videoInfo: [String: Any] = [
+            MPMediaItemPropertyTitle: title,
+            MPMediaItemPropertyArtist: artist,
+            MPMediaItemPropertyAlbumTitle: "哔哩哔哩",
+            MPMediaItemPropertyPlaybackDuration: duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
+            MPNowPlayingInfoPropertyPlaybackRate: rate,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue
+        ]
+        if let artwork = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork],
+           externalCover == coverURL {
+            videoInfo[MPMediaItemPropertyArtwork] = artwork
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = videoInfo
+        MPNowPlayingInfoCenter.default().playbackState = rate > 0 ? .playing : .paused
+        let center = MPRemoteCommandCenter.shared()
+        center.skipForwardCommand.isEnabled = true
+        center.skipBackwardCommand.isEnabled = true
+        center.skipForwardCommand.preferredIntervals = [15]
+        center.skipBackwardCommand.preferredIntervals = [15]
+        if externalCover != coverURL {
+            externalCover = coverURL
+            if let coverURL, let url = coverURL.resizedImageURL(768) {
+                Task { @MainActor in
+                    guard let image = await ImageCache.shared.image(for: url), self.external != nil,
+                          self.externalCover == coverURL else { return }
+                    var current = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+                    current[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                    MPNowPlayingInfoCenter.default().nowPlayingInfo = current
+                }
             }
         }
     }
 
-    /// Gives up the session: commands move to `MPRemoteCommandCenter.shared()`
-    /// and the current metadata is republished on the default info center.
-    private func fallBackToSharedCenters() {
-        guard session != nil, let player else { return }
-        session = nil
-        registerRemoteCommands(for: player)
-        let rate = info[MPNowPlayingInfoPropertyPlaybackRate] as? Double ?? 0
-        infoCenter.nowPlayingInfo = info.isEmpty ? nil : info
-        infoCenter.playbackState = info.isEmpty ? .stopped : (rate > 0 ? .playing : .paused)
-        refreshLikeState()
+    func endExternal() {
+        guard external != nil else { return }
+        external = nil
+        externalCover = nil
+        let center = MPRemoteCommandCenter.shared()
+        center.skipForwardCommand.isEnabled = false
+        center.skipBackwardCommand.isEnabled = false
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = savedMusicInfo ?? info
+        MPNowPlayingInfoCenter.default().playbackState = player?.isPlaying == true ? .playing : .paused
+        savedMusicInfo = nil
     }
-    #endif
 
-    /// - Parameter avPlayer: the iOS AVPlayer backing playback. When supplied,
-    ///   the Now Playing session is bound to it so the system can identify the
-    ///   app behind the session.
-    func attach(to player: PlayerService, avPlayer: AVPlayer? = nil) {
+    func attach(to player: PlayerService) {
         self.player = player
-        #if os(iOS)
-        if let avPlayer {
-            let session = MPNowPlayingSession(players: [avPlayer])
-            // We publish the full dictionary ourselves (elapsed time, queue
-            // count, artwork), which the automatic publisher would omit.
-            session.automaticallyPublishesNowPlayingInfo = false
-            self.session = session
-            session.becomeActiveIfPossible { _ in }
-        }
-        #endif
-        registerRemoteCommands(for: player)
-    }
+        let center = MPRemoteCommandCenter.shared()
 
-    /// Registers the remote commands on the current command center. Run again
-    /// when that center changes, i.e. when the session is given up.
-    private func registerRemoteCommands(for player: PlayerService) {
-        playbackStateCancellables.removeAll()
-        let center = commandCenter
-
-        center.playCommand.addTarget { [weak player] _ in
-            guard let player, player.hasCurrentTrack else { return .noActionableNowPlayingItem }
-            if !player.isPlaying { player.togglePlayPause() }
+        center.skipForwardCommand.isEnabled = false
+        center.skipBackwardCommand.isEnabled = false
+        center.skipForwardCommand.addTarget { [weak self] event in
+            guard let external = self?.external else { return .noActionableNowPlayingItem }
+            external.skip((event as? MPSkipIntervalCommandEvent)?.interval ?? 15)
             return .success
         }
-        center.pauseCommand.addTarget { [weak player] _ in
+        center.skipBackwardCommand.addTarget { [weak self] event in
+            guard let external = self?.external else { return .noActionableNowPlayingItem }
+            external.skip(-((event as? MPSkipIntervalCommandEvent)?.interval ?? 15))
+            return .success
+        }
+        center.playCommand.addTarget { [weak player, weak self] _ in
+            if let external = self?.external { external.play(); return .success }
+            guard let player, player.resumeLastPlayback() else {
+                return .noActionableNowPlayingItem
+            }
+            return .success
+        }
+        center.pauseCommand.addTarget { [weak player, weak self] _ in
+            if let external = self?.external { external.pause(); return .success }
             guard let player, player.hasCurrentTrack else { return .noActionableNowPlayingItem }
             if player.isPlaying { player.togglePlayPause() }
             return .success
         }
-        center.togglePlayPauseCommand.addTarget { [weak player] _ in
-            guard let player, player.hasCurrentTrack else { return .noActionableNowPlayingItem }
+        center.togglePlayPauseCommand.addTarget { [weak player, weak self] _ in
+            if let external = self?.external { external.toggle(); return .success }
+            guard let player else { return .noActionableNowPlayingItem }
+            if !player.hasCurrentTrack {
+                return player.resumeLastPlayback() ? .success : .noActionableNowPlayingItem
+            }
             player.togglePlayPause()
             return .success
         }
@@ -131,102 +131,42 @@ final class NowPlayingManager {
             player?.previous()
             return .success
         }
-        center.changePlaybackPositionCommand.addTarget { [weak player] event in
+        center.changePlaybackPositionCommand.addTarget { [weak player, weak self] event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            if let external = self?.external { external.seek(event.positionTime); return .success }
             player?.seek(to: event.positionTime)
             return .success
         }
 
-        // Like feedback (Control Center long-press / CarPlay; isActive = hearted)
-        center.likeCommand.isEnabled = true
-        center.likeCommand.localizedTitle = String(localized: "喜欢")
-        center.likeCommand.localizedShortTitle = String(localized: "喜欢")
-        center.likeCommand.addTarget { [weak player] _ in
-            guard let track = player?.currentTrack else { return .noActionableNowPlayingItem }
-            Task { @MainActor in
-                await AccountStore.shared.toggleLike(trackID: track.id)
-                NowPlayingManager.shared.refreshLikeState()
-            }
-            return .success
-        }
-
-        // NB: we deliberately do NOT register skipForward/skipBackward (±15s).
-        // Enabling those commands makes iOS show "back 15s / forward 15s" on the
-        // lock screen and Dynamic Island *instead of* previous/next track — a
-        // podcast-style layout that's wrong for a music player and hid the
-        // skip-track buttons (#83, #87). Previous/next above stay the system
-        // media buttons everywhere, including CarPlay.
-
-        // Shuffle / Repeat — backs the shuffle and repeat buttons on the CarPlay Now Playing screen.
-        center.changeShuffleModeCommand.addTarget { [weak player] event in
-            guard let player,
-                  let event = event as? MPChangeShuffleModeCommandEvent else { return .commandFailed }
-            let wantOn = event.shuffleType != .off
-            if player.shuffleEnabled != wantOn { player.toggleShuffle() }
-            return .success
-        }
-        center.changeRepeatModeCommand.addTarget { [weak player] event in
-            guard let player,
-                  let event = event as? MPChangeRepeatModeCommandEvent else { return .commandFailed }
-            // MPRepeatType: .off / .one / .all → RepeatMode: .off / .one / .all
-            let target: RepeatMode? = switch event.repeatType {
-                case .off:  .off
-                case .one:  .one
-                case .all:  .all
-                default:    nil
-            }
-            if let target, player.repeatMode != target { player.repeatMode = target }
-            return .success
-        }
-
-        #if os(macOS)
-        // Shuffle is one of the queue orders on macOS (`shuffleEnabled` is
-        // derived), so observe the order and map it back to on/off.
-        player.$queueOrder
-            .map { $0 == .shuffled }
-            .removeDuplicates()
-            .sink { enabled in
-                center.changeShuffleModeCommand.currentShuffleType = enabled ? .items : .off
-            }
-            .store(in: &playbackStateCancellables)
-        #else
-        player.$shuffleEnabled
-            .removeDuplicates()
-            .sink { enabled in
-                center.changeShuffleModeCommand.currentShuffleType = enabled ? .items : .off
-            }
-            .store(in: &playbackStateCancellables)
-        #endif
-
-        player.$repeatMode
-            .removeDuplicates()
-            .sink { mode in
-                center.changeRepeatModeCommand.currentRepeatType = switch mode {
-                case .off: .off
-                case .one: .one
-                case .all: .all
-                }
-            }
-            .store(in: &playbackStateCancellables)
+        // Liking is tied to the removed provider account system. Keep the
+        // Control Center command unavailable rather than opening a hidden
+        // built-in account request from a source-only player.
+        center.likeCommand.isEnabled = false
     }
 
     /// Reflects the current track's hearted state on the like command.
     func refreshLikeState() {
-        guard let track = player?.currentTrack else {
-            commandCenter.likeCommand.isActive = false
-            return
-        }
-        commandCenter.likeCommand.isActive =
-            AccountStore.shared.isLiked(track.id)
+        MPRemoteCommandCenter.shared().likeCommand.isActive = false
+    }
+
+    /// A song starting while a video still owns the system player: hand Now Playing back to the
+    /// music (drop the video session without restoring the stale pre-video info).
+    private func musicTakesOver() {
+        guard external != nil else { return }
+        external = nil
+        externalCover = nil
+        savedMusicInfo = nil
+        let center = MPRemoteCommandCenter.shared()
+        center.skipForwardCommand.isEnabled = false
+        center.skipBackwardCommand.isEnabled = false
     }
 
     func updateMetadata(for track: Track, duration: TimeInterval) {
-        #if os(iOS)
-        // A session can lose its active slot while playback was stopped;
-        // claim it again as soon as a new track is put up. The player may not
-        // be audible yet, so a refusal here is not held against the session.
-        reclaimSessionIfNeeded(whilePlaying: false)
-        #endif
+        musicTakesOver()
+        currentTrack = track
+        baseAlbumTitle = track.album.name
+        baseArtist = track.artistNames
+        currentLyric = ""
         info = [
             MPMediaItemPropertyTitle: track.name,
             MPMediaItemPropertyArtist: track.artistNames,
@@ -238,44 +178,174 @@ final class NowPlayingManager {
             // complete now-playing app (best-effort hardening for #36/#40).
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
-        infoCenter.nowPlayingInfo = info
-        infoCenter.playbackState = .playing
+        if external == nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = info }
+        // Restoring metadata must not pretend that a terminated/paused app is
+        // already playing. This keeps Apple's default Play affordance visible
+        // and lets the next remote Play command resume the saved track.
+        MPNowPlayingInfoCenter.default().playbackState = player?.isPlaying == true ? .playing : .paused
         refreshLikeState()
 
+        refreshArtworkMode()
+    }
+
+    /// Rebuilds the artwork object without resetting playback position or
+    /// lyric metadata. iOS uses the artwork's bounds and resolution when the
+    /// Lock Screen player is expanded, so this is also the live setting hook.
+    /// The switch was flipped: re-apply right now from the cached full-size cover (static cover first, the
+    /// animated one follows as soon as it is rendered; turning it off clears the animation immediately).
+    func applyImmersiveSettingNow() {
+        guard let track = currentTrack else { return }
+        guard let image = fullImage, fullImageKey == track.playbackKey else {
+            refreshArtworkMode()
+            return
+        }
         artworkTask?.cancel()
-        // 1024px: the lock screen's tap-to-fullscreen artwork presentation
-        // needs high-resolution art to engage.
-        guard let url = track.album.picUrl?.resizedImageURL(1024) else { return }
+        let on = SettingsManager.shared.lockScreenImmersiveArtwork
+        let shown = on ? image : Self.downscaled(image, side: 256)
+        info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: shown.size) { _ in shown }
+        if #available(iOS 26.0, *), !on {
+            for key in MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys { info[key] = nil }
+        }
+        if external == nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = info }
         artworkTask = Task { [weak self] in
-            let apply: ImageCache.CachedImageHandler = { [weak self] image in
-                guard let self, !Task.isCancelled else { return }
-                let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                self.info[MPMediaItemPropertyArtwork] = artwork
-                self.infoCenter.nowPlayingInfo = self.info
-            }
-            if let image = await ImageCache.shared.image(for: url, onCachedImage: apply) {
-                apply(image)
-            }
+            await self?.applyAnimatedArtwork(image: image, track: track)
         }
     }
 
-    func updateElapsed(_ elapsed: TimeInterval, rate: Double) {
-        #if os(iOS)
-        // Resuming the same track publishes through here, not updateMetadata.
-        if rate > 0 { reclaimSessionIfNeeded(whilePlaying: true) }
-        #endif
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
-        info[MPNowPlayingInfoPropertyPlaybackRate] = rate
-        infoCenter.nowPlayingInfo = info
-        infoCenter.playbackState = rate > 0 ? .playing : .paused
+    private static func downscaled(_ image: UIImage, side: CGFloat) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+            image.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
     }
 
-    func clear() {
+    func refreshArtworkMode() {
+        guard let track = currentTrack else { return }
         artworkTask?.cancel()
-        artworkTask = nil
-        info = [:]
-        infoCenter.nowPlayingInfo = nil
-        infoCenter.playbackState = .stopped
-        commandCenter.likeCommand.isActive = false
+        // Always fetch the large cover: the "off" look is just a downscaled copy, so flipping the
+        // switch never has to wait for a download.
+        let artworkSize = 1024
+        artworkTask = Task { [weak self] in
+            let url: URL?
+            if let directURL = track.album.picUrl?.resizedImageURL(artworkSize) {
+                url = directURL
+            } else {
+                url = await Self.fallbackArtworkURL(for: track, size: artworkSize)
+            }
+            // Forced immersive cover: retry a failed download once, then fall back to a
+            // generated cover so every track still gets full-size (and animated) artwork.
+            var fetched: UIImage?
+            if let url { fetched = await ImageCache.shared.image(for: url) }
+            if fetched == nil, url != nil, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                if let url { fetched = await ImageCache.shared.image(for: url) }
+            }
+            guard !Task.isCancelled, let self else { return }
+            let loaded = fetched ?? Self.placeholderArtwork(for: track)
+            // Video covers (16:9) are center-cropped so the system player shows a square cover.
+            let image: UIImage = {
+                let w = loaded.size.width, h = loaded.size.height
+                guard w > 0, h > 0, abs(w - h) / max(w, h) > 0.03, let cg = loaded.cgImage else { return loaded }
+                let s = loaded.scale
+                let side = min(w, h) * s
+                let rect = CGRect(x: (w * s - side) / 2, y: (h * s - side) / 2, width: side, height: side)
+                guard let cropped = cg.cropping(to: rect) else { return loaded }
+                return UIImage(cgImage: cropped, scale: s, orientation: loaded.imageOrientation)
+            }()
+            self.fullImage = image
+            self.fullImageKey = track.playbackKey
+            let shown = SettingsManager.shared.lockScreenImmersiveArtwork ? image : Self.downscaled(image, side: 256)
+            let artwork = MPMediaItemArtwork(boundsSize: shown.size) { _ in shown }
+            self.info[MPMediaItemPropertyArtwork] = artwork
+            if self.external == nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = self.info }
+            await self.applyAnimatedArtwork(image: image, track: track)
+        }
+    }
+
+    /// iOS 26 immersive lock-screen cover (looping video behind the controls).
+    private func applyAnimatedArtwork(image: UIImage, track: Track) async {
+        guard #available(iOS 26.0, *) else { return }
+        let keys = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys
+        for key in keys { info[key] = nil }
+        guard SettingsManager.shared.lockScreenImmersiveArtwork else {
+            if external == nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = info }
+            return
+        }
+        let artworks = await LockScreenAnimatedArtwork.artworks(for: image, key: track.playbackKey)
+        guard !Task.isCancelled, currentTrack?.playbackKey == track.playbackKey,
+              SettingsManager.shared.lockScreenImmersiveArtwork else { return }
+        for (name, artwork) in artworks {
+            if let key = keys.first(where: { $0.lowercased().contains(name) }) { info[key] = artwork }
+        }
+        if external == nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = info }
+    }
+
+    #if os(iOS)
+    /// 锁屏沉浸封面 on: high-resolution (and animated) cover for every track; off: small cover only.
+    private var lockScreenArtworkSize: Int {
+        SettingsManager.shared.lockScreenImmersiveArtwork ? 1024 : 256
+    }
+
+    /// A generated square cover (track-tinted gradient with the first letter) for songs
+    /// without a usable picture.
+    private static func placeholderArtwork(for track: Track) -> UIImage {
+        let seed = abs((track.name + track.artistNames).unicodeScalars.reduce(5381) { ($0 &* 33) &+ Int($1.value) })
+        let hue = Double(seed % 360) / 360
+        let size = CGSize(width: 1024, height: 1024)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let colors = [UIColor(hue: hue, saturation: 0.55, brightness: 0.55, alpha: 1).cgColor,
+                          UIColor(hue: (hue + 0.12).truncatingRemainder(dividingBy: 1), saturation: 0.65, brightness: 0.25, alpha: 1).cgColor]
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1]) {
+                context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+            }
+            let initial = String(track.name.trimmingCharacters(in: .whitespaces).first ?? "♪")
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 460, weight: .bold),
+                .foregroundColor: UIColor.white.withAlphaComponent(0.85)
+            ]
+            let text = NSAttributedString(string: initial, attributes: attributes)
+            let textSize = text.size()
+            text.draw(at: CGPoint(x: (size.width - textSize.width) / 2, y: (size.height - textSize.height) / 2))
+        }
+    }
+    #else
+    private var lockScreenArtworkSize: Int { 1024 }
+    #endif
+
+    #if os(iOS)
+    /// NetEase displays the current lyric in the system Now Playing artist
+    /// row. Mirror that behavior on iOS while retaining the real artist as a
+    /// fallback whenever lyrics are unavailable or the track changes.
+    func updateCurrentLyric(_ lyric: String?) {
+        let value = lyric?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard value != currentLyric else { return }
+        currentLyric = value
+        info[MPMediaItemPropertyArtist] = value.isEmpty ? baseArtist : value
+        if external == nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = info }
+    }
+    #endif
+
+    /// The Control Center uses Apple's standard title/artist/album fields.
+    /// Source and resolved quality belong in the in-app player, not in the
+    /// lock-screen metadata requested by Moumusic.
+    func updateResolvedQuality(_ quality: String?, for track: Track) {}
+
+    private static func fallbackArtworkURL(for track: Track, size: Int) async -> URL? {
+        let query = [track.name, track.artistNames]
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard let result = try? await NeteaseAPI.search(query, type: .songs, limit: 6),
+              let match = result.songs?.first(where: { $0.name == track.name }) ?? result.songs?.first else { return nil }
+        return match.album.picUrl?.resizedImageURL(size)
+    }
+
+    func updateElapsed(_ elapsed: TimeInterval, rate: Double) {
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
+        info[MPNowPlayingInfoPropertyPlaybackRate] = rate
+        if external == nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = info }
+        MPNowPlayingInfoCenter.default().playbackState = rate > 0 ? .playing : .paused
     }
 }

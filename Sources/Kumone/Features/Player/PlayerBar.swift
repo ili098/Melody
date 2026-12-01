@@ -34,12 +34,9 @@ struct PlayerBar: View {
             artworkButton
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    MarqueeText(
-                        text: player.currentTrack?.name ?? String(localized: "未在播放"),
-                        hugsText: true
-                    )
-                    .frame(height: 17)
-                    if player.currentTrack?.fee == 1 {
+                    MarqueeText(text: player.currentTrack?.name ?? String(localized: "未在播放"))
+                        .frame(height: 17)
+                    if player.currentTrack?.fee == 1, settings.showVIPBadge {
                         VIPBadge()
                     }
                 }
@@ -48,27 +45,18 @@ struct PlayerBar: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            // Only as wide as the title and artist need, so the like button
-            // follows the title however wide the bar is.
-            .layoutPriority(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let track = player.currentTrack {
-                // One cluster, so the two glyphs stay together wherever the
-                // title ends — 2pt apart, not the section's 10pt.
-                HStack(spacing: 2) {
-                    LikeButton(trackID: track.id)
-                    AddToPlaylistButton(track: track)
-                }
+                LikeButton(track: track)
             }
-            Spacer(minLength: 0)
         }
     }
 
     private var artworkButton: some View {
         Button {
             guard player.hasCurrentTrack else { return }
-            withAnimation(AppAnimation.smooth) {
-                player.showNowPlaying = true
-            }
+            // 不使用 withAnimation，避免与 fullScreenCover 自带动画冲突导致概率性只展开一半
+            player.showNowPlaying = true
         } label: {
             CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(128))
                 .frame(width: 38, height: 38)
@@ -84,43 +72,6 @@ struct PlayerBar: View {
         .help("打开播放页")
     }
 
-    // MARK: - Queue-order control
-
-    /// The queue-order button's three platform-dependent values. macOS cycles
-    /// `listed → shuffled → autoMix`; iOS has no AutoMix and toggles shuffle.
-
-    private var queueOrderIcon: String {
-        #if os(macOS)
-        player.queueOrder.symbolName
-        #else
-        "shuffle"
-        #endif
-    }
-
-    private var queueOrderIsActive: Bool {
-        #if os(macOS)
-        player.queueOrder != .listed
-        #else
-        player.shuffleEnabled
-        #endif
-    }
-
-    private var queueOrderHelp: LocalizedStringKey {
-        #if os(macOS)
-        player.queueOrder.controlHelp
-        #else
-        "随机播放"
-        #endif
-    }
-
-    private func cycleQueueOrder() {
-        #if os(macOS)
-        player.cycleQueueOrder()
-        #else
-        player.toggleShuffle()
-        #endif
-    }
-
     // MARK: - Center: transport + scrubber
 
     private var centerSection: some View {
@@ -132,20 +83,13 @@ struct PlayerBar: View {
                     }
                     .help("不喜欢，换一首")
                 } else {
-                    // One control for all three queue orders: the third state
-                    // is a *kind* of shuffle, so it lives inside the shuffle
-                    // button rather than beside it. The cycle skips it wherever
-                    // it could do nothing (AutoMix off, order off), which
-                    // leaves the familiar two-state button untouched there —
-                    // and iOS, which has no AutoMix at all, keeps the plain
-                    // two-state shuffle toggle. Only the three values below
-                    // differ per platform; the button itself is one button.
                     PlayerIconButton(
-                        icon: queueOrderIcon, size: 12,
-                        isActive: queueOrderIsActive,
-                        action: cycleQueueOrder
-                    )
-                    .help(queueOrderHelp)
+                        icon: "shuffle", size: 12,
+                        isActive: player.shuffleEnabled
+                    ) {
+                        player.toggleShuffle()
+                    }
+                    .help("随机播放")
                 }
 
                 PlayerIconButton(icon: "backward.fill", size: 14, disabled: player.isFMMode) {
@@ -263,47 +207,11 @@ struct PlayerBar: View {
 }
 
 // MARK: - Icon button
-#if os(macOS)
-
-/// How the one queue-order control presents each state. Here rather than on
-/// the enum itself so `QueueOrder` stays a pure Core type: three transports
-/// (this bar, the now-playing page, the Dock menu) read the same two answers.
-extension QueueOrder {
-    /// `wand.and.stars` for AutoMix: it reads as "smart shuffle" next to the
-    /// plain `shuffle` arrows, and the accent tint the button applies to any
-    /// non-listed state carries the rest.
-    var symbolName: String {
-        switch self {
-        case .listed, .shuffled: return "shuffle"
-        case .autoMix: return "wand.and.stars"
-        }
-    }
-
-    /// Tooltip / menu wording for the state the control is *in*.
-    var controlHelp: LocalizedStringKey {
-        switch self {
-        case .listed, .shuffled: return "随机播放"
-        case .autoMix: return "AutoMix 顺序"
-        }
-    }
-
-    /// The Dock menu names all three states — it is a list of them rather than
-    /// a button standing in one, so `listed` gets a word of its own.
-    var menuTitle: String {
-        switch self {
-        case .listed: return String(localized: "列表顺序")
-        case .shuffled: return String(localized: "随机播放")
-        case .autoMix: return String(localized: "AutoMix 顺序")
-        }
-    }
-}
-#endif
 
 struct PlayerIconButton: View {
     let icon: String
     var size: CGFloat = 14
     var isActive = false
-    var showsActiveBackground = true
     var disabled = false
     let action: () -> Void
 
@@ -332,7 +240,7 @@ struct PlayerIconButton: View {
     private var backgroundColor: Color {
         let base: Color = colorScheme == .dark ? .white : .black
         if isHovering, !disabled { return base.opacity(0.08) }
-        if isActive, showsActiveBackground { return base.opacity(0.05) }
+        if isActive { return base.opacity(0.05) }
         return .clear
     }
 }
@@ -340,50 +248,20 @@ struct PlayerIconButton: View {
 // MARK: - Like button
 
 struct LikeButton: View {
-    let trackID: Int
+    let track: Track
     var size: CGFloat = 13
-    var showsActiveBackground = true
 
     @EnvironmentObject private var account: AccountStore
 
     var body: some View {
-        let liked = account.isLiked(trackID)
+        let liked = account.isLiked(track: track)
         PlayerIconButton(
             icon: liked ? "heart.fill" : "heart", size: size,
-            isActive: liked,
-            showsActiveBackground: showsActiveBackground
+            isActive: liked
         ) {
-            Task { await account.toggleLike(trackID: trackID) }
+            Task { await account.toggleLike(trackID: track.id, track: track) }
         }
         .help(liked ? String(localized: "取消喜欢") : String(localized: "喜欢"))
-    }
-}
-
-// MARK: - Add to playlist button
-
-/// The bar's counterpart to the row menu's 收藏到歌单…: same sheet, same
-/// result, one click away from whatever is playing.
-///
-/// Self-contained like `LikeButton`: it keeps the song it was tapped for, so
-/// the sheet can't retarget when playback moves on under it.
-struct AddToPlaylistButton: View {
-    let track: Track
-    var size: CGFloat = 13
-    var showsActiveBackground = true
-
-    @State private var sheetTrack: Track?
-
-    var body: some View {
-        PlayerIconButton(
-            icon: "rectangle.stack.badge.plus", size: size,
-            showsActiveBackground: showsActiveBackground
-        ) {
-            sheetTrack = track
-        }
-        .help("收藏到歌单…")
-        .sheet(item: $sheetTrack) { selected in
-            AddToPlaylistSheet(track: selected)
-        }
     }
 }
 
