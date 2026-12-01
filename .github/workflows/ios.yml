@@ -1,0 +1,104 @@
+name: iOS Build
+
+# 只出未签名 IPA，不发 Release、不做签名，产物在 Actions 的 Artifacts 里下载。
+# runner 用 GitHub 托管的 xcode-27（默认 Xcode 27.1，含 iOS 27.1 SDK），
+# 和上游 release.yml 的 iOS 步骤参数保持一致。
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+jobs:
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 构建号取提交总数，需要完整历史
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          echo "iOS SDK $(xcrun --sdk iphoneos --show-sdk-version)"
+
+      # 缓存两块：
+      # 1) SPM 的解析与下载缓存（换 key 也不用重新下载依赖）
+      # 2) DerivedData，含 SourcePackages 与已编译的目标文件
+      # key 绑在依赖清单和工程文件上，依赖没变就直接复用。
+      - name: Restore build cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ios/DerivedData
+          key: ios-${{ runner.os }}-${{ hashFiles('Package.resolved', 'Package.swift', 'ios/KumoneIOSPackage/Package.resolved', 'ios/KumoneIOS.xcodeproj/project.pbxproj') }}
+          restore-keys: |
+            ios-${{ runner.os }}-
+
+      - name: Derive version
+        run: |
+          VERSION="$(grep -m1 '^## [0-9]' CHANGELOG.md | sed -E 's/^## ([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+          [ -n "$VERSION" ] || VERSION="0.0.0"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
+          echo "version=$VERSION build=$BUILD_NUMBER"
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild \
+            -workspace ios/KumoneIOS.xcworkspace \
+            -scheme KumoneIOS \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath ios/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            build
+
+      - name: Package IPA
+        run: |
+          APP="ios/DerivedData/Build/Products/Release-iphoneos/KumoneIOS.app"
+          [ -d "$APP" ] || { echo "找不到产物 $APP"; ls ios/DerivedData/Build/Products/; exit 1; }
+          rm -rf "$RUNNER_TEMP/payload" && mkdir -p "$RUNNER_TEMP/payload/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/payload/Payload/"
+          mkdir -p dist
+          (cd "$RUNNER_TEMP/payload" && zip -qry "$GITHUB_WORKSPACE/dist/Kumone-iOS-$VERSION.ipa" Payload)
+          ls -lh dist/
+          echo "IPA_SIZE=$(du -h "dist/Kumone-iOS-$VERSION.ipa" | cut -f1)" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kumone-iOS-${{ env.VERSION }}
+          path: dist/*.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Summary
+        run: |
+          {
+            echo "### Kumone iOS $VERSION (build $BUILD_NUMBER)"
+            echo ""
+            echo "| 项 | 值 |"
+            echo "|---|---|"
+            echo "| 缓存 | ${{ steps.cache.outputs.cache-hit == 'true' && '命中' || '未命中（本次全量构建）' }} |"
+            echo "| IPA | $IPA_SIZE |"
+            echo "| 提交 | \`${GITHUB_SHA:0:7}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
