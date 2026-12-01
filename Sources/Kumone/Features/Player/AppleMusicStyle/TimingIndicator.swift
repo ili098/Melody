@@ -38,11 +38,11 @@ private extension TimingIndicator {
     }
 
     var leadingLabelText: String {
-        progress.wrappedValue.asTimeString(style: .positional)
+        progress.asTimeString(style: .positional)
     }
 
     var trailingLabelText: String {
-        ((range.upperBound - progress.wrappedValue) * -1.0).asTimeString(style: .positional)
+        ((range.upperBound - progress) * -1.0).asTimeString(style: .positional)
     }
 
     var palette: Palette.PlayerCard.Type {

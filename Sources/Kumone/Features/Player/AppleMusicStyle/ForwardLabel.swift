@@ -140,7 +140,7 @@ private struct AnimationWrapper: View, Animatable {
         ForwardLabel(
             size: size,
             linear: linear,
-            progress: progress.clamped(
+            progress: progress.amsClamped(
                 to: 0 ... 1
             )
         )
