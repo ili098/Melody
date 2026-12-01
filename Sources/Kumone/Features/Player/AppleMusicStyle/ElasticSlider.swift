@@ -136,9 +136,9 @@ private extension ElasticSlider {
                     }
                     .onChanged { value in
                         let progress = (value.translation.width / trackWidth(for: size.width, active: true))
-                            * range.distance
+                            * range.amsDistance
                             + lastStoredValue
-                        self.value = Double(progress).clamped(to: range)
+                        self.value = Double(progress).amsClamped(to: range)
                         if progress < range.lowerBound {
                             stretchingValue = normalized(progress - range.lowerBound)
                         }
@@ -164,7 +164,7 @@ private extension ElasticSlider {
         let trackWidth = activeTrackWidth
         guard trackWidth != 0, viewSize.width > config.maxStretch * 2 else { return 0 }
         let max = config.maxStretch / trackWidth / config.pushStretchRatio
-        return stretchingValue.clamped(to: -max ... max) / max
+        return stretchingValue.amsClamped(to: -max ... max) / max
     }
 
     var leadingStretch: CGFloat {
@@ -180,7 +180,7 @@ private extension ElasticSlider {
     }
 
     func normalized(_ value: CGFloat) -> CGFloat {
-        (value - range.lowerBound) / range.distance
+        (value - range.lowerBound) / range.amsDistance
     }
 
     var activeTrackWidth: CGFloat {

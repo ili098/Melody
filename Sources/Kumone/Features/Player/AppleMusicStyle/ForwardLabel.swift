@@ -23,7 +23,7 @@ struct AnimatedForwardLabel: View {
 
     var body: some View {
         AnimationWrapper(size: size, linear: !bouncing, progress: animationTrigger ? 0 : 1)
-            .onChange(of: trigger) {
+            .onChange(of: trigger) { _ in
                 published.trigger = trigger
             }
             .onReceive(
@@ -39,8 +39,13 @@ struct AnimatedForwardLabel: View {
                 }
                 withAnimation(.linear(duration: animationDuration * 0.9)) {
                     animationTrigger.toggle()
-                } completion: {
-                    animationTrigger.toggle()
+                }
+                amsDelay(animationDuration * 0.9) {
+                    Task { @MainActor in
+                        withAnimation {
+                            animationTrigger.toggle()
+                        }
+                    }
                 }
             }
     }

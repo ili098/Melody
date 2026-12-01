@@ -31,7 +31,7 @@ struct AMSVolumeSlider: View {
         )
         .sliderStyle(.volume)
         .font(.system(size: 14))
-        .onChange(of: volume) {
+        .onChange(of: volume) { _ in
             if volume == range.lowerBound {
                 minVolumeAnimationTrigger.toggle()
             }

@@ -108,11 +108,11 @@ extension UIImage {
     func dominantColorFrequencies(
         with quality: DominantColorQuality = .fair
     ) -> [ColorFrequency]? {
-        let image = cgImage?.colorSpace?.model == .rgb ? self : convertToRGBColorspace()
+        let image = cgImage?.colorSpace?.model == .rgb ? self : amsConvertToRGBColorspace()
         let maxNumberOfColors = 500
-        let targetSize = quality.targetSize(for: resolution)
+        let targetSize = quality.targetSize(for: amsResolution)
         guard let colorCounts = image?
-            .resize(to: targetSize)
+            .amsResize(to: targetSize)
             .cgImage?
             .colorCounts(maxAlpha: 150)?
             .sorted(by: { $0.count > $1.count })
@@ -208,12 +208,12 @@ private extension CGImage {
               bitsPerPixel == 32 || bitsPerPixel == 24,
               let data = dataProvider?.data,
               let dataPtr = CFDataGetBytePtr(data),
-              let componentLayout = bitmapInfo.componentLayout
+              let componentLayout = bitmapInfo.amsComponentLayout
         else {
             return nil
         }
 
-        let isAlphaPremultiplied = bitmapInfo.chromaIsPremultipliedByAlpha
+        let isAlphaPremultiplied = bitmapInfo.amsChromaIsPremultipliedByAlpha
         let bytesPerPixel = bitsPerPixel / 8
         let numPixels = CFDataGetLength(data) / bytesPerPixel
 
@@ -299,7 +299,7 @@ private extension CGSize {
 extension RGBBytes {
     init?(
         data: UnsafePointer<UInt8>,
-        layout: CGBitmapInfo.ComponentLayout,
+        layout: CGBitmapInfo.AMSComponentLayout,
         isAlphaPremultiplied: Bool,
         maxAlpha: UInt8
     ) {

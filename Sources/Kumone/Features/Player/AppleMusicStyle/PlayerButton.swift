@@ -55,7 +55,7 @@ struct PlayerButton<Content: View>: View {
                 },
                 onEnded: {
                     guard isEnabled else { return }
-                    delay(0.2) {
+                    amsDelay(0.2) {
                         Task { @MainActor in
                             withAnimation {
                                 showCircle = false
