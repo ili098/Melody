@@ -1593,53 +1593,21 @@ struct LyricMainText: View {
 #if os(iOS)
 private struct IOSImmersiveLyricsColumn: View {
     @EnvironmentObject private var player: PlayerService
-    @ObservedObject private var lyricsCursor = PlayerService.shared.lyricsCursor
-    @EnvironmentObject private var settings: SettingsManager
+    // MelismaKit 的原生逐字歌词：解析、排版、弹簧滚动、模糊与扫光都由它负责，
+    // 这里只把 kumone 已解析好的歌词映射过去（见 MelismaLyricsSurface.swift）。
+    @StateObject private var melisma: MelismaLyricsModel
 
-    @State private var activeIndex: Int?
-    @State private var isUserScrolling = false
+    init() {
+        // LyricsView 是 UIKit 视图，必须在主线程构造；SwiftUI 的 View init
+        // 本身没有隔离标注，这里显式声明。
+        _melisma = StateObject(wrappedValue: MainActor.assumeIsolated { MelismaLyricsModel() })
+    }
 
     var body: some View {
         Group {
             if let lyrics = player.lyrics, !lyrics.isEmpty {
-                ScrollViewReader { proxy in
-                    ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 22) {
-                            Color.clear.frame(height: 72)
-                            ForEach(lyrics.lines) { line in
-                                lyricLine(
-                                    line,
-                                    isActive: line.id == activeIndex
-                                )
-                                .id(line.id)
-                            }
-                            Color.clear.frame(height: 96)
-                        }
-                        .padding(.horizontal, 4)
-                    }
-                    .mask(edgeMask)
+                MelismaLyricsSurface(model: melisma)
                     .accessibilityIdentifier("syncedLyricsScroll")
-                    .onChange(of: lyricsCursor.activeIndex) { index in
-                        guard index != activeIndex else { return }
-                        activeIndex = index
-                        guard !isUserScrolling, let index else { return }
-                        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.38)) {
-                            proxy.scrollTo(index, anchor: .center)
-                        }
-                    }
-                    .onAppear {
-                        adoptCursor(proxy: proxy)
-                    }
-                    .onChange(of: player.currentTrack?.id) { _ in
-                        activeIndex = nil
-                    }
-                    .lyricsScrollTracking(isUserScrolling: $isUserScrolling) {
-                        guard let activeIndex else { return }
-                        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
-                            proxy.scrollTo(activeIndex, anchor: .center)
-                        }
-                    }
-                }
             } else if player.lyrics?.isInstrumental == true {
                 VStack(spacing: 10) {
                     Image(systemName: "music.quarternote.3")
@@ -1657,71 +1625,6 @@ private struct IOSImmersiveLyricsColumn: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-    }
-
-
-    /// Jump straight to the line the song is on. Used when the view appears,
-    /// where waiting for the next line change would leave the lyrics parked at
-    /// the top. Scrolling is deferred a turn: the list has not laid out yet
-    /// while `onAppear` runs, and `scrollTo` on an unlaid list does nothing.
-    private func adoptCursor(proxy: ScrollViewProxy) {
-        let index = lyricsCursor.activeIndex
-        activeIndex = index
-        guard let index else { return }
-        DispatchQueue.main.async {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) {
-                proxy.scrollTo(index, anchor: .center)
-            }
-        }
-    }
-
-    private var edgeMask: some View {
-        LinearGradient(
-            stops: [
-                .init(color: .clear, location: 0),
-                .init(color: .black, location: 0.12),
-                .init(color: .black, location: 0.85),
-                .init(color: .clear, location: 1),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    private func lyricLine(_ line: LyricLine, isActive: Bool) -> some View {
-        Button {
-            player.seek(to: line.time)
-        } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                if settings.lyricsAnnotation == .romaji, let romaji = line.romaji {
-                    Text(romaji)
-                        .font(.system(size: isActive ? 15 : 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.75 : 0.4))
-                }
-
-                LyricMainText(
-                    line: line,
-                    isActive: isActive,
-                    size: isActive ? 26 : 21,
-                    weight: isActive ? .bold : .semibold,
-                    verbatim: settings.verbatimLyrics
-                )
-
-                if settings.showLyricsTranslation, let translation = line.translation {
-                    Text(translation)
-                        .font(.system(size: isActive ? 16 : 14, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.75 : 0.4))
-                }
-            }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .blur(radius: isActive || isUserScrolling ? 0 : 0.4)
-            .scaleEffect(isActive ? 1.02 : 1.0, anchor: .leading)
-        }
-        .buttonStyle(.plain)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isActive)
-        .animation(.easeOut(duration: 0.25), value: isUserScrolling)
     }
 }
 

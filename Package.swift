@@ -50,7 +50,7 @@ let testBundleFrameworkRPath: [LinkerSetting] = [
 let package = Package(
     name: "Kumone",
     defaultLocalization: "zh-Hans",
-    platforms: [.macOS("15.0"), .iOS("16.0")],
+    platforms: [.macOS("15.0"), .iOS("18.0")],
     products: [
         .executable(name: "Kumone", targets: ["KumoneLauncher"]),
         .library(name: "KumoneCore", targets: ["KumoneCore"]),
@@ -72,6 +72,9 @@ let package = Package(
         // Revisit the pin only alongside a fresh metallib fetch (and its pinned
         // sha256) and a stem separation run in a release build of the app.
         .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.30.6"),
+        // MelismaKit for iOS — 原生逐字歌词渲染引擎（AGPL-3.0，仅自用构建）。
+        // macOS 用不到：KumoneCore 里只在 #if os(iOS) 分支引用。
+        .package(url: "https://github.com/kmgcc/melismakit-ios", branch: "main"),
     ],
     targets: [
         .target(
@@ -80,6 +83,10 @@ let package = Package(
                 .product(name: "Sparkle", package: "Sparkle", condition: .when(platforms: [.macOS])),
                 .target(name: "KumoneObjC", condition: .when(platforms: [.macOS])),
                 "KumoneAudioDSP",
+                .product(name: "MelismaKit", package: "melismakit-ios",
+                         condition: .when(platforms: [.iOS])),
+                .product(name: "MelismaKitSwiftUI", package: "melismakit-ios",
+                         condition: .when(platforms: [.iOS])),
             ],
             path: "Sources/Kumone",
             exclude: ["Resources"],
