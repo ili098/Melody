@@ -7,6 +7,18 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.39 - 2026-12-04
+
+### Changed
+
+- **iOS**: the immersive now-playing lyrics are now drawn by MelismaKit, adding word-by-word sweep, spring scrolling, blur on inactive lines, duet and translation support; the iOS deployment target rises to iOS 18.
+
+---
+
+### 变更
+
+- **iOS**：沉浸播放页歌词改由 MelismaKit 原生渲染，新增逐字扫光、弹簧滚动、非当前行模糊、对唱与翻译支持；iOS 最低版本提高到 18。
+
 ## 0.3.38 - 2026-11-22
 
 ### Added
