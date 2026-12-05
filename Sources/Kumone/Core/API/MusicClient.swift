@@ -297,30 +297,6 @@ final class MusicClient: @unchecked Sendable {
         return try await perform(request, authentication: authentication, absorbResponseCookies: absorbResponseCookies)
     }
 
-    /// POST to `https://<web host>/weapi<path>` with weapi encryption.
-    /// The eapi channel trips the -460 risk control on cloud-disk tracks;
-    /// the web channel carries the browser's device cookies and is far less
-    /// likely to be refused.
-    func weapi(_ path: String, _ payload: [String: Any] = [:]) async throws -> Data {
-        let authentication = authenticationState
-        guard let host = Upstream.webHost, let url = URL(string: "https://\(host)/weapi\(path)") else {
-            throw MusicAPIError.notConfigured
-        }
-        var body = payload
-        body["csrf_token"] = cookie(named: "__csrf") ?? ""
-        let json = try JSONSerialization.data(withJSONObject: body)
-        let form = RequestCrypto.weapi(json)
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue(Self.webUserAgent, forHTTPHeaderField: "User-Agent")
-        request.setValue("https://\(host)/", forHTTPHeaderField: "Referer")
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.setValue(cookieHeader(extra: [:]), forHTTPHeaderField: "Cookie")
-        request.httpBody = Self.encodeForm(form)
-        return try await perform(request, authentication: authentication)
-    }
-
     private func perform(_ request: URLRequest, authentication: (epoch: UInt64, binding: String?), absorbResponseCookies: Bool = true) async throws -> Data {
         try Task.checkCancellation()
         // A request sent without a login carries no account's data, so a login

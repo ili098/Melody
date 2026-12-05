@@ -553,13 +553,13 @@ enum MusicAPI {
             let list = try await eapiSongURL(ids: ids, level: level, using: client)
             // 云盘歌有时走 200 + data[].code = -460，不抛错但也没有地址。
             if list.contains(where: { $0.url == nil && $0.code == -460 }) {
-                return try await weapiSongURL(ids: ids, level: level, using: client)
+                return try await webSongURL(ids: ids, level: level, using: client)
             }
             return list
         } catch MusicAPIError.business(let code, _) where code == -460 {
-            // 网易云对第三方客户端的 eapi 通道风控（-460）。网页端通道用的
-            // 是浏览器设备标识，风控阈值松得多，换它再要一次地址。
-            return try await weapiSongURL(ids: ids, level: level, using: client)
+            // -460「检测到您的网络环境存在风险」是客户端加密通道（eapi）的
+            // 风控。网页端明文接口用的是另一套设备标识，换它再要一次地址。
+            return try await webSongURL(ids: ids, level: level, using: client)
         }
     }
 
@@ -571,11 +571,11 @@ enum MusicAPI {
         return try client.decoded(SongURLResponse.self, from: data).data
     }
 
-    private static func weapiSongURL(ids: [Int], level: String, using client: MusicClient) async throws -> [SongURLData] {
+    private static func webSongURL(ids: [Int], level: String, using client: MusicClient) async throws -> [SongURLData] {
         let idString = "[" + ids.map(String.init).joined(separator: ",") + "]"
-        var payload: [String: Any] = ["ids": idString, "level": level, "encodeType": "flac"]
-        if level == "sky" { payload["immerseType"] = "c51" }
-        let data = try await client.weapi("/song/enhance/player/url/v1", payload)
+        var form: [String: String] = ["ids": idString, "level": level, "encodeType": "flac"]
+        if level == "sky" { form["immerseType"] = "c51" }
+        let data = try await client.api("/song/enhance/player/url/v1", form)
         return try client.decoded(SongURLResponse.self, from: data).data
     }
 
