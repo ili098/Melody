@@ -74,6 +74,10 @@ final class MelismaLyricsModel: ObservableObject {
         config.palette.mainActive = .white
         config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
         config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.45)
+        // 不要把「刚唱完、还在前景缓冲段里」的行继续按全亮渲染：
+        // 那会让夹在两句之间的短句（只有几个字）也整行发白，看起来像
+        // 非当前行被选中。当前行之外一律走暗色。
+        config.preserveCompletedHighlight = false
         // 翻译比正文暗一档：0.5 的白在深色背景上几乎和正文一样亮，
         // 一眼分不清哪行是原文、哪行是翻译。
         config.palette.translation = LyricsColor(0.82, 0.85, 0.9, alpha: 0.42)
