@@ -1,9 +1,4 @@
 import SwiftUI
-#if os(iOS)
-import UIKit
-#else
-import AppKit
-#endif
 
 /// 「歌词页调整」：字号、字重，整窗实时预览。
 ///
@@ -69,7 +64,7 @@ struct LyricsAppearanceView: View {
                     step: 0.05,
                     leading: "textformat.weight",
                     trailing: "bold",
-                    readout: weightName
+                    readout: lyricsWeightName(settings.lyricsFontWeight)
                 )
             }
 
@@ -162,16 +157,6 @@ struct LyricsAppearanceView: View {
         else { return nil }
         let text = lyrics.lines[index].translation
         return (text?.isEmpty == false) ? text : nil
-    }
-
-    private var weightName: String {
-        switch settings.lyricsFontWeight {
-        case ..<0.2: return "常规"
-        case ..<0.45: return "中等"
-        case ..<0.7: return "半粗"
-        case ..<0.9: return "粗体"
-        default: return "特粗"
-        }
     }
 
     private var insetName: String {
@@ -318,7 +303,7 @@ private struct LyricsFullPreview: View {
                 HStack {
                     Text("字重")
                     Spacer()
-                    Text(weightName)
+                    Text(lyricsWeightName(settings.lyricsFontWeight))
                         .foregroundStyle(.white.opacity(0.6))
                 }
                 .font(.caption)
@@ -355,16 +340,6 @@ private struct LyricsFullPreview: View {
         .environment(\.colorScheme, .dark)
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
-    }
-
-    private var weightName: String {
-        switch settings.lyricsFontWeight {
-        case ..<0.2: return "常规"
-        case ..<0.45: return "中等"
-        case ..<0.7: return "半粗"
-        case ..<0.9: return "粗体"
-        default: return "特粗"
-        }
     }
 
     private var insetName: String {
@@ -467,35 +442,51 @@ private struct LyricsPageCanvas: View {
     private func lyricsArea(width: CGFloat, height: CGFloat) -> some View {
         let available = max(height - 50 - 132, 200)
         let focusY = available * 0.40
-        let spacing = CGFloat(fontSize) * 1.52 + 12
+        // 与 MelismaKit / 播放页同一套行距：每行按字号给足高度，
+        // 再叠固定行间隙。以前用绝对坐标 + 字号 ×1.52 的间距，
+        // 长句换成两行就会和下一行叠在一起。
+        let lineHeight = CGFloat(fontSize) * 1.30
+        let gap = CGFloat(fontSize) * 0.40 + 6
+        let step = lineHeight + gap
         // 与沉浸页一致：正值两侧收窄，负值整块左移、不压行宽。
         let shift = CGFloat(horizontalInset)
         let side = max(shift, 0)
         let textWidth = max(width - (baseInset + side) * 2, 120)
-        let centerX = width / 2 + min(shift, 0)
+        let shiftX = min(shift, 0)
 
-        return ZStack(alignment: .topLeading) {
-            ForEach(lines.indices, id: \.self) { index in
-                let offset = index - focus
-                if abs(offset) <= 3 {
-                    lyricLine(lines[index])
+        let visible = lines.indices
+            .filter { abs($0 - focus) <= 3 }
+            .map { index in
+                PreviewLine(id: index, text: lines[index], offset: index - focus)
+            }
+        // 长句会换成两行，行高交给 Text 自己算；焦点行按上方三行
+        // 的近似高度放到 40% 处，不再给每行套死高度。
+        let top = focusY - 3 * step - lineHeight / 2
+
+        return ZStack(alignment: .top) {
+            VStack(spacing: gap) {
+                ForEach(visible) { item in
+                    lyricLine(item.text)
                         .frame(width: textWidth)
-                        .position(x: centerX, y: focusY + CGFloat(offset) * spacing)
-                        .opacity(opacity(for: offset))
-                        .blur(radius: offset == 0 ? 0 : 0.7)
+                        .opacity(opacity(for: item.offset))
+                        .blur(radius: item.offset == 0 ? 0 : 0.6)
                 }
             }
-
-            if showTranslation, let translation {
+            .frame(width: textWidth)
+            .offset(x: shiftX, y: top)
+        }
+        .frame(width: width, height: available, alignment: .top)
+        .clipped()
+        .overlay(alignment: .bottom) {
+            if showTranslation, let translation, !translation.isEmpty {
                 Text(translation)
-                    .font(.system(size: CGFloat(fontSize) * 0.52))
-                    .foregroundStyle(.white.opacity(0.52))
+                    .font(.system(size: CGFloat(fontSize) * 0.5))
+                    .foregroundStyle(.white.opacity(0.5))
                     .lineLimit(1)
                     .frame(width: textWidth)
-                    .position(x: centerX, y: focusY + spacing * 0.74)
+                    .padding(.bottom, 4)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .mask {
             LinearGradient(
                 stops: [
@@ -551,12 +542,39 @@ private struct LyricsPageCanvas: View {
     }
 
     private func lyricFont(size: CGFloat) -> Font {
-        #if os(iOS)
-        let weight = UIFont.Weight(rawValue: CGFloat(fontWeight) * 0.62 - 0.04)
-        return Font(UIFont.systemFont(ofSize: size, weight: weight))
-        #else
-        let weight = NSFont.Weight(rawValue: CGFloat(fontWeight) * 0.62 - 0.04)
-        return Font(NSFont.systemFont(ofSize: size, weight: weight))
-        #endif
+        // 和播放页的 MelismaKit 同一映射：CSS 权重 = fontWeight * 500 + 400。
+        // 以前用的是 UIFont rawValue 的近似值，和真实歌词页差一档。
+        let css = max(100, min(900, fontWeight * 500 + 400))
+        let weight: Font.Weight
+        switch css {
+        case ..<150: weight = .ultraLight
+        case ..<250: weight = .thin
+        case ..<350: weight = .light
+        case ..<450: weight = .regular
+        case ..<550: weight = .medium
+        case ..<650: weight = .semibold
+        case ..<750: weight = .bold
+        case ..<850: weight = .heavy
+        default: weight = .black
+        }
+        return .system(size: size, weight: weight)
+    }
+}
+
+private struct PreviewLine: Identifiable {
+    let id: Int
+    let text: String
+    let offset: Int
+}
+
+/// 设置里的字重读数和预览、播放页共用同一套 CSS 权重。
+private func lyricsWeightName(_ value: Double) -> String {
+    switch value {
+    case ..<0.12: return "常规"
+    case ..<0.3: return "中等"
+    case ..<0.5: return "半粗"
+    case ..<0.7: return "粗体"
+    case ..<0.86: return "特粗"
+    default: return "极粗"
     }
 }

@@ -7,6 +7,20 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.53 - 2026-12-05
+
+### Fixed
+
+- The lyrics-page preview no longer stacks lines on top of each other: lines sit in a real vertical stack with per-line spacing, long lines wrap instead of being clipped, and the focus line stays at 40% of the page.
+- Preview font weight now uses the same CSS mapping as the lyrics page (`fontWeight * 500 + 400`), and the weight readout follows it.
+
+---
+
+### 修复
+
+- 歌词页调整的预览不再把歌词叠在一起：改为真实纵向排布、长句正常换行，焦点行保持在页面 40% 位置。
+- 预览字重改用与播放页一致的 CSS 权重映射（`fontWeight * 500 + 400`），读数同步调整。
+
 ## 0.3.52 - 2026-12-05
 
 ### Added
