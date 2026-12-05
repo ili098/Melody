@@ -480,8 +480,18 @@ private final class TTMLDelegate: NSObject, XMLParserDelegate {
                     lineText += span.text
                     return
                 }
-                let text = span.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let text = span.text
                 guard !text.isEmpty else { return }
+                // 英文歌词的字间空格经常单独成一个 span，丢掉就会粘成
+                // "Helloworld"；空格并到前一个字上，行首行尾再统一裁掉。
+                if text.allSatisfy(\.isWhitespace) {
+                    if let last = lineWords.indices.last {
+                        lineWords[last] = lineWords[last].replacingText(lineWords[last].text + text)
+                    } else {
+                        lineText += text
+                    }
+                    return
+                }
                 let end = max(span.end ?? start, start)
                 lineWords.append(LyricWord(text: text, start: start, duration: end - start))
             }
