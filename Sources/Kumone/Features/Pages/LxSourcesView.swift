@@ -14,8 +14,21 @@ struct LxSourcesView: View {
     @State private var importing = false
     @State private var errorMessage: String?
     @State private var toast: String?
-    @State private var editMode: EditMode = .inactive
     @State private var showPlaybackInfo = false
+    #if os(iOS)
+    // EditMode 在 macOS 上不可用；macOS 的 List 行本来就能直接拖动，
+    // 只有 iOS 需要显式进入编辑模式才出现拖动把手。
+    @State private var editMode: EditMode = .inactive
+    #endif
+
+    /// iOS：是否处于拖动排序模式。macOS 始终可以直接拖。
+    private var isSorting: Bool {
+        #if os(iOS)
+        return editMode == .active
+        #else
+        return false
+        #endif
+    }
 
     var body: some View {
         List {
@@ -32,10 +45,10 @@ struct LxSourcesView: View {
         }
         #if os(iOS)
         .listStyle(.insetGrouped)
+        .environment(\.editMode, $editMode)
         #else
         .listStyle(.inset)
         #endif
-        .environment(\.editMode, $editMode)
         .navigationTitle("LX 音源")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -50,17 +63,19 @@ struct LxSourcesView: View {
             handleImport(result)
         }
         #endif
+        #if os(iOS)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if !store.scripts.isEmpty {
-                    Button(editMode == .active ? "完成" : "排序") {
+                    Button(isSorting ? "完成" : "排序") {
                         withAnimation(AppAnimation.standard) {
-                            editMode = editMode == .active ? .inactive : .active
+                            editMode = isSorting ? .inactive : .active
                         }
                     }
                 }
             }
         }
+        #endif
         .overlay(alignment: .bottom) {
             if let toast {
                 Text(toast)
@@ -76,9 +91,11 @@ struct LxSourcesView: View {
             PlaybackInfoView()
         }
         .onAppear { store.load() }
+        #if os(iOS)
         .onChange(of: store.scripts.count) { count in
             if count == 0 { editMode = .inactive }
         }
+        #endif
     }
 
     // MARK: - 当前播放
@@ -175,7 +192,7 @@ struct LxSourcesView: View {
                 Text("音源链")
                 Spacer()
                 if !store.scripts.isEmpty {
-                    Text(editMode == .active ? "拖动右侧把手排序" : "长按一行进入排序")
+                    Text(sortHint)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .textCase(nil)
@@ -195,6 +212,14 @@ struct LxSourcesView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 6)
+    }
+
+    private var sortHint: String {
+        #if os(iOS)
+        return isSorting ? "拖动右侧把手排序" : "长按一行进入排序"
+        #else
+        return "直接拖动一行排序"
+        #endif
     }
 
     @ViewBuilder
@@ -239,7 +264,7 @@ struct LxSourcesView: View {
 
             Spacer(minLength: 4)
 
-            if editMode != .active {
+            if !isSorting {
                 Toggle("", isOn: Binding(
                     get: { script.enabled },
                     set: { value in
@@ -252,13 +277,13 @@ struct LxSourcesView: View {
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
+        #if os(iOS)
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.35).onEnded { _ in
-                guard editMode != .active else { return }
+                guard !isSorting else { return }
                 withAnimation(AppAnimation.standard) { editMode = .active }
             }
         )
-        #if os(iOS)
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
                 delete(script)

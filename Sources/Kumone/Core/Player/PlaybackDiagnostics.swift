@@ -87,7 +87,7 @@ final class PlaybackDiagnostics: ObservableObject {
         }
 
         /// 把官方的 level 和 LX 的码率标识统一成一个可比较的档位。
-        nonisolated static func rank(_ quality: String?) -> Int? {
+        static func rank(_ quality: String?) -> Int? {
             switch quality?.lowercased() {
             case "standard", "128k": return 0
             case "higher", "192k": return 1
