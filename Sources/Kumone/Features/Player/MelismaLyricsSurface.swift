@@ -54,8 +54,10 @@ final class MelismaLyricsModel: ObservableObject {
         // 如果过渡拖太久，旧的烘焙图会留在新位置上一两帧——就是鬼影。
         // 收到 0.2 秒，让每行的模糊状态尽快收敛。
         config.motion.blurTransition = 0.2
-        // 60 帧足够，ProMotion 的 120 只会让烘焙队列更容易积压。
-        config.fpsCap = 60
+        // 0 = 跟随屏幕刷新率（ProMotion 120Hz 跑满，普通屏 60）。
+        // Info.plist 里的 CADisableMinimumFrameDurationOnPhone 已打开，
+        // 系统才会把帧率上限放开到 120。
+        config.fpsCap = 0
         lyricsView.configuration = config
         lyricsView.automaticDisplayUpdates = true
     }
