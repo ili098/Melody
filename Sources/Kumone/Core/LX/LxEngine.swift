@@ -29,7 +29,7 @@ final class LxEngine {
     /// 脚本用的 setTimeout / setInterval。JavaScriptCore 没有宿主定时器，
     /// 而 LX 的运行时（Electron 的 preload）是有的；不少源脚本会在初始化
     /// 阶段用 setTimeout 做延迟，缺了就直接卡在「不上报 inited」。
-    private var timers: [Int: Timer] = [:]
+    private var timers: [Int: Task<Void, Never>] = [:]
     private var timerSeq = 0
 
     init(script: LxScript) throws {
@@ -181,7 +181,7 @@ final class LxEngine {
 
         let clearTimer: @convention(block) (Int) -> Void = { [weak self] id in
             guard let self else { return }
-            MainActor.assumeIsolated { self.timers.removeValue(forKey: id)?.invalidate() }
+            MainActor.assumeIsolated { self.timers.removeValue(forKey: id)?.cancel() }
         }
         context.setObject(clearTimer, forKeyedSubscript: "lxBridgeClearTimer" as NSString)
     }
@@ -190,27 +190,29 @@ final class LxEngine {
         timerSeq += 1
         let id = timerSeq
         let interval = max(milliseconds, 0) / 1000
-        let timer = Timer(timeInterval: interval, repeats: repeating) { [weak self] timer in
-            guard let self else {
-                timer.invalidate()
-                return
-            }
-            MainActor.assumeIsolated {
-                _ = fn.call(withArguments: [])
-                if !repeating || !timer.isValid {
-                    timer.invalidate()
-                    self.timers.removeValue(forKey: id)
+        // JSValue 不是 Sendable，包一层再过给 Task。
+        let callback = JSCallbackBox(fn)
+        let task = Task { @MainActor [weak self] in
+            if repeating {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(interval))
+                    guard !Task.isCancelled, self != nil else { return }
+                    _ = callback.value.call(withArguments: [])
                 }
+            } else {
+                try? await Task.sleep(for: .seconds(interval))
+                guard !Task.isCancelled, let self else { return }
+                _ = callback.value.call(withArguments: [])
+                self.timers.removeValue(forKey: id)
             }
         }
-        RunLoop.main.add(timer, forMode: .common)
-        timers[id] = timer
+        timers[id] = task
         return id
     }
 
     /// 脚本被卸载 / 引擎被丢弃时调用，否则定时器会一直挂在主 runloop 上。
     func shutdown() {
-        timers.values.forEach { $0.invalidate() }
+        timers.values.forEach { $0.cancel() }
         timers.removeAll()
         for (_, cont) in pending {
             cont.resume(throwing: LxError.runtimeUnavailable)
@@ -799,5 +801,15 @@ enum LxCrypto {
         guard readLength() != nil, index < der.endIndex else { return nil }
         index = der.index(after: index)  // unused bits
         return der[index...]
+    }
+}
+
+/// `JSValue` 不是 Sendable，脚本回调要跨进 `Task` 时用它包一层。
+/// 生命周期与 LxEngine 绑定，`shutdown()` 会取消所有挂起的定时器。
+final class JSCallbackBox: @unchecked Sendable {
+    let value: JSValue
+
+    init(_ value: JSValue) {
+        self.value = value
     }
 }
