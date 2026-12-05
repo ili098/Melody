@@ -1147,7 +1147,7 @@ final class PlayerService: ObservableObject {
         guard !Task.isCancelled, let url else { return nil }
         let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
         let served = data?.level
-            ?? (fellBackToStandard ? AudioQuality.standard.rawValue : nil)
+            ?? (fellBackToStandard ? AudioQuality.standard.rawValue : quality)
         PlaybackDiagnostics.shared.resolved(
             trackID: track.id,
             route: source == .cloud ? .cloud : .official,

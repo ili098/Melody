@@ -247,6 +247,17 @@ final class PlaybackDiagnostics: ObservableObject {
             current.probed = true
             self.report = current
         }
+        // 兜底：某些 CDN 既不回 HEAD 也不回 Range，URLSession 会一直挂着，
+        // 「探测中…」就永远不结束。到点直接收尾，界面显示「未知」。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, var current = self.report, current.id == reportID,
+                  !current.probed else { return }
+            current.probed = true
+            if let size = current.byteSize, current.bitrate == nil, current.durationMS > 0 {
+                current.bitrate = Int(Double(size) * 8 / (Double(current.durationMS) / 1000) / 1000)
+            }
+            self.report = current
+        }
     }
 
     private struct ProbeInfo {
@@ -271,7 +282,7 @@ final class PlaybackDiagnostics: ObservableObject {
         var head = URLRequest(url: url)
         head.httpMethod = "HEAD"
         // 2.2 秒：探测只是锦上添花，不该让「文件大小」转十几秒。
-        head.timeoutInterval = 2.2
+        head.timeoutInterval = 3.2
         head.setValue(browserUA, forHTTPHeaderField: "User-Agent")
         if let (_, response) = try? await URLSession.shared.data(for: head),
            let http = response as? HTTPURLResponse {
@@ -287,7 +298,7 @@ final class PlaybackDiagnostics: ObservableObject {
         var info = ProbeInfo()
         var range = URLRequest(url: url)
         range.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-        range.timeoutInterval = 2.2
+        range.timeoutInterval = 3.2
         range.setValue(browserUA, forHTTPHeaderField: "User-Agent")
         if let (_, response) = try? await URLSession.shared.data(for: range),
            let http = response as? HTTPURLResponse {

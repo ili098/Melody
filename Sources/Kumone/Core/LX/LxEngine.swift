@@ -22,6 +22,11 @@ final class LxEngine {
     /// `context.exception` 永远是 nil，异常会被静默吞掉，最后只表现为
     /// 「初始化超时」——把原文留下来，报错才有意义。
     private var lastException: String?
+    /// 脚本 console.error / warn 的最后一行。异步初始化失败时异常在 Promise
+    /// 里被吞掉，宿主只能看到超时——把脚本自己打出来的错误带上，才知道原因。
+    private var lastConsoleMessage: String?
+    /// inited 可能在 `waitInited` 挂起之前就到了（脚本同步 send）。
+    private var earlyInited: [LxSourceInfo]?
 
     private var initContinuation: CheckedContinuation<[LxSourceInfo], Error>?
     private var pending: [String: CheckedContinuation<String, Error>] = [:]
@@ -62,8 +67,10 @@ final class LxEngine {
     ///
     /// 超时给 12 秒：有的脚本初始化要请求两三个接口拿 token，6 秒在移动
     /// 网络下很容易刚好卡在边界上，表现就是「导入成功但一播就超时」。
-    func load(timeout: TimeInterval = 12) async throws -> [LxSourceInfo] {
+    func load(timeout: TimeInterval = 15) async throws -> [LxSourceInfo] {
         lastException = nil
+        lastConsoleMessage = nil
+        earlyInited = nil
         context.evaluateScript("lx.currentScriptInfo = lxCurrentScriptInfo;")
 
         let result = context.evaluateScript(script.raw, withSourceURL: URL(fileURLWithPath: "\(script.name).js"))
@@ -184,6 +191,17 @@ final class LxEngine {
             MainActor.assumeIsolated { self.timers.removeValue(forKey: id)?.cancel() }
         }
         context.setObject(clearTimer, forKeyedSubscript: "lxBridgeClearTimer" as NSString)
+
+        let log: @convention(block) (String, String) -> Void = { [weak self] level, text in
+            guard let self else { return }
+            MainActor.assumeIsolated {
+                if level == "error" || level == "warn" {
+                    self.lastConsoleMessage = text
+                }
+                print("[LX:\(self.script.name)/\(level)] \(text)")
+            }
+        }
+        context.setObject(log, forKeyedSubscript: "lxBridgeLog" as NSString)
     }
 
     private func schedule(_ fn: JSValue, milliseconds: Double, repeating: Bool) -> Int {
@@ -253,11 +271,18 @@ final class LxEngine {
                 )
             }
         }
-        finishInit(.success(list))
+        finishInit(.success(list), earlyIfIdle: true)
     }
 
-    private func finishInit(_ result: Result<[LxSourceInfo], Error>) {
-        guard let cont = initContinuation else { return }
+    private func finishInit(_ result: Result<[LxSourceInfo], Error>, earlyIfIdle: Bool = false) {
+        guard let cont = initContinuation else {
+            // 脚本同步 send('inited') 时，`waitInited` 还没挂起。先存下来，
+            // 等它挂起后立刻取走；否则这一发就被吞了，最后只能报超时。
+            if earlyIfIdle, case .success(let list) = result {
+                earlyInited = list
+            }
+            return
+        }
         initContinuation = nil
         switch result {
         case .success(let list): cont.resume(returning: list)
@@ -266,7 +291,11 @@ final class LxEngine {
     }
 
     private func waitInited(timeout: TimeInterval) async throws -> [LxSourceInfo] {
-        try await withCheckedThrowingContinuation { continuation in
+        if let earlyInited {
+            self.earlyInited = nil
+            return earlyInited
+        }
+        return try await withCheckedThrowingContinuation { continuation in
             initContinuation = continuation
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
                 Task { @MainActor in
@@ -274,6 +303,7 @@ final class LxEngine {
                     // 等的时候脚本可能已经出错（异步回调里抛的），
                     // 那就报真实原因，别一律说「超时」。
                     let message = self.lastException.map(Self.cleanException)
+                        ?? self.lastConsoleMessage.map { String(localized: "脚本报错：\($0)") }
                         ?? "初始化超时：脚本没有上报 inited"
                     self.finishInit(.failure(LxError.scriptLoadFailed(message)))
                 }
@@ -383,6 +413,56 @@ final class LxEngine {
       var pending = {};
       var seq = 0;
 
+      // ——— console ———
+      // JavaScriptCore 默认没有 console。源脚本几乎都会在初始化阶段打日志
+      // （有的还把日志放在 Promise 里），一调用就抛 ReferenceError，而
+      // 异常发生在异步回调里，宿主只能看到「初始化超时」。
+      function logText(args) {
+        var out = [];
+        for (var i = 0; i < args.length; i++) {
+          var item = args[i];
+          if (typeof item === 'string') out.push(item);
+          else if (item instanceof Error) out.push(String(item.message || item));
+          else {
+            try { out.push(JSON.stringify(item)); } catch (e) { out.push(String(item)); }
+          }
+        }
+        return out.join(' ');
+      }
+      function makeLogger(level) {
+        return function () {
+          var text = logText(arguments);
+          try { __lxBridgeLog(level, text); } catch (e) {}
+        };
+      }
+      globalThis.console = {
+        log: makeLogger('log'),
+        info: makeLogger('info'),
+        debug: makeLogger('debug'),
+        warn: makeLogger('warn'),
+        error: makeLogger('error'),
+        trace: makeLogger('log'),
+        group: makeLogger('log'),
+        groupCollapsed: makeLogger('log'),
+        groupEnd: function () {},
+        table: makeLogger('log'),
+        time: function () {},
+        timeEnd: function () {},
+        assert: function (ok, msg) { if (!ok) makeLogger('error')(msg || 'assertion failed'); }
+      };
+
+      // 少数脚本用 atob / btoa；JSC 不提供。
+      globalThis.btoa = function (input) {
+        var text = String(input), bytes = new Uint8Array(text.length);
+        for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 255;
+        return bytesToB64(bytes);
+      };
+      globalThis.atob = function (input) {
+        var bytes = b64ToBytes(String(input)), out = '';
+        for (var i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
+        return out;
+      };
+
       var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
       function bytesToB64(u8) {
@@ -440,7 +520,11 @@ final class LxEngine {
 
       globalThis.lx = {
         version: '2.0.0',
-        env: { platform: 'mobile', os: 'ios', version: '2.0.0', isMobile: true, isDesktop: false },
+        // LX 移动端里 env 是字符串 'mobile'，不是对象。源脚本会直接
+        // `env === 'mobile'` / `env != 'mobile'` 判断，给对象会让它们走错分支。
+        env: 'mobile',
+        isMobile: true,
+        isDesktop: false,
         currentScriptInfo: { name: '', description: '', version: '', author: '', homepage: '', rawScript: '' },
         EVENT_NAMES: { request: 'request', inited: 'inited', updateAlert: 'updateAlert' },
         on: function (name, fn) {
@@ -648,8 +732,30 @@ final class LxEngine {
         var cb = pending[id];
         if (!cb) return;
         delete pending[id];
+        var headers = {};
+        try { headers = JSON.parse(headersJson || '{}'); } catch (e) { headers = {}; }
+        // LX 的 resp.body 是「能解析就解析」的：官方示例里脚本直接
+        // `resp.body.url` / `body.code`，不再 JSON.parse。以前这里原样传字符串，
+        // 脚本读 body.code 得到 undefined，初始化 Promise 直接 reject，
+        // 表现就是「脚本没有上报 inited」。
+        var parsed = body;
+        if (typeof body === 'string') {
+          var text = body.replace(/^\uFEFF/, '').trim();
+          var contentType = '';
+          for (var key in headers) {
+            if (String(key).toLowerCase() === 'content-type') {
+              contentType = String(headers[key] || '').toLowerCase();
+              break;
+            }
+          }
+          var looksJSON = text.charAt(0) === '{' || text.charAt(0) === '[' ||
+            contentType.indexOf('json') >= 0;
+          if (looksJSON && text.length > 0) {
+            try { parsed = JSON.parse(text); } catch (e) { parsed = body; }
+          }
+        }
         try {
-          cb(null, { statusCode: statusCode, headers: JSON.parse(headersJson), body: body });
+          cb(null, { statusCode: statusCode, headers: headers, body: parsed });
         } catch (e) { cb(String(e), null); }
       };
 

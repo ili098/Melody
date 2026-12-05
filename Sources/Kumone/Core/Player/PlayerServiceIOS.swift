@@ -866,6 +866,7 @@ final class PlayerService: ObservableObject {
                     servedQuality = lx.quality
                     isTrial = false
                     lxScriptForCurrentItem = lx.scriptID
+                    announceLxSwitch(lx)
                     PlaybackDiagnostics.shared.resolved(
                         trackID: track.id, route: .lx, script: lx.scriptName,
                         quality: lx.quality, degraded: lx.degraded, url: lx.url
@@ -958,7 +959,7 @@ final class PlayerService: ObservableObject {
         }
 
         servedQuality = data?.level
-            ?? (fellBackToStandard ? AudioQuality.standard.rawValue : nil)
+            ?? (fellBackToStandard ? AudioQuality.standard.rawValue : quality)
         PlaybackDiagnostics.shared.resolved(
             trackID: track.id,
             route: self.source == .cloud ? .cloud : .official,

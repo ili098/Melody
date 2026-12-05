@@ -50,10 +50,6 @@ struct PlaybackInfoView: View {
                 if !report.attempts.isEmpty {
                     attemptsCard(report)
                 }
-                Text("文件大小与格式读取自音频地址的响应头；部分 CDN 不返回长度时显示为未知。")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .padding(.horizontal, 4)
             }
             .padding(16)
         }

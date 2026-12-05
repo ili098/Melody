@@ -350,7 +350,11 @@ struct MelismaLyricsSurface: View {
     var body: some View {
         MelismaKitViewRepresentable(view: model.lyricsView)
             .background(Color.clear)
-            .padding(.horizontal, settings.lyricsHorizontalInset)
+            // 正值两侧一起留白；负值只压左边、右边留两倍，整块文字往左移。
+            .padding(.leading, max(settings.lyricsHorizontalInset, 0))
+            .padding(.trailing, settings.lyricsHorizontalInset >= 0
+                     ? settings.lyricsHorizontalInset
+                     : -settings.lyricsHorizontalInset * 2)
             .mask {
                 if edgeFade {
                     LinearGradient(

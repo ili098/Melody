@@ -213,6 +213,9 @@ final class LxPlaybackService {
             "singer": singer,
             "source": "wy",
             "songmid": "\(track.id)",
+            // 有的聚合脚本读 musicId / id，不只有 songmid。
+            "musicId": "\(track.id)",
+            "id": track.id,
             "interval": interval,
             "albumName": track.album.name,
             "img": track.album.picUrl ?? "",

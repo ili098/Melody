@@ -7,6 +7,44 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.47 - 2026-12-05
+
+### Added
+
+- The lyrics-page settings preview is now a whole lyrics page (header, lyrics, transport bar) scaled from the real layout, so font size, weight and side position match what the immersive page renders.
+
+### Fixed
+
+- LX sources initialise correctly: `lx.env` is the string `mobile`, `lx.request` bodies are JSON-decoded like LX does, and scripts get a `console`; scripts that used to time out without sending `inited` now report their sources.
+- LX init failures now surface the script's own console error instead of only "timed out".
+- Playing through an LX script now shows the switch and quality-drop toast, and the playback info falls back to the requested level when the official API omits `level`.
+- "Detecting…" in the playback info can no longer stick forever: probing has a hard deadline.
+- The side-position setting can go negative so the lyrics move further left, and the gap is applied asymmetrically instead of only narrowing the column.
+- Removed the explanatory captions from the LX source page, the lyrics-page settings and the playback info.
+
+### Improved
+
+- Lyrics line spacing in the preview follows the font size, and the focus line sits at the same 40% height as the immersive page.
+
+---
+
+### 新增
+
+- 「歌词页调整」的预览改成一整页歌词页（顶栏、歌词、控制条），按真实版式等比缩放，字号、字重、左右位置与沉浸页一致。
+
+### 修复
+
+- LX 音源初始化恢复正常：`lx.env` 改为字符串 `mobile`，`lx.request` 的响应体按 LX 的规则自动解析 JSON，并补上 `console`；之前一直「没有上报 inited」的脚本现在能正常声明音源。
+- LX 初始化失败时会带上脚本自己打印的错误，不再只有一句「初始化超时」。
+- 走 LX 脚本播放时会弹出换源与降质提示；官方接口不返回 `level` 时，实际音质回填为请求的档位。
+- 播放信息里的「探测中…」不会再卡住，探测有硬性超时。
+- 左右位置可以调到负值，歌词会真正往左移，且留白按左右不对称计算。
+- 去掉 LX 音源页、歌词页调整、播放信息里的说明文字。
+
+### 改进
+
+- 预览里的行距跟随字号变化，焦点行位置与沉浸页一样在 40% 高度。
+
 ## 0.3.46 - 2026-12-05
 
 ### Added

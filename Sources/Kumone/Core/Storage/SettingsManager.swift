@@ -256,7 +256,7 @@ final class SettingsManager: ObservableObject {
 
     static let lyricsFontSizeRange: ClosedRange<Double> = 16...44
     static let lyricsFontWeightRange: ClosedRange<Double> = 0...1
-    static let lyricsHorizontalInsetRange: ClosedRange<Double> = 0...48
+    static let lyricsHorizontalInsetRange: ClosedRange<Double> = -52...64
 
     /// 歌词页字号（pt）。全屏歌词与封面下的小歌词窗共用，小窗按比例缩。
     @Published var lyricsFontSize: Double {

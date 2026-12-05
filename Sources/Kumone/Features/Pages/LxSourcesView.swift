@@ -134,8 +134,6 @@ struct LxSourcesView: View {
             .buttonStyle(.plain)
         } header: {
             Text("当前播放")
-        } footer: {
-            Text("点开可看实际音质、文件大小和完整解析记录；换源与降质也会在这里提示。")
         }
     }
 
@@ -198,20 +196,13 @@ struct LxSourcesView: View {
                         .textCase(nil)
                 }
             }
-        } footer: {
-            Text("播放时从第 1 个已启用的脚本开始，取不到地址就换下一个；同一个脚本内按偏好音质逐档下降。脚本只在本机运行，不会上传。")
         }
     }
 
     private var emptyRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("还没有导入音源", systemImage: "square.stack.3d.up.slash")
-                .font(.subheadline.weight(.semibold))
-            Text("点下面的「导入音源文件」选择 LX Music 的自定义源脚本（.js）。导入后，非云盘歌曲优先走 LX 音源，云盘仍用官方地址。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 6)
+        Label("还没有导入音源", systemImage: "square.stack.3d.up.slash")
+            .font(.subheadline.weight(.semibold))
+            .padding(.vertical, 6)
     }
 
     private var sortHint: String {
@@ -362,8 +353,6 @@ struct LxSourcesView: View {
                           systemImage: allEnabled ? "pause.circle" : "play.circle")
                 }
             }
-        } footer: {
-            Text("支持 LX Music 的自定义源脚本。同名脚本再次导入会覆盖原脚本，并保留它在音源链里的位置。")
         }
     }
 
