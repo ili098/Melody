@@ -7,6 +7,42 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.46 - 2026-12-05
+
+### Added
+
+- Settings gains "Lyrics page" with live preview: font size, font weight and horizontal inset apply to both the full-screen lyrics and the small window under the artwork.
+- The LX source page now shows the priority number, a "first" badge and the last playback result; scripts can be reordered only through the sort button (drag handles), never by long-press.
+
+### Fixed
+
+- Lyrics no longer start word-by-word highlighting before the audio is audible: the clock now checks that the playhead is actually advancing and freezes after half a second of no progress.
+- A line keeps the focus until its last word has finished; a word whose end time exceeds the line end no longer gets cut off by the next line.
+- The immersive play/pause glyph no longer leaves a ghost: the two symbols are stacked and only their opacity swaps, and the transport buttons dim on press instead of scaling.
+- The lyrics surface fades out at the top and bottom edges instead of hard-clipping rows.
+- Changing songs resets the renderer completely, so the previous track's baked highlight no longer bleeds into the new one.
+- When an LX script hands out a URL the player cannot open, that script is excluded and the next one is tried; if every script fails, official playback takes over with a toast.
+- LX scripts get the runtime they expect (setTimeout/setInterval, Buffer, fetch, rsaEncrypt, mobile env), so scripts that used to time out on init now report their sources.
+- File-size probing times out after 2.2 s and sends a browser UA, so the info sheet stops sitting on "detecting…".
+
+---
+
+### 新增
+
+- 设置新增「歌词页调整」，带实时预览：字号、字重、左右留白，全屏歌词和封面下的小歌词窗同步生效。
+- LX 音源页显示优先级序号、「优先」标记和最近一次播放结果；排序只能通过右上角「排序」按钮拖动把手，长按不再弹菜单。
+
+### 修复
+
+- 歌还没出声时歌词不再自己逐字：时钟会检查播放位置有没有真的前进，半秒没动静就冻结。
+- 一句歌词会保持焦点直到最后一个字扫完；词尾时间晚于行尾时也不会被下一句提前打断。
+- 沉浸页的播放/暂停图标不再有鬼影：两个符号叠放只切换透明度，控制按钮按下只变暗不缩放。
+- 歌词区域上下边缘改为渐变淡出，不再硬生生裁切。
+- 切歌时彻底重置渲染器，上一首烘焙好的高亮不会渗到新歌上。
+- LX 脚本给的地址播不出来时会排除该脚本并换下一个；全部失败则回退官方音源并提示。
+- LX 脚本补齐运行时（setTimeout/setInterval、Buffer、fetch、rsaEncrypt、mobile 环境），之前一导入就「初始化超时」的脚本现在能正常上报音源。
+- 文件大小探测超时收到 2.2 秒并带浏览器 UA，播放信息里不会再一直显示「探测中…」。
+
 ## 0.3.45 - 2026-12-05
 
 ### Fixed

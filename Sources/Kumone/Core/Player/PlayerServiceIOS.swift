@@ -209,6 +209,13 @@ final class PlayerService: ObservableObject {
     private static let resolveLog = Logger(subsystem: "sb.moe.kumone", category: "playback")
     private var attemptedUnblockSources: Set<AudioSourceID> = []
     private var currentUnblockSourceID: AudioSourceID?
+    /// 当前这一条音频流是哪个 LX 脚本给的。流打不开时要靠它把脚本排除掉，
+    /// 才能换到下一个音源，而不是反复要同一个放不出来的地址。
+    private var lxScriptForCurrentItem: String?
+    /// 本次播放里已经证明「给的地址放不出来」的脚本。
+    private var lxFailedScriptIDs: Set<String> = []
+    /// LX 全失败后已经回过一次官方，避免官方也失败时来回打转。
+    private var didFallbackToOfficial = false
     /// The resolve generation that already spent its one reload after a
     /// failed item, so a reload that fails too gives up instead of looping.
     private var itemRetryGeneration: Int?
@@ -737,6 +744,9 @@ final class PlayerService: ObservableObject {
         servedQuality = nil
         unblockSource = nil
         currentUnblockSourceID = nil
+        lxScriptForCurrentItem = nil
+        lxFailedScriptIDs.removeAll()
+        didFallbackToOfficial = false
         attemptedUnblockSources.removeAll()
         itemStatusObservation?.invalidate()
         itemStatusObservation = nil
@@ -847,12 +857,15 @@ final class PlayerService: ObservableObject {
         if self.source != .cloud {
             LxScriptStore.shared.load()
             if LxPlaybackService.shared.hasEnabledScript {
-                if let lx = await LxPlaybackService.shared.resolveURL(for: track) {
+                if let lx = await LxPlaybackService.shared.resolveURL(
+                    for: track, excluding: lxFailedScriptIDs
+                ) {
                     guard generation == resolveGeneration else { return }
                     // 复用已有的「第三方音源」展示位，界面上直接显示脚本名。
                     unblockSource = lx.scriptName
                     servedQuality = lx.quality
                     isTrial = false
+                    lxScriptForCurrentItem = lx.scriptID
                     PlaybackDiagnostics.shared.resolved(
                         trackID: track.id, route: .lx, script: lx.scriptName,
                         quality: lx.quality, degraded: lx.degraded, url: lx.url
@@ -868,12 +881,12 @@ final class PlayerService: ObservableObject {
                 }
                 guard generation == resolveGeneration else { return }
                 lastResolveFailure = LxPlaybackService.shared.lastError
-                PlaybackDiagnostics.shared.failed(
-                    trackID: track.id,
-                    reason: LxPlaybackService.shared.lastError ?? String(localized: "音源没有给出播放地址")
-                )
-                handleUnplayable(track)
-                return
+                // 所有脚本都试过还是不行：回退官方，别让用户干听着失败提示。
+                // 官方也没有地址时，下面统一走「无法播放」。
+                if !didFallbackToOfficial {
+                    didFallbackToOfficial = true
+                    ToastCenter.shared.show(String(localized: "LX 音源不可用，已回退官方音源"))
+                }
             }
         }
 
@@ -973,6 +986,33 @@ final class PlayerService: ObservableObject {
     ) async -> Bool {
         _ = (track, generation, requiresActivePlayback, resumeAt)
         return false
+    }
+
+    /// 换源、降质都要说一声。用户听到音质突然变差却没有任何解释，
+    /// 只会以为是「音源没用」。
+    private func announceLxSwitch(_ lx: LxResolvedURL) {
+        let label = Self.qualityText(lx.quality)
+        if lx.switched, lx.degraded {
+            ToastCenter.shared.show(String(localized: "已换到 \(lx.scriptName)，音质降至 \(label)"))
+        } else if lx.switched {
+            ToastCenter.shared.show(String(localized: "已换到 \(lx.scriptName)"))
+        } else if lx.degraded {
+            ToastCenter.shared.show(String(localized: "已降低音质到 \(label)"))
+        }
+    }
+
+    static func qualityText(_ quality: String?) -> String {
+        switch quality?.lowercased() {
+        case nil, "": return "未知音质"
+        case "standard", "128k": return "128K"
+        case "higher", "192k": return "192K"
+        case "exhigh", "320k": return "320K"
+        case "lossless", "flac": return "无损"
+        case "hires", "flac24bit": return "Hi-Res"
+        case "jymaster", "master": return "母带"
+        case "sky": return "沉浸环绕"
+        default: return quality ?? "未知音质"
+        }
     }
 
     private func handleUnplayable(_ track: Track) {
@@ -1282,6 +1322,23 @@ final class PlayerService: ObservableObject {
         engine.replaceCurrentItem(with: nil)
         releaseCurrentPlaybackResources()
         let connectivity = error.map(ConnectivityFailure.matches) ?? false
+
+        // LX 给的地址放不出来（CDN 403、格式不支持、签名过期）：把脚本记进
+        // 黑名单，后面的 resolveAndLoad 就会自动去要下一个脚本的地址。
+        // 这一步必须放在「只重试一次」的判断之前，否则换源会被当成重试用光。
+        if let lxID = lxScriptForCurrentItem {
+            lxFailedScriptIDs.insert(lxID)
+            lxScriptForCurrentItem = nil
+            let name = unblockSource ?? "LX"
+            unblockSource = nil
+            itemRetryGeneration = nil
+            PlaybackDiagnostics.shared.note(
+                trackID: track.id,
+                script: name,
+                quality: "-",
+                error: String(localized: "地址无法播放，已换源")
+            )
+        }
 
         guard itemRetryGeneration != generation else {
             if connectivity {

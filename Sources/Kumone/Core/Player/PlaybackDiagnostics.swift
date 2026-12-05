@@ -270,7 +270,9 @@ final class PlaybackDiagnostics: ObservableObject {
         var info = ProbeInfo()
         var head = URLRequest(url: url)
         head.httpMethod = "HEAD"
-        head.timeoutInterval = 4
+        // 2.2 秒：探测只是锦上添花，不该让「文件大小」转十几秒。
+        head.timeoutInterval = 2.2
+        head.setValue(browserUA, forHTTPHeaderField: "User-Agent")
         if let (_, response) = try? await URLSession.shared.data(for: head),
            let http = response as? HTTPURLResponse {
             if http.expectedContentLength > 0 {
@@ -285,7 +287,8 @@ final class PlaybackDiagnostics: ObservableObject {
         var info = ProbeInfo()
         var range = URLRequest(url: url)
         range.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-        range.timeoutInterval = 4
+        range.timeoutInterval = 2.2
+        range.setValue(browserUA, forHTTPHeaderField: "User-Agent")
         if let (_, response) = try? await URLSession.shared.data(for: range),
            let http = response as? HTTPURLResponse {
             let contentRange = http.value(forHTTPHeaderField: "Content-Range")
@@ -300,6 +303,10 @@ final class PlaybackDiagnostics: ObservableObject {
         }
         return info
     }
+
+    /// 网易云 / 部分 CDN 对没有浏览器 UA 的探测直接 403 或不回长度。
+    private static let browserUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
+        + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
     private static func formatName(mime: String?, url: URL) -> String? {
         if let mime = mime?.lowercased() {

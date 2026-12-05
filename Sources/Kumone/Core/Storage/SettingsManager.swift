@@ -127,6 +127,9 @@ final class SettingsManager: ObservableObject {
         static let showRomaji = "settings.showLyricsRomaji"  // migrated to `annotation`
         static let annotation = "settings.lyricsAnnotation"
         static let verbatimLyrics = "settings.verbatimLyrics"
+        static let lyricsFontSize = "settings.lyricsFontSize"
+        static let lyricsFontWeight = "settings.lyricsFontWeight"
+        static let lyricsHorizontalInset = "settings.lyricsHorizontalInset"
         static let volume = "settings.volume"
         static let fmMode = "settings.fmMode"
         static let autoCheckUpdates = "settings.autoCheckUpdates"
@@ -247,6 +250,57 @@ final class SettingsManager: ObservableObject {
     /// characters.
     @Published var verbatimLyrics: Bool {
         didSet { UserDefaults.standard.set(verbatimLyrics, forKey: Keys.verbatimLyrics) }
+    }
+
+    // MARK: - 歌词页外观
+
+    static let lyricsFontSizeRange: ClosedRange<Double> = 16...44
+    static let lyricsFontWeightRange: ClosedRange<Double> = 0...1
+    static let lyricsHorizontalInsetRange: ClosedRange<Double> = 0...48
+
+    /// 歌词页字号（pt）。全屏歌词与封面下的小歌词窗共用，小窗按比例缩。
+    @Published var lyricsFontSize: Double {
+        didSet {
+            let clamped = min(
+                max(lyricsFontSize, Self.lyricsFontSizeRange.lowerBound),
+                Self.lyricsFontSizeRange.upperBound
+            )
+            guard clamped == lyricsFontSize else {
+                lyricsFontSize = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Keys.lyricsFontSize)
+        }
+    }
+
+    /// 歌词字重，0 = 常规，1 = 最粗（映射到 CSS 权重 400…900）。
+    @Published var lyricsFontWeight: Double {
+        didSet {
+            let clamped = min(
+                max(lyricsFontWeight, Self.lyricsFontWeightRange.lowerBound),
+                Self.lyricsFontWeightRange.upperBound
+            )
+            guard clamped == lyricsFontWeight else {
+                lyricsFontWeight = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Keys.lyricsFontWeight)
+        }
+    }
+
+    /// 歌词左右留白，越大歌词越窄、越居中。
+    @Published var lyricsHorizontalInset: Double {
+        didSet {
+            let clamped = min(
+                max(lyricsHorizontalInset, Self.lyricsHorizontalInsetRange.lowerBound),
+                Self.lyricsHorizontalInsetRange.upperBound
+            )
+            guard clamped == lyricsHorizontalInset else {
+                lyricsHorizontalInset = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Keys.lyricsHorizontalInset)
+        }
     }
 
     /// 所有非云盘歌曲都走 LX 音源，灰歌不再需要单独的「解锁」开关。
@@ -439,6 +493,9 @@ final class SettingsManager: ObservableObject {
         lyricsAnnotation = defaults.string(forKey: Keys.annotation).flatMap(LyricsAnnotation.init)
             ?? (defaults.bool(forKey: Keys.showRomaji) ? .romaji : .off)
         verbatimLyrics = defaults.object(forKey: Keys.verbatimLyrics) as? Bool ?? true
+        lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 27
+        lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.6
+        lyricsHorizontalInset = defaults.object(forKey: Keys.lyricsHorizontalInset) as? Double ?? 0
         autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
         showDesktopLyrics = defaults.object(forKey: Keys.desktopLyrics) as? Bool ?? false
         #if os(macOS)

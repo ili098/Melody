@@ -278,6 +278,8 @@ struct LxSourcesView: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         #if os(iOS)
+        // iOS 上完全不放 contextMenu：长按是拖动排序的入口，多一个菜单
+        // 只会让两边打架。启停走左滑，删除走右滑。
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
                 delete(script)
@@ -285,11 +287,18 @@ struct LxSourcesView: View {
                 Label("删除", systemImage: "trash")
             }
         }
-        #endif
+        .swipeActions(edge: .leading) {
+            Button {
+                store.setEnabled(!script.enabled, id: script.id)
+                LxPlaybackService.shared.invalidateEngines()
+            } label: {
+                Label(script.enabled ? "停用" : "启用",
+                      systemImage: script.enabled ? "pause.circle" : "play.circle")
+            }
+            .tint(script.enabled ? .orange : Theme.accent)
+        }
+        #else
         .contextMenu {
-            // 不在这里放「上移 / 下移」：iOS 长按行会弹这个菜单，和拖动
-            // 排序的手势撞在一起，看起来就是「长按一下行自己跑了」。
-            // 顺序统一交给拖动，菜单只留启停和删除。
             Button {
                 store.setEnabled(!script.enabled, id: script.id)
                 LxPlaybackService.shared.invalidateEngines()
@@ -304,6 +313,7 @@ struct LxSourcesView: View {
                 Label("删除", systemImage: "trash")
             }
         }
+        #endif
     }
 
     private func priorityBadge(_ priority: Int?) -> some View {

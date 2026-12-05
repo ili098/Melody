@@ -63,6 +63,7 @@ struct LxSourceInfo: Codable, Hashable {
 struct LxResolvedURL {
     var url: URL
     var scriptName: String
+    var scriptID: String = ""
     var quality: String
     /// 之前有别的脚本失败，最终换到了这个脚本。
     var switched: Bool = false

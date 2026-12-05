@@ -15,6 +15,10 @@ final class MelismaLyricsModel: ObservableObject {
     let lyricsView = LyricsView(frame: .zero)
 
     private var cancellables = Set<AnyCancellable>()
+    /// 外观设置单独一组：`unbind`（离开页面）不该把外观订阅一起扔掉。
+    private var appearanceCancellables = Set<AnyCancellable>()
+    private let compact: Bool
+    private var baseConfiguration = LyricsConfiguration()
     private var installedLyrics: ParsedLyrics?
     private var installedDuration: TimeInterval = -1
     private var installedVerbatim = true
@@ -22,6 +26,14 @@ final class MelismaLyricsModel: ObservableObject {
     /// 上一次装载的是哪首歌。切歌时 currentTrack 与 lyrics 会各自发布一次，
     /// 两次都走 reload 会让同一份文档装两遍，旧图层叠在新图层下面就是鬼影。
     private var installedTrackKey: String?
+
+    /// 心跳。渲染器的时钟是「收到 playing:true 就自己按宿主时间外推」，
+    /// 只在状态变化时喂采样还不够——AVPlayer 卡在缓冲、或者地址根本放不出来
+    /// 的时候，没有任何事件会再触发一次同步，歌词就自顾自逐字往下跑。
+    /// 每 0.2 秒自己推一次，顺便检查音频位置有没有真的在前进。
+    private var heartbeat: Timer?
+    private var lastPushedTime: TimeInterval = -1
+    private var lastAdvanceAt = ContinuousClock.now
 
     /// MelismaKit 自带的 pan 只用来纵向浏览歌词，但它会把手势全部吃掉，
     /// 外层「左滑看评论」的 TabView 就再也收不到水平拖动。用一个 delegate
@@ -36,13 +48,15 @@ final class MelismaLyricsModel: ObservableObject {
         }
     }
 
-    init() {
+    init(compact: Bool = false) {
+        self.compact = compact
         var config = LyricsConfiguration()
         // 与原来沉浸页的 26 / 21pt 对齐：MelismaKit 用统一字号 + 内部缩放。
-        config.fontSize = 27
+        // compact 是封面下方那个矮窗，字小一档、焦点压中间。
+        config.fontSize = compact ? 21 : 27
         config.fontWeight = 0.6
         // 焦点行压在偏上位置，给下方的翻译和封面留空间。
-        config.alignPosition = 0.40
+        config.alignPosition = compact ? 0.5 : 0.40
         config.springDuration = 0.5
         config.springBounce = 0.6
         config.showTranslation = true
@@ -63,9 +77,34 @@ final class MelismaLyricsModel: ObservableObject {
         // Info.plist 里的 CADisableMinimumFrameDurationOnPhone 已打开，
         // 系统才会把帧率上限放开到 120。
         config.fpsCap = 0
+        baseConfiguration = config
         lyricsView.configuration = config
         lyricsView.automaticDisplayUpdates = true
         relaxHorizontalDrag()
+        observeAppearance()
+    }
+
+    /// 字号 / 字重来自设置页（歌词页调整），改了立刻生效。
+    private func observeAppearance() {
+        applyAppearance()
+        SettingsManager.shared.objectWillChange
+            .sink { [weak self] _ in
+                // objectWillChange 在 willSet 里发，值还没写进去，
+                // 挪到下一个 runloop 再读。
+                DispatchQueue.main.async { self?.applyAppearance() }
+            }
+            .store(in: &appearanceCancellables)
+    }
+
+    private func applyAppearance() {
+        let settings = SettingsManager.shared
+        var config = baseConfiguration
+        // 封面下的小窗按 0.78 缩，跟全屏保持视觉比例。
+        config.fontSize = compact
+            ? max(settings.lyricsFontSize * 0.78, 13)
+            : settings.lyricsFontSize
+        config.fontWeight = settings.lyricsFontWeight
+        lyricsView.configuration = config
     }
 
     /// 让横向拖动穿透给外层分页器（歌词 / 评论）。
@@ -115,19 +154,58 @@ final class MelismaLyricsModel: ObservableObject {
                 self.push(player)
             }
             .store(in: &cancellables)
+
+        // 心跳：兜住「没有任何事件、但音频其实没在走」的情况。
+        heartbeat?.invalidate()
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self, weak player] _ in
+            Task { @MainActor in
+                guard let self, let player else { return }
+                self.push(player)
+            }
+        }
+        // .common：滚动歌词时主 runloop 会切到 tracking mode，
+        // 默认 mode 的 timer 在那段时间里不触发。
+        RunLoop.main.add(timer, forMode: .common)
+        heartbeat = timer
     }
 
-    /// 只喂采样，不做插值。`isAudiblyPlaying` 才是「有没有声音」，
-    /// 不是用户按没按过播放键。
+    /// 只喂采样，不做插值。
+    ///
+    /// `isAudiblyPlaying` 才是「有没有声音」，不是用户按没按过播放键。
+    /// 另外再看一眼播放位置：超过 0.5 秒没前进就当作停住，把 playing 置 false。
+    /// AVPlayer 的 `timeControlStatus` 有时已经报 .playing，声音却还没出来
+    /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
     private func push(_ player: PlayerService) {
+        let now = ContinuousClock.now
+        let time = player.livePlaybackTime
+        if abs(time - lastPushedTime) > 0.01 {
+            lastPushedTime = time
+            lastAdvanceAt = now
+        }
+        let stalled = player.isPlaying && (now - lastAdvanceAt) > .milliseconds(500)
         _ = lyricsView.synchronize(
-            time: player.livePlaybackTime,
-            playing: player.isAudiblyPlaying
+            time: time,
+            playing: player.isAudiblyPlaying && !stalled
         )
     }
 
     func unbind() {
         cancellables.removeAll()
+        heartbeat?.invalidate()
+        heartbeat = nil
+    }
+
+    /// 换歌前的硬重置：把渲染器里的旧图层、旧位图缓存全部丢掉。
+    /// `clear` 只拆图层，烘焙缓存还在；同一块区域复用缓存时，上一首的
+    /// 高亮残影会跟着新歌词一起浮上来——也就是换歌时那一下「鬼影」。
+    func hardReset() {
+        installedLyrics = nil
+        installedTrackKey = nil
+        installedDuration = -1
+        lastPushedTime = -1
+        lastAdvanceAt = .now
+        lyricsView.clear(time: 0, playing: false)
+        lyricsView.releaseRenderingResources()
     }
 
     /// 歌词、时长或显示选项变化时才重建文档；其余时候只让时钟推进。
@@ -153,8 +231,11 @@ final class MelismaLyricsModel: ObservableObject {
         installedTrackKey = trackKey
 
         // 一律读实时位置，别用 0.2 秒粗采样，否则装载时先偏一次。
-        let time = PlayerService.shared.livePlaybackTime
-        let playing = PlayerService.shared.isAudiblyPlaying
+        // 换歌时位置必须归零：AVPlayer 还没换 item，livePlaybackTime 仍是
+        // 上一首的秒数，直接用它会把新歌词装到上一首的位置上，看起来就是
+        // 「歌还没响、歌词已经在中间逐字」。
+        let time: TimeInterval = trackChanged ? 0 : PlayerService.shared.livePlaybackTime
+        let playing = trackChanged ? false : PlayerService.shared.isAudiblyPlaying
 
         guard let lyrics, !lyrics.isEmpty else {
             lyricsView.clear(time: time, playing: playing)
@@ -190,7 +271,11 @@ final class MelismaLyricsModel: ObservableObject {
 
         for (index, line) in parsed.lines.enumerated() {
             let start = line.time
-            let end = max(line.end, start + 0.25)
+            // 行的结束时间必须盖住它最后一个字。yrc 里偶尔出现
+            // 「最后一个词比行尾还晚」的情况，行范围先结束，焦点就会
+            // 在最后一个字扫完之前切到下一句——看起来就是「没扫完就换句」。
+            let lastWordEnd = line.words?.last?.end ?? start
+            let end = max(line.end, lastWordEnd, start + 0.25)
             let range = MelismaKit.LyricRange(start, end)
 
             var words: [MelismaKit.LyricWord] = []
@@ -255,10 +340,30 @@ final class MelismaLyricsModel: ObservableObject {
 struct MelismaLyricsSurface: View {
     @ObservedObject var model: MelismaLyricsModel
     @EnvironmentObject private var player: PlayerService
+    @ObservedObject private var settings = SettingsManager.shared
+    /// 上下边缘渐隐。渲染器是硬裁的，滚动时行会贴着边界被切掉半截。
+    var edgeFade: Bool = true
 
     var body: some View {
         MelismaKitViewRepresentable(view: model.lyricsView)
             .background(Color.clear)
+            .padding(.horizontal, settings.lyricsHorizontalInset)
+            .mask {
+                if edgeFade {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black, location: 0.08),
+                            .init(color: .black, location: 0.90),
+                            .init(color: .clear, location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                } else {
+                    Color.black
+                }
+            }
             .onAppear {
                 model.onSeek = { player.seek(to: $0) }
                 model.bind(player: player)
@@ -270,6 +375,7 @@ struct MelismaLyricsSurface: View {
                 model.unbind()
             }
             .onChange(of: player.currentTrack?.id) { _ in
+                model.hardReset()
                 model.reload(player.lyrics, duration: player.duration, force: true)
             }
             .onChange(of: player.lyrics) { lyrics in
@@ -285,6 +391,37 @@ private final class VerticalPanGate: NSObject, UIGestureRecognizerDelegate {
               let view = pan.view else { return true }
         let velocity = pan.velocity(in: view)
         return abs(velocity.y) >= abs(velocity.x)
+    }
+}
+
+/// 封面下方那块歌词窗：和全屏歌词共用同一个渲染器，只是矮一些。
+///
+/// 之前这里用的是自绘的两行 Text，所以只有「当前行 / 下一行」、没有逐字、
+/// 也不是真正的滚动。换成 MelismaKit 之后，滚动、逐字、焦点放大、模糊
+/// 全部跟全屏歌词页一致。点一下进全屏。
+struct CompactMelismaLyrics: View {
+    @EnvironmentObject private var player: PlayerService
+    @StateObject private var model: MelismaLyricsModel
+    var onOpen: () -> Void
+
+    init(onOpen: @escaping () -> Void) {
+        self.onOpen = onOpen
+        _model = StateObject(wrappedValue: MainActor.assumeIsolated {
+            MelismaLyricsModel(compact: true)
+        })
+    }
+
+    var body: some View {
+        ZStack {
+            // 交互全部让给下面的透明层：这里只负责显示，点行跳转留给全屏页。
+            MelismaLyricsSurface(model: model, edgeFade: true)
+                .allowsHitTesting(false)
+
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onOpen)
+        }
+        .frame(height: 160)
     }
 }
 #endif

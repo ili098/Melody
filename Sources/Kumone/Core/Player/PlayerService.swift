@@ -317,6 +317,11 @@ final class PlayerService: ObservableObject {
     private var scrobbled = false
     private var startScrobbled = false
 
+    /// 当前这条流是哪个 LX 脚本给的；打不开时要靠它把脚本排除掉换下一个。
+    private var lxScriptForCurrentItem: String?
+    private var lxFailedScriptIDs: Set<String> = []
+    private var didFallbackToOfficial = false
+
     // MARK: - Offline playback (downloads)
 
     /// The song that could not play because it is not on this device.
@@ -1032,6 +1037,9 @@ final class PlayerService: ObservableObject {
         isTrial = false
         lyrics = nil
         currentLyricLRC = nil
+        lxScriptForCurrentItem = nil
+        lxFailedScriptIDs.removeAll()
+        didFallbackToOfficial = false
         scrobbled = false
         startScrobbled = false
         isPlaying = true
@@ -1076,8 +1084,11 @@ final class PlayerService: ObservableObject {
         if source != .cloud {
             LxScriptStore.shared.load()
             if LxPlaybackService.shared.hasEnabledScript,
-               let lx = await LxPlaybackService.shared.resolveURL(for: track) {
+               let lx = await LxPlaybackService.shared.resolveURL(
+                   for: track, excluding: lxFailedScriptIDs
+               ) {
                 let ext = lx.url.pathExtension.isEmpty ? "mp3" : lx.url.pathExtension.lowercased()
+                lxScriptForCurrentItem = lx.scriptID
                 PlaybackDiagnostics.shared.resolved(
                     trackID: track.id, route: .lx, script: lx.scriptName,
                     quality: lx.quality, degraded: lx.degraded, url: lx.url
@@ -1098,11 +1109,11 @@ final class PlayerService: ObservableObject {
             }
             if LxPlaybackService.shared.hasEnabledScript {
                 lastResolveFailure = LxPlaybackService.shared.lastError
-                PlaybackDiagnostics.shared.failed(
-                    trackID: track.id,
-                    reason: LxPlaybackService.shared.lastError ?? String(localized: "音源没有给出播放地址")
-                )
-                return nil
+                // 所有脚本都失败就回退官方，不让用户没歌听。
+                if !didFallbackToOfficial {
+                    didFallbackToOfficial = true
+                    ToastCenter.shared.show(String(localized: "LX 音源不可用，已回退官方音源"))
+                }
             }
         }
 

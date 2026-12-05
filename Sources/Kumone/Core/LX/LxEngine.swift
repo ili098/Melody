@@ -2,6 +2,7 @@ import Foundation
 import JavaScriptCore
 import CryptoKit
 import CommonCrypto
+import Security
 
 /// LX 音源引擎（单脚本实例）。
 ///
@@ -25,6 +26,11 @@ final class LxEngine {
     private var initContinuation: CheckedContinuation<[LxSourceInfo], Error>?
     private var pending: [String: CheckedContinuation<String, Error>] = [:]
     private var requestSeq = 0
+    /// 脚本用的 setTimeout / setInterval。JavaScriptCore 没有宿主定时器，
+    /// 而 LX 的运行时（Electron 的 preload）是有的；不少源脚本会在初始化
+    /// 阶段用 setTimeout 做延迟，缺了就直接卡在「不上报 inited」。
+    private var timers: [Int: Timer] = [:]
+    private var timerSeq = 0
 
     init(script: LxScript) throws {
         guard let context = JSContext() else { throw LxError.runtimeUnavailable }
@@ -54,9 +60,9 @@ final class LxEngine {
 
     /// 加载脚本并等它上报 inited。
     ///
-    /// 超时给 6 秒：脚本初始化只是本地代码 + 一两次网络请求，正常几百毫秒
-    /// 就完成了。等太久只会让用户以为「导入的音源没用」。
-    func load(timeout: TimeInterval = 6) async throws -> [LxSourceInfo] {
+    /// 超时给 12 秒：有的脚本初始化要请求两三个接口拿 token，6 秒在移动
+    /// 网络下很容易刚好卡在边界上，表现就是「导入成功但一播就超时」。
+    func load(timeout: TimeInterval = 12) async throws -> [LxSourceInfo] {
         lastException = nil
         context.evaluateScript("lx.currentScriptInfo = lxCurrentScriptInfo;")
 
@@ -158,6 +164,62 @@ final class LxEngine {
             Insecure.MD5.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
         }
         context.setObject(md5, forKeyedSubscript: "lxBridgeMd5" as NSString)
+
+        let rsa: @convention(block) (String, String) -> String = { dataB64, keyPEM in
+            LxCrypto.rsaEncrypt(dataB64: dataB64, publicKeyPEM: keyPEM)
+        }
+        context.setObject(rsa, forKeyedSubscript: "lxBridgeRsa" as NSString)
+
+        let setTimer: @convention(block) (JSValue, Double, Int) -> NSNumber = { [weak self] fn, ms, repeating in
+            guard let self else { return NSNumber(value: 0) }
+            let id = MainActor.assumeIsolated {
+                self.schedule(fn, milliseconds: ms, repeating: repeating != 0)
+            }
+            return NSNumber(value: id)
+        }
+        context.setObject(setTimer, forKeyedSubscript: "lxBridgeSetTimer" as NSString)
+
+        let clearTimer: @convention(block) (Int) -> Void = { [weak self] id in
+            guard let self else { return }
+            MainActor.assumeIsolated { self.timers.removeValue(forKey: id)?.invalidate() }
+        }
+        context.setObject(clearTimer, forKeyedSubscript: "lxBridgeClearTimer" as NSString)
+    }
+
+    private func schedule(_ fn: JSValue, milliseconds: Double, repeating: Bool) -> Int {
+        timerSeq += 1
+        let id = timerSeq
+        let interval = max(milliseconds, 0) / 1000
+        let timer = Timer(timeInterval: interval, repeats: repeating) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            MainActor.assumeIsolated {
+                _ = fn.call(withArguments: [])
+                if !repeating || !timer.isValid {
+                    timer.invalidate()
+                    self.timers.removeValue(forKey: id)
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        timers[id] = timer
+        return id
+    }
+
+    /// 脚本被卸载 / 引擎被丢弃时调用，否则定时器会一直挂在主 runloop 上。
+    func shutdown() {
+        timers.values.forEach { $0.invalidate() }
+        timers.removeAll()
+        for (_, cont) in pending {
+            cont.resume(throwing: LxError.runtimeUnavailable)
+        }
+        pending.removeAll()
+        if let cont = initContinuation {
+            initContinuation = nil
+            cont.resume(throwing: LxError.runtimeUnavailable)
+        }
     }
 
     private func handleEvent(name: String, payload: String) {
@@ -354,6 +416,7 @@ final class LxEngine {
 
       function toU8(input) {
         if (input == null) return new Uint8Array(0);
+        if (input instanceof BufferLike) return input._u8;
         if (input instanceof Uint8Array) return input;
         if (input instanceof ArrayBuffer) return new Uint8Array(input);
         if (Array.isArray(input)) return new Uint8Array(input);
@@ -375,7 +438,7 @@ final class LxEngine {
 
       globalThis.lx = {
         version: '2.0.0',
-        env: { platform: 'ios', version: '2.0.0' },
+        env: { platform: 'mobile', os: 'ios', version: '2.0.0', isMobile: true, isDesktop: false },
         currentScriptInfo: { name: '', description: '', version: '', author: '', homepage: '', rawScript: '' },
         EVENT_NAMES: { request: 'request', inited: 'inited', updateAlert: 'updateAlert' },
         on: function (name, fn) {
@@ -420,18 +483,20 @@ final class LxEngine {
               var n = size || 16;
               var out = new Uint8Array(n);
               for (var i = 0; i < n; i++) out[i] = Math.floor(Math.random() * 256);
-              return out.buffer;
+              return new BufferLike(out);
             },
             aesEncrypt: function (buffer, mode, key, iv) {
               var out = __lxBridgeCrypto('enc', bytesToB64(toU8(buffer)), bytesToB64(toU8(key)), bytesToB64(toU8(iv)), String(mode));
-              return b64ToBytes(out).buffer;
+              return new BufferLike(b64ToBytes(out));
             },
             aesDecrypt: function (buffer, mode, key, iv) {
               var out = __lxBridgeCrypto('dec', bytesToB64(toU8(buffer)), bytesToB64(toU8(key)), bytesToB64(toU8(iv)), String(mode));
-              return b64ToBytes(out).buffer;
+              return new BufferLike(b64ToBytes(out));
             },
-            rsaEncrypt: function () {
-              throw new Error('rsaEncrypt is not supported');
+            rsaEncrypt: function (buffer, key) {
+              var pem = typeof key === 'string' ? key : u8ToText(toU8(key));
+              var out = __lxBridgeRsa(bytesToB64(toU8(buffer)), pem);
+              return new BufferLike(b64ToBytes(out));
             }
           },
           buffer: {
@@ -441,20 +506,20 @@ final class LxEngine {
               if (typeof last === 'string') {
                 var val = args[0];
                 var enc = last.toLowerCase();
-                if (enc === 'base64') return b64ToBytes(String(val)).buffer;
+                if (enc === 'base64') return new BufferLike(b64ToBytes(String(val)));
                 if (enc === 'hex') {
                   var s = String(val), out = new Uint8Array(s.length / 2);
                   for (var i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16);
-                  return out.buffer;
+                  return new BufferLike(out);
                 }
                 if (enc === 'binary') {
                   var b = String(val), bin = new Uint8Array(b.length);
                   for (var j = 0; j < b.length; j++) bin[j] = b.charCodeAt(j);
-                  return bin.buffer;
+                  return new BufferLike(bin);
                 }
-                return toU8(String(val)).buffer;
+                return new BufferLike(toU8(String(val)));
               }
-              return toU8(args.length > 1 ? args : args[0]).buffer;
+              return new BufferLike(toU8(args.length > 1 ? args : args[0]));
             },
             bufToString: function (buf, format) {
               var u8 = toU8(buf), f = String(format || 'utf8').toLowerCase();
@@ -474,6 +539,108 @@ final class LxEngine {
           }
         }
       };
+
+      // ——— Node 风格的 Buffer ———
+      // LX 的运行时里 `Buffer.from(...)` 返回真正的 Buffer，大量源脚本会直接
+      // `buf.toString('base64')`。JSC 没有 Buffer，返回裸 ArrayBuffer 时
+      // 这个调用就会抛错，脚本于是在初始化阶段静默失败。
+      function BufferLike(input) {
+        var u8 = toU8(input);
+        this._u8 = u8;
+        this.length = u8.length;
+        for (var i = 0; i < u8.length; i++) this[i] = u8[i];
+      }
+      BufferLike.prototype.toString = function (encoding, start, end) {
+        var u8 = this._u8;
+        if (start != null || end != null) {
+          u8 = u8.subarray(start || 0, end == null ? u8.length : end);
+        }
+        var enc = String(encoding || 'utf8').toLowerCase();
+        if (enc === 'base64') return bytesToB64(u8);
+        if (enc === 'hex') {
+          var hex = '';
+          for (var i = 0; i < u8.length; i++) hex += ('0' + u8[i].toString(16)).slice(-2);
+          return hex;
+        }
+        if (enc === 'binary' || enc === 'latin1') {
+          var s = '';
+          for (var j = 0; j < u8.length; j++) s += String.fromCharCode(u8[j]);
+          return s;
+        }
+        return u8ToText(u8);
+      };
+      BufferLike.prototype.slice = function (start, end) {
+        return new BufferLike(this._u8.subarray(start == null ? 0 : start, end == null ? this._u8.length : end));
+      };
+      BufferLike.prototype.subarray = BufferLike.prototype.slice;
+      BufferLike.prototype.equals = function (other) {
+        var a = toU8(other);
+        if (a.length !== this._u8.length) return false;
+        for (var i = 0; i < a.length; i++) if (a[i] !== this._u8[i]) return false;
+        return true;
+      };
+      BufferLike.prototype.toJSON = function () {
+        return { type: 'Buffer', data: Array.prototype.slice.call(this._u8) };
+      };
+      BufferLike.isBuffer = function (value) { return value instanceof BufferLike; };
+      BufferLike.from = function () { return globalThis.lx.utils.buffer.from.apply(null, arguments); };
+      BufferLike.alloc = function (size) { return new BufferLike(new Uint8Array(size || 0)); };
+      BufferLike.concat = function (list) {
+        var total = 0, i;
+        for (i = 0; i < list.length; i++) total += toU8(list[i]).length;
+        var out = new Uint8Array(total), offset = 0;
+        for (i = 0; i < list.length; i++) {
+          var part = toU8(list[i]);
+          out.set(part, offset);
+          offset += part.length;
+        }
+        return new BufferLike(out);
+      };
+      globalThis.Buffer = BufferLike;
+
+      // ——— 宿主定时器 ———
+      function runAsync(fn, args) {
+        try {
+          if (typeof fn === 'function') fn.apply(null, args);
+          else if (typeof fn === 'string') (0, eval)(fn);
+        } catch (e) {}
+      }
+      globalThis.setTimeout = function (fn, ms) {
+        var extra = Array.prototype.slice.call(arguments, 2);
+        return __lxBridgeSetTimer(function () { runAsync(fn, extra); }, Number(ms) || 0, 0);
+      };
+      globalThis.setInterval = function (fn, ms) {
+        var extra = Array.prototype.slice.call(arguments, 2);
+        return __lxBridgeSetTimer(function () { runAsync(fn, extra); }, Number(ms) || 0, 1);
+      };
+      globalThis.setImmediate = function (fn) {
+        var extra = Array.prototype.slice.call(arguments, 1);
+        return __lxBridgeSetTimer(function () { runAsync(fn, extra); }, 0, 0);
+      };
+      globalThis.clearTimeout = function (id) { __lxBridgeClearTimer(Number(id) || 0); };
+      globalThis.clearInterval = globalThis.clearTimeout;
+      globalThis.clearImmediate = globalThis.clearTimeout;
+
+      // ——— fetch ———
+      // 少数脚本用 fetch 而不是 lx.request。给一个基于 lx.request 的薄封装。
+      globalThis.fetch = function (url, options) {
+        return globalThis.lx.request(String(url), options || {}).then(function (resp) {
+          var body = resp && typeof resp.body === 'string' ? resp.body : '';
+          return {
+            ok: !!resp && resp.statusCode >= 200 && resp.statusCode < 300,
+            status: resp ? resp.statusCode : 0,
+            headers: (resp && resp.headers) || {},
+            url: String(url),
+            text: function () { return Promise.resolve(body); },
+            json: function () {
+              try { return Promise.resolve(JSON.parse(body)); }
+              catch (e) { return Promise.reject(e); }
+            }
+          };
+        });
+      };
+
+      globalThis.process = { env: {}, platform: 'darwin', versions: {}, argv: [] };
 
       globalThis.__lxResolveHttp = function (id, statusCode, headersJson, body) {
         var cb = pending[id];
@@ -560,5 +727,77 @@ enum LxCrypto {
 
         guard status == kCCSuccess else { return "" }
         return out.prefix(written).base64EncodedString()
+    }
+
+    /// RSA 公钥加密。部分源脚本在请求签名里用 `lx.utils.crypto.rsaEncrypt`，
+    /// 之前直接抛「不支持」，初始化就会失败。
+    static func rsaEncrypt(dataB64: String, publicKeyPEM: String) -> String {
+        guard let data = Data(base64Encoded: dataB64),
+              let key = publicKey(fromPEM: publicKeyPEM),
+              let cipher = SecKeyCreateEncryptedData(
+                  key, .rsaEncryptionPKCS1, data as CFData, nil
+              )
+        else { return "" }
+        return (cipher as Data).base64EncodedString()
+    }
+
+    private static func publicKey(fromPEM pem: String) -> SecKey? {
+        let body = pem
+            .replacingOccurrences(of: "-----BEGIN PUBLIC KEY-----", with: "")
+            .replacingOccurrences(of: "-----BEGIN RSA PUBLIC KEY-----", with: "")
+            .replacingOccurrences(of: "-----END PUBLIC KEY-----", with: "")
+            .replacingOccurrences(of: "-----END RSA PUBLIC KEY-----", with: "")
+            .components(separatedBy: .whitespacesAndNewlines)
+            .joined()
+        guard let der = Data(base64Encoded: body) else { return nil }
+
+        let attributes: [CFString: Any] = [
+            kSecAttrKeyType: kSecAttrKeyTypeRSA,
+            kSecAttrKeyClass: kSecAttrKeyClassPublic,
+        ]
+        // 标准 PEM 是 X.509 SubjectPublicKeyInfo，SecKey 只吃 PKCS#1，
+        // 先把 AlgorithmIdentifier 和 BIT STRING 头剥掉。
+        if let key = SecKeyCreateWithData(der as CFData, attributes as CFDictionary, nil) {
+            return key
+        }
+        guard let pkcs1 = pkcs1FromSPKI(der) else { return nil }
+        return SecKeyCreateWithData(pkcs1 as CFData, attributes as CFDictionary, nil)
+    }
+
+    /// DER: SEQUENCE { SEQUENCE { OID, NULL }, BIT STRING { RSAPublicKey } }
+    private static func pkcs1FromSPKI(_ der: Data) -> Data? {
+        var index = der.startIndex
+        func readLength() -> Int? {
+            guard index < der.endIndex else { return nil }
+            let first = Int(der[index])
+            index = der.index(after: index)
+            if first < 0x80 { return first }
+            let count = first & 0x7f
+            guard count > 0, count <= 4,
+                  der.distance(from: index, to: der.endIndex) >= count
+            else { return nil }
+            var value = 0
+            for _ in 0..<count {
+                value = (value << 8) | Int(der[index])
+                index = der.index(after: index)
+            }
+            return value
+        }
+
+        guard index < der.endIndex, der[index] == 0x30 else { return nil }
+        index = der.index(after: index)
+        guard readLength() != nil else { return nil }
+        guard index < der.endIndex, der[index] == 0x30 else { return nil }
+        index = der.index(after: index)
+        guard readLength() != nil else { return nil }
+        // 跳过 AlgorithmIdentifier 的内容，找到 BIT STRING。
+        while index < der.endIndex, der[index] != 0x03 {
+            index = der.index(after: index)
+        }
+        guard index < der.endIndex else { return nil }
+        index = der.index(after: index)
+        guard readLength() != nil, index < der.endIndex else { return nil }
+        index = der.index(after: index)  // unused bits
+        return der[index...]
     }
 }

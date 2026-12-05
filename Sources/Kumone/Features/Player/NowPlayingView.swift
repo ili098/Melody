@@ -703,7 +703,7 @@ struct NowPlayingView: View {
         // 大封面原先最多 250pt、只占屏高 30%，在 6.1/6.3 英寸上显得空。
         // 放到 340pt / 42%，接近 Apple Music 的比例，也仍然给下方歌词和
         // 控制条留出空间。
-        let artworkDimension = min(size.width - 72, size.height * 0.42, 340)
+        let artworkDimension = min(size.width - 56, size.height * 0.40, 330)
         let showsExpandedArtwork = !showLyricsOnMobile && !showQueueOnMobile
 
         return VStack(spacing: 0) {
@@ -827,8 +827,8 @@ struct NowPlayingView: View {
                     key: ImmersiveArtworkFramePreferenceKey.self,
                     value: .bounds
                 ) { [.expanded: $0] }
-            MiniLyricsView(onOpen: showImmersiveLyrics)
-                .frame(maxWidth: .infinity, maxHeight: 118)
+            CompactMelismaLyrics(onOpen: showImmersiveLyrics)
+                .frame(maxWidth: .infinity)
             Spacer(minLength: 0)
         }
     }
@@ -1820,10 +1820,19 @@ private struct CompactTransportControls: View {
             .accessibilityLabel(player.isFMMode ? "不喜欢" : "上一首")
 
             Button(action: player.togglePlayPause) {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 36, weight: .bold))
-                    .contentTransition(.opacity)
-                    .frame(maxWidth: .infinity, minHeight: 64)
+                // 两个图标叠着，切换只改透明度。之前用 contentTransition
+                // 做 SF Symbol 替换，暂停/播放交替的那一帧两套字形会同时
+                // 在场，白色粗笔画叠出一层灰影。
+                ZStack {
+                    Image(systemName: "pause.fill")
+                        .opacity(player.isPlaying ? 1 : 0)
+                    Image(systemName: "play.fill")
+                        .opacity(player.isPlaying ? 0 : 1)
+                }
+                .font(.system(size: 36, weight: .bold))
+                .frame(maxWidth: .infinity, minHeight: 64)
+                .contentShape(Rectangle())
+                .animation(nil, value: player.isPlaying)
             }
             .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
 
@@ -1835,7 +1844,15 @@ private struct CompactTransportControls: View {
             .accessibilityLabel("下一首")
         }
         .foregroundStyle(.white)
-        .buttonStyle(.pressable)
+        // 只变暗、不缩放：缩放中的白色图标会拖出一层半透明的外轮廓。
+        .buttonStyle(ImmersiveTransportButtonStyle())
+    }
+}
+
+private struct ImmersiveTransportButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.55 : 1)
     }
 }
 

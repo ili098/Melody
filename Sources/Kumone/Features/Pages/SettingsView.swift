@@ -41,6 +41,8 @@ struct SettingsSheet: View {
                         TabBarSettingsView()
                     case .lxSources:
                         LxSourcesView()
+                    case .lyricsAppearance:
+                        LyricsAppearanceView()
                     }
                 }
         }
@@ -63,6 +65,7 @@ struct SettingsView: View {
     fileprivate enum SettingsPage: Hashable {
         case storage
         case lxSources
+        case lyricsAppearance
         #if os(iOS)
         case soundEffects
         case tabBar
@@ -107,6 +110,14 @@ struct SettingsView: View {
                 Text("无损与 Hi-Res 需要黑胶 VIP，未开通时自动回落到可用音质")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                NavigationLink(value: SettingsPage.lyricsAppearance) {
+                    HStack {
+                        Text("歌词页调整")
+                        Spacer()
+                        Text("\(Int(settings.lyricsFontSize)) pt · \(settings.lyricsHorizontalInset > 0 ? "留白 \(Int(settings.lyricsHorizontalInset))" : "满宽")")
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 NavigationLink(value: SettingsPage.lxSources) {
                     HStack {
                         Text("LX 音源")
@@ -316,6 +327,8 @@ struct SettingsView: View {
                     ShortcutSettingsView()
                 case .lxSources:
                     LxSourcesView()
+                case .lyricsAppearance:
+                    LyricsAppearanceView()
                 }
             }
             .navigationBarBackButtonHidden()
@@ -326,6 +339,7 @@ struct SettingsView: View {
                     case .storage: Text("存储空间").font(.headline)
                     case .shortcuts: Text("快捷键").font(.headline)
                     case .lxSources: Text("LX 音源").font(.headline)
+                    case .lyricsAppearance: Text("歌词页调整").font(.headline)
                     }
                 }
             }

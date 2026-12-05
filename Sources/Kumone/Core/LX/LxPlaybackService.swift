@@ -31,7 +31,10 @@ final class LxPlaybackService {
     }
 
     /// 取播放直链。返回 nil 表示所有脚本都失败（`lastError` 里有原因）。
-    func resolveURL(for track: Track) async -> LxResolvedURL? {
+    ///
+    /// - Parameter excluding: 已经试过且不能用的脚本 ID。调用方在「脚本给了
+    ///   地址但播放器放不出来」时会把它加进来，再要一次，就能换到下一个脚本。
+    func resolveURL(for track: Track, excluding: Set<String> = []) async -> LxResolvedURL? {
         LxScriptStore.shared.load()
         let scripts = orderedScripts()
         guard !scripts.isEmpty else {
@@ -47,6 +50,7 @@ final class LxPlaybackService {
         for round in 0..<2 {
             for script in scripts {
                 if Task.isCancelled { return nil }
+                if excluding.contains(script.id) { continue }
 
                 let engine: LxEngine
                 do {
@@ -60,7 +64,16 @@ final class LxPlaybackService {
                     continue
                 }
 
-                guard engine.supports("wy") else { continue }
+                guard engine.supports("wy") else {
+                    // 脚本活了但没声明网易云：也要记一笔，否则界面上只会
+                    // 看到「前一个脚本超时」，不知道后面那个为什么没用上。
+                    lastError = String(localized: "\(script.name) 未声明网易云音源")
+                    failedScripts.insert(script.id)
+                    PlaybackDiagnostics.shared.note(
+                        trackID: track.id, script: script.name, quality: "-", error: lastError
+                    )
+                    continue
+                }
 
                 let candidates = qualityCandidates(for: engine)
                 for quality in candidates {
@@ -98,8 +111,9 @@ final class LxPlaybackService {
                         return LxResolvedURL(
                             url: url,
                             scriptName: script.name,
+                            scriptID: script.id,
                             quality: quality,
-                            switched: failedScripts.contains(where: { $0 != script.id }),
+                            switched: !failedScripts.isEmpty,
                             degraded: degraded,
                             attemptCount: attempts
                         )
@@ -124,12 +138,13 @@ final class LxPlaybackService {
 
     /// 设置页里切换脚本后调用，下一次播放重新加载。
     func invalidateEngines() {
+        engines.values.forEach { $0.shutdown() }
         engines.removeAll()
         loadingTasks.removeAll()
     }
 
     func unload(scriptID: String) {
-        engines.removeValue(forKey: scriptID)
+        engines.removeValue(forKey: scriptID)?.shutdown()
         loadingTasks.removeValue(forKey: scriptID)
     }
 
