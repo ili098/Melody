@@ -889,9 +889,9 @@ struct NowPlayingView: View {
             )
         }
         .padding(.top, 14)
-        // 页面忽略了安全区，这里必须自己让出 Home Indicator 的高度，
-        // 否则最下面一排按钮会贴着屏幕底边被切掉。
-        .padding(.bottom, 26)
+        // 页面忽略了安全区。留 10pt 正好压住 Home Indicator 上方那点空隙：
+        // 再多留就会像悬在半空，再少就会被指示条切到。
+        .padding(.bottom, 10)
         // 只上下平移，高度与字号不变：用户想把控制栏放在哪就放哪。
         .offset(y: CGFloat(settings.immersiveControlsOffset))
         // 控制栏先拿高度：歌词那层再怎么长也不能把它挤出屏幕。

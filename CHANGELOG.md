@@ -7,6 +7,22 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.61 - 2026-12-05
+
+### Fixed
+
+- Verbatim (`qrc`/`krc`) lines no longer lose their first word: the text that precedes the first timing tuple belongs to the first word, so lines read "Oh my she's a long way…" instead of "my she's a long way…".
+- Credit lines at the top and bottom of a lyric sheet ("Lyrics by：", "Composed by：", "作词：", "编曲：", "出品：") are stripped with SPlayer's rules and keyword list, so a song no longer opens on a production credit.
+- Cross-platform lyrics now have to match the album version much more strictly: at least 55% of the lines must line up, the timing offsets must be consistent, and the overall shift is capped at 6 seconds. A differently edited version (longer intro, extra verse) is rejected instead of being shifted into the wrong place.
+- The bottom row of the immersive control bar sits lower, and the "move down" range now allows more room.
+
+### 修复
+
+- 逐字歌词（`qrc`/`krc`）不再吞掉每行的第一个字：第一个时间标签前面的文字属于第一个字，现在会念成「Oh my she's a long way…」而不是「my she's a long way…」。
+- 歌词头尾的制作名单（「作词：」「编曲：」「出品：」「Lyrics by：」等）按 SPlayer 的规则和关键词表清掉，不会一打开就先看到制作信息。
+- 跨平台歌词的版本校验收紧：至少 55% 的行要对上、时间差要集中、整体平移不超过 6 秒。剪过的版本（前奏更长、多一段）直接拒绝，不再硬平移成错位。
+- 沉浸页控制栏最下面一排按钮往下放了一些，「下移」的调节范围也放宽了。
+
 ## 0.3.60 - 2026-12-05
 
 ### Added

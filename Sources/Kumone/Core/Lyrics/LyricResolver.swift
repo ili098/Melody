@@ -35,13 +35,13 @@ actor LyricResolver {
     private func resolveUncached(track: Track, options: LyricMatchOptions) async -> ResolvedLyric? {
         guard options.enabled else {
             guard let legacy = await LyricProviders.netease(track: track) else { return nil }
-            return wrap(legacy)
+            return wrap(legacy, track: track)
         }
 
         let platforms = options.platforms.isEmpty ? LyricPlatform.allCases : options.platforms
         let base = await LyricProviders.netease(track: track)
         // 网易云已经给了逐字歌词，就没有更好的来源了。
-        if let base, base.isVerbatim { return wrap(base) }
+        if let base, base.isVerbatim { return wrap(base, track: track) }
 
         var candidates: [ProviderLyric] = []
         if let base { candidates.append(base) }
@@ -90,7 +90,7 @@ actor LyricResolver {
         let pool = verified.isEmpty ? candidates.filter { $0.platform == .netease } : verified
         guard let best = pool.min(by: { rank($0, options: options, platforms: platforms)
             < rank($1, options: options, platforms: platforms) }) else { return nil }
-        return wrap(best)
+        return wrap(best, track: track)
     }
 
     /// 按平台搜索 → 打分挑最佳 → 取歌词。
@@ -150,15 +150,24 @@ actor LyricResolver {
         return tier * 100 + order
     }
 
-    private func wrap(_ lyric: ProviderLyric) -> ResolvedLyric {
-        ResolvedLyric(
-            lyrics: lyric.lyrics,
+    private func wrap(_ lyric: ProviderLyric, track: Track) -> ResolvedLyric {
+        // 平台给的歌词常常带着「作词：」「编曲：」「出品：」这类制作名单，
+        // 有的还压在歌名那一行上。上屏前按 SPlayer 的规则把头尾的元数据清掉。
+        var lyrics = lyric.lyrics
+        let stripped = LyricMetadataStripper.strip(
+            lyrics.lines,
+            title: track.name,
+            artists: track.artists.map(\.name))
+        let changed = stripped.count != lyrics.lines.count
+        if changed { lyrics.lines = stripped }
+        return ResolvedLyric(
+            lyrics: lyrics,
             origin: LyricOrigin(
                 platform: lyric.platform,
                 format: lyric.format,
                 timeShiftMS: Int((lyric.timeShift * 1000).rounded()),
                 providerName: lyric.providerName),
-            rawLRC: lyric.rawLRC,
+            rawLRC: changed ? LyricsParser.lrcText(from: stripped) : lyric.rawLRC,
             neteaseResponse: lyric.neteaseResponse)
     }
 }

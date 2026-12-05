@@ -229,9 +229,15 @@ enum LyricMatching {
             offsets.append(nearest.time - line.time)
         }
         let ratio = Double(matched) / Double(base.count)
-        guard ratio >= 0.4 else { return nil }
+        guard ratio >= 0.55 else { return nil }
         let shift = median(offsets)
-        guard abs(shift) <= 10 else { return nil }
+        // 同一首歌换个母带，整体差多少行都对得上，差值也几乎是同一个数；
+        // 剪过的版本（前奏变长、多一段 rap）差值会散开，这时按中位数
+        // 一平移，只会让后半段更歪。差值不够集中就当两个版本，拒绝。
+        let consistent = Double(offsets.filter { abs($0 - shift) <= 0.6 }.count)
+            / Double(offsets.count)
+        guard consistent >= 0.7 else { return nil }
+        guard abs(shift) <= 6 else { return nil }
         guard abs(shift) > 0.7 else { return (candidate, 0) }
         return (shifted(candidate, by: -shift), shift)
     }

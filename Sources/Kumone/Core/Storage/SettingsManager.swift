@@ -303,8 +303,8 @@ final class SettingsManager: ObservableObject {
     static let lyricsHorizontalInsetRange: ClosedRange<Double> = -96...64
     /// 沉浸页控制栏的上下位置，单位 pt。负值往上、正值往下，
     /// 0 = 默认贴底。只移动控制栏本身，不改变它的高度或字号。
-    /// 上限只留 24：再往下就把最下面一排按钮推出屏幕了。
-    static let immersiveControlsOffsetRange: ClosedRange<Double> = -90...24
+    /// 上限 56：再往下最下面一排按钮就压到 Home Indicator 上了。
+    static let immersiveControlsOffsetRange: ClosedRange<Double> = -90...56
 
     /// 歌词页字号（pt）。只作用于整页歌词；大封面下的歌词窗固定 17pt。
     @Published var lyricsFontSize: Double {

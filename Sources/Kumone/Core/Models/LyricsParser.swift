@@ -169,17 +169,28 @@ enum LyricsParser {
             let content = String(line[head.range.upperBound...])
             var words: [LyricWord] = []
             var segmentStart = content.startIndex
+            // 文本写在时间元组前面，所以第一个元组前的那段字属于第一个字。
+            // 之前的写法只会把它拼到「上一个字」上，而第一个字还没有上一个，
+            // 于是每行开头都被吞掉——「Oh my she's a long way」变成
+            // 「my she's a long way」，「Self-love he don't…」变成
+            // 「love he don't…」。先攒着，等第一个字建出来再放进去。
+            var pending = ""
             for match in content.matches(of: tuple) {
                 let text = String(content[segmentStart..<match.range.lowerBound])
-                if let last = words.indices.last, !text.isEmpty {
-                    words[last] = words[last].replacingText(words[last].text + text)
+                if let last = words.indices.last {
+                    if !text.isEmpty {
+                        words[last] = words[last].replacingText(words[last].text + text)
+                    }
+                } else {
+                    pending += text
                 }
                 let rawStart = (Double(match.output.1) ?? 0) / 1000
                 let duration = (Double(match.output.2) ?? 0) / 1000
                 words.append(LyricWord(
-                    text: "",
+                    text: pending,
                     start: relative ? lineStart + rawStart : rawStart,
                     duration: duration))
+                pending = ""
                 segmentStart = match.range.upperBound
             }
             if let last = words.indices.last {
