@@ -878,10 +878,15 @@ final class PlayerService: ObservableObject {
         }
 
         var data: SongURLData?
+        /// 偏好档位要不到地址、退到标准音质才成功。官方响应有时不带
+        /// `level`，只靠 servedQuality 反推会显示「未知」也不提示降质，
+        /// 这里显式记下来。
+        var fellBackToStandard = false
         do {
             data = try await MusicAPI.songURLRetrying(ids: [track.id], level: quality).first
             if data?.url == nil, quality != AudioQuality.standard.rawValue {
                 data = try await MusicAPI.songURLRetrying(ids: [track.id], level: AudioQuality.standard.rawValue).first
+                fellBackToStandard = data?.url != nil
             }
         } catch {
             guard generation == resolveGeneration else { return }
@@ -940,13 +945,15 @@ final class PlayerService: ObservableObject {
         }
 
         servedQuality = data?.level
+            ?? (fellBackToStandard ? AudioQuality.standard.rawValue : nil)
         PlaybackDiagnostics.shared.resolved(
             trackID: track.id,
             route: self.source == .cloud ? .cloud : .official,
-            quality: data?.level,
+            quality: servedQuality,
             size: data?.size,
             bitrate: data?.br,
             format: data?.type,
+            degraded: fellBackToStandard ? true : nil,
             url: url
         )
         if data?.freeTrialInfo != nil {

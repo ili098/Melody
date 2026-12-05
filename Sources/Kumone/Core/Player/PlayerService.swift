@@ -1107,11 +1107,15 @@ final class PlayerService: ObservableObject {
         }
 
         var data: SongURLData?
+        /// 偏好档位拿不到地址、退到标准音质才成功。官方响应有时不带
+        /// `level`，不显式记下来的话界面会写「未知」，也不会提示降质。
+        var fellBackToStandard = false
         do {
             data = try await MusicAPI.songURLRetrying(ids: [track.id], level: quality).first
             guard !Task.isCancelled else { return nil }
             if data?.url == nil, quality != AudioQuality.standard.rawValue {
                 data = try await MusicAPI.songURLRetrying(ids: [track.id], level: AudioQuality.standard.rawValue).first
+                fellBackToStandard = data?.url != nil
             }
         } catch {
             // Kept for the 无法播放 toast: a request that failed is not the
@@ -1131,13 +1135,16 @@ final class PlayerService: ObservableObject {
         // 解灰已下线：非云盘在上面的 LX 分支就返回了，云盘不需要第三方源。
         guard !Task.isCancelled, let url else { return nil }
         let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
+        let served = data?.level
+            ?? (fellBackToStandard ? AudioQuality.standard.rawValue : nil)
         PlaybackDiagnostics.shared.resolved(
             trackID: track.id,
             route: source == .cloud ? .cloud : .official,
-            quality: data?.level,
+            quality: served,
             size: data?.size,
             bitrate: data?.br,
             format: data?.type,
+            degraded: fellBackToStandard ? true : nil,
             url: url
         )
         return ResolvedSource(
@@ -1145,7 +1152,7 @@ final class PlayerService: ObservableObject {
             key: EngineAudioCache.Key(trackID: track.id, level: data?.level ?? quality,
                                 source: unblock.map { "unblock:\($0)" } ?? Upstream.tag,
                                 fileExtension: ext),
-            level: data?.level,
+            level: served,
             unblockSource: unblock,
             isTrial: data?.freeTrialInfo != nil,
             durationMS: data?.time)
