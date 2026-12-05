@@ -26,10 +26,9 @@ struct LyricLine: Identifiable, Hashable {
     /// Base text split so each reading sits over the kanji it belongs to.
     /// Nil when there is nothing to annotate.
     var furigana: [RubySegment]?
-    /// Per-word timings for karaoke highlighting — measured for a `yrc`
-    /// line, spread across the characters for an `lrc` one — whose text
-    /// joined is exactly `text`, so the wipe maps one opacity to one
-    /// character. Nil when the line has nothing to sing (no letters).
+    /// Per-word timings for karaoke highlighting. Only the service's own
+    /// verbatim formats (`yrc`/`qrc`/`krc`) fill these; an `lrc` line has
+    /// none, so the renderer highlights the whole line at once.
     var words: [LyricWord]?
 }
 
