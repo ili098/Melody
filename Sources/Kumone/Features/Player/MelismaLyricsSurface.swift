@@ -100,7 +100,7 @@ final class MelismaLyricsModel: ObservableObject {
     func reload(_ lyrics: ParsedLyrics?, duration: TimeInterval, force: Bool = false) {
         let verbatim = SettingsManager.shared.verbatimLyrics
         let translation = SettingsManager.shared.showLyricsTranslation
-        let trackKey = PlayerService.shared.currentTrack?.id ?? ""
+        let trackKey = PlayerService.shared.currentTrack.map { "\($0.id)" } ?? ""
         let trackChanged = trackKey != installedTrackKey
         // 文档是不是真的换了（不是显示选项变，而是歌词本体变了）。
         let documentChanged = trackChanged || lyrics != installedLyrics

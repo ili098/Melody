@@ -1111,7 +1111,8 @@ final class PlayerService: ObservableObject {
         }
         guard !Task.isCancelled else { return nil }
         var url: URL?
-        var unblock: String?
+        // 解灰下线后不再有第三方来源；字段保留给缓存 key 与界面展示。
+        let unblock: String? = nil
         if let urlString = data?.url {
             url = URL(string: urlString.replacingOccurrences(of: "http://", with: "https://"))
         }
