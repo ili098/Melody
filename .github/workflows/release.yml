@@ -3,6 +3,8 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # 手动触发：只产出双端安装包（artifact），不发 Release。
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -20,6 +22,10 @@ jobs:
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      # 没配置 Developer ID 证书时走 ad-hoc 分支：照样产出可运行的
+      # universal .app（zip 下载后右键打开 / 去 quarantine 即可）。
+      HAS_SIGNING: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
+      SIGN_IDENTITY: "${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && 'Developer ID Application: MOE AI LLC (NCFNX3LJ83)' || '' }}"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,6 +60,7 @@ jobs:
           cat "$RUNNER_TEMP/notes.md"
 
       - name: Import signing certificate
+        if: env.HAS_SIGNING == 'true'
         env:
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -85,6 +92,7 @@ jobs:
           if-no-files-found: error
 
       - name: Codesign (Developer ID, hardened runtime)
+        if: env.HAS_SIGNING == 'true'
         run: |
           APP=".build/app/$APP_NAME.app"
           FW="$APP/Contents/Frameworks/Sparkle.framework"
@@ -100,7 +108,19 @@ jobs:
           codesign -f -o runtime -s "$SIGN_IDENTITY" "$APP"
           codesign --verify --deep --strict "$APP"
 
+      # 没有证书时的兜底：主 app 用 ad-hoc 签名（build-app.sh 已签过一次，
+      # 这里确保 bundle 完整）。不用 --deep 重签 Sparkle，保留其上游签名，
+      # 否则 XPC 服务会因 ad-hoc 没有 Team ID 而起不来。
+      - name: Codesign (ad-hoc, no Developer ID)
+        if: env.HAS_SIGNING != 'true'
+        run: |
+          APP=".build/app/$APP_NAME.app"
+          codesign --force --sign - "$APP"
+          codesign --verify --strict "$APP"
+          codesign -dv "$APP" 2>&1 | head -5
+
       - name: Notarize and staple
+        if: env.HAS_SIGNING == 'true'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -115,6 +135,7 @@ jobs:
           spctl -a -vv --type execute "$APP"
 
       - name: Package and generate appcast
+        if: env.HAS_SIGNING == 'true'
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
@@ -136,6 +157,14 @@ jobs:
               dist
           rm -f "dist/$APP_NAME-$VERSION.html"
           cat dist/appcast.xml
+
+      # 无证书分支：只打 zip，不生成 appcast（没有 Sparkle 私钥）。
+      - name: Package (ad-hoc zip)
+        if: env.HAS_SIGNING != 'true'
+        run: |
+          mkdir -p dist
+          ditto -c -k --keepParent ".build/app/$APP_NAME.app" "dist/$APP_NAME-$VERSION.zip"
+          ls -la dist/
 
       - name: Hand the macOS build to the publish job
         uses: actions/upload-artifact@v4
@@ -184,7 +213,11 @@ jobs:
 
   publish:
     needs: [macos, ios]
+    # 手动触发（非 tag）只出 artifact，不建 Release。
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: macos-26
+    env:
+      HAS_SIGNING: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -214,17 +247,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ASSETS=("dist/$APP_NAME-$VERSION.zip" "dist/$APP_NAME-iOS-$VERSION.ipa" dist/altstore.json)
+          # 没有签名证书时不会生成 appcast，跳过它。
+          if [ -f dist/appcast.xml ]; then ASSETS+=(dist/appcast.xml); fi
           gh release create "$GITHUB_REF_NAME" \
             --title "$APP_NAME $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" \
-            "dist/$APP_NAME-$VERSION.zip" \
-            "dist/$APP_NAME-iOS-$VERSION.ipa" \
-            dist/appcast.xml \
-            dist/altstore.json
+            "${ASSETS[@]}"
 
       - name: Bump Homebrew cask
         # Best-effort: a missing GH_HOMEBREW_TOKEN (or a brew failure) must not
         # fail the release — the app/IPA/appcast are already published above.
+        # 只有正式签名包才更适合进 cask；ad-hoc 包 Gatekeeper 会拦。
+        if: env.HAS_SIGNING == 'true'
         continue-on-error: true
         env:
           HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GH_HOMEBREW_TOKEN || secrets.HOMEBREW_GITHUB_API_TOKEN || secrets.GH_TOKEN || secrets.PAT }}

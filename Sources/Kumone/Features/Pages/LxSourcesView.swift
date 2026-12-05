@@ -56,7 +56,7 @@ struct LxSourcesView: View {
         #endif
         .fileImporter(
             isPresented: $importing,
-            allowedContentTypes: [.javascript, .plainText, .data],
+            allowedContentTypes: importTypes,
             allowsMultipleSelection: false
         ) { result in
             handleImport(result)
@@ -142,6 +142,16 @@ struct LxSourcesView: View {
                 Label("删除", systemImage: "trash")
             }
         }
+    }
+
+    /// `.javascript` 只有 macOS 的 UTType 才有，iOS 上没有；
+    /// 这里用扩展名推导，取不到就退回「纯文本 + 任意文件」。
+    private var importTypes: [UTType] {
+        var types: [UTType] = [.plainText, .data]
+        if let js = UTType(filenameExtension: "js") {
+            types.insert(js, at: 0)
+        }
+        return types
     }
 
     private func handleImport(_ result: Result<[URL], Error>) {

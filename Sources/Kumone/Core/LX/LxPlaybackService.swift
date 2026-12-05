@@ -46,7 +46,7 @@ final class LxPlaybackService {
 
                 let engine: LxEngine
                 do {
-                    engine = try await engine(for: script)
+                    engine = try await loadEngine(for: script)
                 } catch {
                     lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                     continue
@@ -110,8 +110,8 @@ final class LxPlaybackService {
         return list
     }
 
-    private func engine(for script: LxScript) async throws -> LxEngine {
-        if let engine = engines[script.id] { return engine }
+    private func loadEngine(for script: LxScript) async throws -> LxEngine {
+        if let existing = engines[script.id] { return existing }
         if let task = loadingTasks[script.id] { return try await task.value }
 
         let task = Task<LxEngine, Error> { @MainActor in

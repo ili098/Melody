@@ -32,7 +32,7 @@ final class LxEngine {
         }
 
         installBridges()
-        context.evaluateScript(Self.hostJS, sourceURL: "lx-host.js")
+        context.evaluateScript(Self.hostJS, withSourceURL: URL(fileURLWithPath: "lx-host.js"))
         context.setObject(
             [
                 "name": script.name,
@@ -50,7 +50,7 @@ final class LxEngine {
     func load(timeout: TimeInterval = 10) async throws -> [LxSourceInfo] {
         context.evaluateScript("lx.currentScriptInfo = lxCurrentScriptInfo;")
 
-        let result = context.evaluateScript(script.raw, sourceURL: "\(script.name).js")
+        let result = context.evaluateScript(script.raw, withSourceURL: URL(fileURLWithPath: "\(script.name).js"))
         if let exception = context.exception {
             context.exception = nil
             throw LxError.scriptLoadFailed(exception.toString() ?? "未知错误")

@@ -7,6 +7,22 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.42 - 2026-12-05
+
+### Fixed
+
+- **iOS / macOS**: LX scripts now compile and load — corrected the JavaScriptCore source-URL call, the engine loader name clash, and the iOS-missing `UTType` constant.
+- **macOS**: release builds no longer require a Developer ID certificate; without one the workflow still produces an ad-hoc signed universal app.
+
+---
+
+### 修复
+
+- **iOS / macOS**：修好 LX 脚本的编译与加载——修正 JavaScriptCore 源码 URL 调用、引擎加载函数重名，以及 iOS 上不存在的 `UTType` 常量。
+- **macOS**：发布流程不再依赖 Developer ID 证书；没配证书时照样产出 ad-hoc 签名的 universal app。
+
+---
+
 ## 0.3.41 - 2026-12-05
 
 ### Added
