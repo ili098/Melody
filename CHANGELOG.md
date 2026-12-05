@@ -7,6 +7,18 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.48 - 2026-12-05
+
+### Fixed
+
+- The lyrics window under the expanded artwork no longer follows the lyrics-page settings; its font size, weight and side inset stay fixed, so tuning the full page does not squeeze or shift the lines beside the cover.
+
+---
+
+### 修复
+
+- 大封面下方那块歌词窗不再跟随「歌词页调整」的字号、字重和左右留白，保持固定外观；调整整页歌词不会再把它挤变形或推向一边。
+
 ## 0.3.47 - 2026-12-05
 
 ### Added

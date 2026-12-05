@@ -88,7 +88,12 @@ final class MelismaLyricsModel: ObservableObject {
     }
 
     /// 字号 / 字重来自设置页（歌词页调整），改了立刻生效。
+    ///
+    /// 只对整页歌词生效。封面下那块小窗（compact）是沉浸页的「一瞥」，
+    /// 高度固定 160pt，字号一跟着放大就只塞得下两行、还会把封面挤上去，
+    /// 所以它永远用 init 里的固定值，不订阅外观设置。
     private func observeAppearance() {
+        guard !compact else { return }
         applyAppearance()
         SettingsManager.shared.objectWillChange
             .sink { [weak self] _ in
@@ -100,12 +105,11 @@ final class MelismaLyricsModel: ObservableObject {
     }
 
     private func applyAppearance() {
+        // 双保险：compact 不接管外观设置。
+        guard !compact else { return }
         let settings = SettingsManager.shared
         var config = baseConfiguration
-        // 封面下的小窗按 0.78 缩，跟全屏保持视觉比例。
-        config.fontSize = compact
-            ? max(settings.lyricsFontSize * 0.78, 13)
-            : settings.lyricsFontSize
+        config.fontSize = settings.lyricsFontSize
         config.fontWeight = settings.lyricsFontWeight
         lyricsView.configuration = config
     }
@@ -346,15 +350,20 @@ struct MelismaLyricsSurface: View {
     @ObservedObject private var settings = SettingsManager.shared
     /// 上下边缘渐隐。渲染器是硬裁的，滚动时行会贴着边界被切掉半截。
     var edgeFade: Bool = true
+    /// 是否套用「歌词页调整」里的左右留白。封面下的小窗不套，否则
+    /// 用户在设置里把歌词推到一边，封面下那块也跟着偏。
+    var usesPageStyle: Bool = true
 
     var body: some View {
         MelismaKitViewRepresentable(view: model.lyricsView)
             .background(Color.clear)
             // 正值两侧一起留白；负值只压左边、右边留两倍，整块文字往左移。
-            .padding(.leading, max(settings.lyricsHorizontalInset, 0))
-            .padding(.trailing, settings.lyricsHorizontalInset >= 0
-                     ? settings.lyricsHorizontalInset
-                     : -settings.lyricsHorizontalInset * 2)
+            .padding(.leading, usesPageStyle ? max(settings.lyricsHorizontalInset, 0) : 0)
+            .padding(.trailing, usesPageStyle
+                     ? (settings.lyricsHorizontalInset >= 0
+                        ? settings.lyricsHorizontalInset
+                        : -settings.lyricsHorizontalInset * 2)
+                     : 0)
             .mask {
                 if edgeFade {
                     LinearGradient(
@@ -421,7 +430,7 @@ struct CompactMelismaLyrics: View {
     var body: some View {
         ZStack {
             // 交互全部让给下面的透明层：这里只负责显示，点行跳转留给全屏页。
-            MelismaLyricsSurface(model: model, edgeFade: true)
+            MelismaLyricsSurface(model: model, edgeFade: true, usesPageStyle: false)
                 .allowsHitTesting(false)
 
             Color.clear
