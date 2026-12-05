@@ -917,12 +917,9 @@ final class PlayerService: ObservableObject {
 
         // The cache was already searched above, before third-party sources.
         guard let url = resolvedURL else {
-            PlaybackDiagnostics.shared.failed(
-                trackID: track.id,
-                reason: lastResolveFailure
-                    ?? lastRefusalCode.map { String(localized: "网易云未给出播放地址（\($0)）") }
-                    ?? String(localized: "官方接口没有给出播放地址")
-            )
+            let refusal = lastRefusalCode.map { String(localized: "网易云未给出播放地址（\($0)）") }
+            let reason = lastResolveFailure ?? refusal ?? String(localized: "官方接口没有给出播放地址")
+            PlaybackDiagnostics.shared.failed(trackID: track.id, reason: reason)
             handleUnplayable(track)
             return
         }
