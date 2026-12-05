@@ -718,7 +718,13 @@ struct NowPlayingView: View {
             CompactTrackHeader(
                 showsExpandedArtwork: showsExpandedArtwork,
                 onOpenDestination: onOpenDestination,
-                onTapArtwork: collapseImmersiveArtwork
+                onTapArtwork: collapseImmersiveArtwork,
+                controlsOffsetText: controlsOffsetLabel,
+                onAdjustControls: {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        showsControlsTuner = true
+                    }
+                }
             )
             .padding(.bottom, 14)
 
@@ -1762,6 +1768,9 @@ private struct CompactTrackHeader: View {
     /// artwork). The real image floats above this placeholder with hit-testing
     /// disabled, so taps land here.
     var onTapArtwork: (() -> Void)? = nil
+    /// 控制栏调节只属于沉浸页；不传时菜单里不出现这一项。
+    var controlsOffsetText: String = ""
+    var onAdjustControls: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: ImmersiveArtworkTransition.compactHeaderSpacing) {
@@ -1848,13 +1857,15 @@ private struct CompactTrackHeader: View {
                         #endif
 
                         #if os(iOS)
-                        Button {
-                            showsControlsTuner = true
-                        } label: {
-                            Label(
-                                "调整控制栏位置 · \(controlsOffsetLabel)",
-                                systemImage: "arrow.up.and.down"
-                            )
+                        if let onAdjustControls {
+                            Button {
+                                onAdjustControls()
+                            } label: {
+                                Label(
+                                    "调整控制栏位置 · \(controlsOffsetText)",
+                                    systemImage: "arrow.up.and.down"
+                                )
+                            }
                         }
                         #endif
 
