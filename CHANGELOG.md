@@ -14,6 +14,7 @@
 - **iOS**: the LX source importer now opens a real document picker instead of the SwiftUI file importer, which never appeared inside the settings sheet; any file can be selected, so `.js` scripts are no longer greyed out.
 - **iOS / macOS**: cloud-disk tracks refused with -460 ("检测到您的网络环境存在风险") now retry through the web (weapi) channel, which carries the browser's device identity and gets past the risk control far more often.
 - **iOS**: the immersive lyrics display link follows the screen's refresh rate now; the old 60 fps cap made ProMotion phones look choppy.
+- **iOS**: ghosting on inactive lyric rows while the song moves to the next line — the blur radius now jumps to its target instead of easing over 0.2 s, so rows no longer re-bake repeatedly while the previous bitmap fades out.
 
 ---
 
@@ -22,6 +23,7 @@
 - **iOS**：LX 音源导入改用系统文档选择器。之前用的 SwiftUI 文件选择器在设置 sheet 里根本弹不出来；现在任何文件都能选，`.js` 脚本不会再变成灰色不可点。
 - **iOS / macOS**：云盘歌曲碰到 -460「检测到您的网络环境存在风险」时，改走网页端（weapi）通道重试。网页通道带的是浏览器设备标识，过风控的概率高得多。
 - **iOS**：沉浸页歌词改为跟随屏幕刷新率，不再锁 60 帧；ProMotion 机型不会再显得卡顿。
+- **iOS**：换句时非当前行偶发鬼影——模糊半径不再做 0.2 秒渐变，直接跳到目标值，避免多行连续重烘与旧位图淡出叠在一起。
 
 ---
 

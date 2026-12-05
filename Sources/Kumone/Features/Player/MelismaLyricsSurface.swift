@@ -50,10 +50,10 @@ final class MelismaLyricsModel: ObservableObject {
         config.palette.lineTimingSubInactive = LyricsColor(1, 1, 1, alpha: 0.5)
         config.motion.blurRadius = 1.0
         config.motion.maximumBlurRadius = 2.0
-        // 模糊行是烘焙位图，且每帧只烘一行。换句时多行同时改半径，
-        // 如果过渡拖太久，旧的烘焙图会留在新位置上一两帧——就是鬼影。
-        // 收到 0.2 秒，让每行的模糊状态尽快收敛。
-        config.motion.blurTransition = 0.2
+        // 模糊行是烘焙位图，iOS 上每帧只烘一行。半径如果按 0.2 秒渐变，
+        // 换句时几行会连续重烘、旧位图又以 0.2 秒淡出——两层叠在一起就是
+        // 偶发的鬼影。直接跳到目标半径，每行一次烘完，不留中间态。
+        config.motion.blurTransition = 0
         // 0 = 跟随屏幕刷新率（ProMotion 120Hz 跑满，普通屏 60）。
         // Info.plist 里的 CADisableMinimumFrameDurationOnPhone 已打开，
         // 系统才会把帧率上限放开到 120。
