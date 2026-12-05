@@ -88,7 +88,8 @@ actor LyricResolver {
                 lyrics: checked.lyrics,
                 rawLRC: LyricsParser.lrcText(from: checked.lyrics.lines),
                 neteaseResponse: nil,
-                timeShift: checked.shift)
+                timeShift: checked.shift,
+                providerName: candidate.providerName)
         }
 
         // 校验只会拒绝「不同版本」，全被拒时仍保留自己平台那份。
