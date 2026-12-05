@@ -51,10 +51,10 @@ final class MelismaLyricsModel: ObservableObject {
     init(compact: Bool = false) {
         self.compact = compact
         var config = LyricsConfiguration()
-        // 与原来沉浸页的 26 / 21pt 对齐：MelismaKit 用统一字号 + 内部缩放。
-        // compact 是封面下方那个矮窗，字小一档、焦点压中间。
-        config.fontSize = compact ? 21 : 27
-        config.fontWeight = 0.6
+        // 与原来大封面下的三行歌词一致：当前行 17pt 粗体、其余 14pt。
+        // MelismaKit 用统一字号 + 内部缩放，这里取 17，非焦点行由它自己缩。
+        config.fontSize = compact ? 17 : 27
+        config.fontWeight = compact ? 0.72 : 0.6
         // 焦点行压在偏上位置，给下方的翻译和封面留空间。
         config.alignPosition = compact ? 0.5 : 0.40
         config.springDuration = 0.5
@@ -347,23 +347,12 @@ final class MelismaLyricsModel: ObservableObject {
 struct MelismaLyricsSurface: View {
     @ObservedObject var model: MelismaLyricsModel
     @EnvironmentObject private var player: PlayerService
-    @ObservedObject private var settings = SettingsManager.shared
     /// 上下边缘渐隐。渲染器是硬裁的，滚动时行会贴着边界被切掉半截。
     var edgeFade: Bool = true
-    /// 是否套用「歌词页调整」里的左右留白。封面下的小窗不套，否则
-    /// 用户在设置里把歌词推到一边，封面下那块也跟着偏。
-    var usesPageStyle: Bool = true
 
     var body: some View {
         MelismaKitViewRepresentable(view: model.lyricsView)
             .background(Color.clear)
-            // 正值两侧一起留白；负值只压左边、右边留两倍，整块文字往左移。
-            .padding(.leading, usesPageStyle ? max(settings.lyricsHorizontalInset, 0) : 0)
-            .padding(.trailing, usesPageStyle
-                     ? (settings.lyricsHorizontalInset >= 0
-                        ? settings.lyricsHorizontalInset
-                        : -settings.lyricsHorizontalInset * 2)
-                     : 0)
             .mask {
                 if edgeFade {
                     LinearGradient(
@@ -430,7 +419,7 @@ struct CompactMelismaLyrics: View {
     var body: some View {
         ZStack {
             // 交互全部让给下面的透明层：这里只负责显示，点行跳转留给全屏页。
-            MelismaLyricsSurface(model: model, edgeFade: true, usesPageStyle: false)
+            MelismaLyricsSurface(model: model, edgeFade: true)
                 .allowsHitTesting(false)
 
             Color.clear

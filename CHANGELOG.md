@@ -7,6 +7,30 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.49 - 2026-12-05
+
+### Fixed
+
+- LX scripts that fetch a token at startup can now finish initialising: requests get the same default browser UA and `Accept` header as LX, ECB and RSA encryption use the same no-padding modes, binary request bodies and `arraybuffer` responses are passed through, and the runtime now provides `TextEncoder`, `TextDecoder`, `Headers`, `URLSearchParams`, `AbortController`, `queueMicrotask` and `performance`.
+- The lyrics window under the expanded artwork is back to its original 17 pt and no longer follows the lyrics-page font size or weight, so enlarging the page does not push the transport controls off-screen.
+
+### Changed
+
+- Removed the lyrics side-position setting and all of its code.
+- The lyrics-page preview is a whole page now and can be opened full screen; sliders change it live.
+
+---
+
+### 修复
+
+- 初始化时要先取 token 的 LX 脚本现在能正常完成：请求会带上和 LX 一样的浏览器 UA 与 `Accept`，AES-ECB / RSA 改为无填充模式，支持二进制请求体和 `arraybuffer` 响应，运行时补齐 `TextEncoder`、`TextDecoder`、`Headers`、`URLSearchParams`、`AbortController`、`queueMicrotask`、`performance`。
+- 大封面下方的歌词恢复原来的 17pt，不再跟随「歌词页调整」的字号和字重，调大整页歌词不会再把控制栏挤走。
+
+### 变更
+
+- 删除歌词左右位置设置及其全部代码。
+- 「歌词页调整」的预览改成一整页，可全屏查看，拖动滑杆实时变化。
+
 ## 0.3.48 - 2026-12-05
 
 ### Fixed

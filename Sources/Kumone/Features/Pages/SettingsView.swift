@@ -114,7 +114,7 @@ struct SettingsView: View {
                     HStack {
                         Text("歌词页调整")
                         Spacer()
-                        Text("\(Int(settings.lyricsFontSize)) pt · \(settings.lyricsHorizontalInset > 0 ? "留白 \(Int(settings.lyricsHorizontalInset))" : "满宽")")
+                        Text("\(Int(settings.lyricsFontSize)) pt")
                             .foregroundStyle(.secondary)
                     }
                 }

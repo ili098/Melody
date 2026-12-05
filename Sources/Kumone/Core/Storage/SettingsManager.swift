@@ -129,7 +129,6 @@ final class SettingsManager: ObservableObject {
         static let verbatimLyrics = "settings.verbatimLyrics"
         static let lyricsFontSize = "settings.lyricsFontSize"
         static let lyricsFontWeight = "settings.lyricsFontWeight"
-        static let lyricsHorizontalInset = "settings.lyricsHorizontalInset"
         static let volume = "settings.volume"
         static let fmMode = "settings.fmMode"
         static let autoCheckUpdates = "settings.autoCheckUpdates"
@@ -256,9 +255,8 @@ final class SettingsManager: ObservableObject {
 
     static let lyricsFontSizeRange: ClosedRange<Double> = 16...44
     static let lyricsFontWeightRange: ClosedRange<Double> = 0...1
-    static let lyricsHorizontalInsetRange: ClosedRange<Double> = -52...64
 
-    /// 歌词页字号（pt）。全屏歌词与封面下的小歌词窗共用，小窗按比例缩。
+    /// 歌词页字号（pt）。只作用于整页歌词；大封面下的歌词窗固定 17pt。
     @Published var lyricsFontSize: Double {
         didSet {
             let clamped = min(
@@ -285,21 +283,6 @@ final class SettingsManager: ObservableObject {
                 return
             }
             UserDefaults.standard.set(clamped, forKey: Keys.lyricsFontWeight)
-        }
-    }
-
-    /// 歌词左右留白，越大歌词越窄、越居中。
-    @Published var lyricsHorizontalInset: Double {
-        didSet {
-            let clamped = min(
-                max(lyricsHorizontalInset, Self.lyricsHorizontalInsetRange.lowerBound),
-                Self.lyricsHorizontalInsetRange.upperBound
-            )
-            guard clamped == lyricsHorizontalInset else {
-                lyricsHorizontalInset = clamped
-                return
-            }
-            UserDefaults.standard.set(clamped, forKey: Keys.lyricsHorizontalInset)
         }
     }
 
@@ -495,7 +478,8 @@ final class SettingsManager: ObservableObject {
         verbatimLyrics = defaults.object(forKey: Keys.verbatimLyrics) as? Bool ?? true
         lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 27
         lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.6
-        lyricsHorizontalInset = defaults.object(forKey: Keys.lyricsHorizontalInset) as? Double ?? 0
+        // 左右位置已废弃；清掉旧版本留下的值，避免残留在 defaults 里。
+        defaults.removeObject(forKey: "settings.lyricsHorizontalInset")
         autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
         showDesktopLyrics = defaults.object(forKey: Keys.desktopLyrics) as? Bool ?? false
         #if os(macOS)

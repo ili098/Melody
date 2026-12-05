@@ -326,10 +326,20 @@ final class LxEngine {
         }) ?? [:]
 
         let method = (options["method"] as? String ?? "get").uppercased()
-        let headers = options["headers"] as? [String: String] ?? [:]
+        // 脚本的 headers 里偶尔混进数字，按 [String: String] 强转会让整组
+        // 头（包括 Cookie / Referer）全部丢掉，接口于是返回 403。
+        var headers: [String: String] = [:]
+        if let rawHeaders = options["headers"] as? [String: Any] {
+            for (key, value) in rawHeaders {
+                headers[key] = "\(value)"
+            }
+        }
         let timeoutMS = (options["timeout"] as? NSNumber)?.doubleValue ?? 15000
         let form = options["form"] as? [String: Any]
         let body = options["body"]
+        let binary = (options["binary"] as? Bool) ?? false
+        let responseType = options["responseType"] as? String ?? ""
+        let wantsBinary = binary || responseType == "arraybuffer"
 
         guard let requestURL = URL(string: url) else {
             evaluate("__lxRejectHttp(\(jsString(id)), \"invalid url\");")
@@ -342,6 +352,14 @@ final class LxEngine {
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)
         }
+        // 与 LX 宿主一致：脚本没显式给 UA 时补一个桌面浏览器 UA。
+        // URLSession 自己的 "CFNetwork" UA 会被不少音乐接口直接 403。
+        if request.value(forHTTPHeaderField: "User-Agent") == nil {
+            request.setValue(
+                "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/69.0.3497.100 Safari/537.36",
+                forHTTPHeaderField: "User-Agent"
+            )
+        }
 
         if method != "GET", method != "HEAD" {
             if let form, !form.isEmpty {
@@ -352,7 +370,13 @@ final class LxEngine {
                     request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
                 }
             } else if let body {
-                if let text = body as? String {
+                if let dict = body as? [String: Any],
+                   let encoded = dict["__lxBinary"] as? String,
+                   let data = Data(base64Encoded: encoded) {
+                    // 脚本用 Buffer / Uint8Array 当正文（加密请求体），
+                    // JS 侧已经转成 base64，这里还原成真正的字节。
+                    request.httpBody = data
+                } else if let text = body as? String {
                     request.httpBody = text.data(using: .utf8)
                 } else if let data = try? JSONSerialization.data(withJSONObject: body) {
                     request.httpBody = data
@@ -382,9 +406,14 @@ final class LxEngine {
                 } else {
                     headersJSON = "{}"
                 }
-                let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                let payload: String
+                if wantsBinary {
+                    payload = data?.base64EncodedString() ?? ""
+                } else {
+                    payload = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                }
                 self.evaluate(
-                    "__lxResolveHttp(\(self.jsString(id)), \(status), \(self.jsString(headersJSON)), \(self.jsString(text)));"
+                    "__lxResolveHttp(\(self.jsString(id)), \(status), \(self.jsString(headersJSON)), \(self.jsString(payload)), \(wantsBinary ? 1 : 0));"
                 )
             }
         }.resume()
@@ -452,16 +481,164 @@ final class LxEngine {
       };
 
       // 少数脚本用 atob / btoa；JSC 不提供。
-      globalThis.btoa = function (input) {
+      globalThis.btoa = globalThis.btoa || function (input) {
         var text = String(input), bytes = new Uint8Array(text.length);
         for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 255;
         return bytesToB64(bytes);
       };
-      globalThis.atob = function (input) {
+      globalThis.atob = globalThis.atob || function (input) {
         var bytes = b64ToBytes(String(input)), out = '';
         for (var i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
         return out;
       };
+
+      // ——— JSC 缺失的 Web API ———
+      // 打包后的源脚本经常带 axios / crypto-js / 现代工具函数，它们会直接
+      // 使用 TextEncoder、queueMicrotask、performance 之类。JSC 框架没有
+      // 这些（Safari 才有），一调用就是 ReferenceError；异常又发生在
+      // Promise 里，宿主只看到「没有上报 inited」。
+      if (typeof TextEncoder === 'undefined') {
+        globalThis.TextEncoder = function TextEncoder() {};
+        TextEncoder.prototype.encode = function (input) {
+          var text = input == null ? '' : String(input);
+          var bytes = [];
+          for (var i = 0; i < text.length; i++) {
+            var code = text.charCodeAt(i);
+            if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
+              var next = text.charCodeAt(i + 1);
+              if (next >= 0xDC00 && next <= 0xDFFF) {
+                code = 0x10000 + ((code - 0xD800) << 10) + (next - 0xDC00);
+                i++;
+              }
+            }
+            if (code < 0x80) bytes.push(code);
+            else if (code < 0x800) bytes.push(0xC0 | (code >> 6), 0x80 | (code & 0x3F));
+            else if (code < 0x10000) bytes.push(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F));
+            else bytes.push(0xF0 | (code >> 18), 0x80 | ((code >> 12) & 0x3F), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F));
+          }
+          return new Uint8Array(bytes);
+        };
+        TextEncoder.prototype.encodeInto = function (input, destination) {
+          var encoded = this.encode(input);
+          destination.set(encoded.subarray(0, destination.length));
+          return { read: String(input).length, written: Math.min(encoded.length, destination.length) };
+        };
+      }
+      if (typeof TextDecoder === 'undefined') {
+        globalThis.TextDecoder = function TextDecoder(encoding) {
+          this.encoding = String(encoding || 'utf-8').toLowerCase();
+        };
+        TextDecoder.prototype.decode = function (input) {
+          if (input == null) return '';
+          return u8ToText(toU8(input));
+        };
+      }
+      if (typeof queueMicrotask === 'undefined') {
+        globalThis.queueMicrotask = function (fn) { Promise.resolve().then(fn); };
+      }
+      if (typeof Headers === 'undefined') {
+        globalThis.Headers = function Headers(init) {
+          this._map = {};
+          if (init && typeof init.forEach === 'function') {
+            var self = this;
+            init.forEach(function (value, key) { self._map[String(key).toLowerCase()] = String(value); });
+          } else if (init) {
+            for (var key in init) this._map[String(key).toLowerCase()] = String(init[key]);
+          }
+        };
+        Headers.prototype.get = function (key) {
+          var value = this._map[String(key).toLowerCase()];
+          return value === undefined ? null : value;
+        };
+        Headers.prototype.set = function (key, value) { this._map[String(key).toLowerCase()] = String(value); };
+        Headers.prototype.append = function (key, value) {
+          var name = String(key).toLowerCase();
+          this._map[name] = this._map[name] ? this._map[name] + ', ' + value : String(value);
+        };
+        Headers.prototype.has = function (key) { return this._map[String(key).toLowerCase()] !== undefined; };
+        Headers.prototype.delete = function (key) { delete this._map[String(key).toLowerCase()]; };
+        Headers.prototype.forEach = function (fn) {
+          for (var key in this._map) fn(this._map[key], key);
+        };
+      }
+      if (typeof URLSearchParams === 'undefined') {
+        globalThis.URLSearchParams = function URLSearchParams(init) {
+          this._items = [];
+          if (typeof init === 'string') {
+            var text = init.charAt(0) === '?' ? init.slice(1) : init;
+            var parts = text.split('&');
+            for (var i = 0; i < parts.length; i++) {
+              if (!parts[i]) continue;
+              var index = parts[i].indexOf('=');
+              var rawKey = index < 0 ? parts[i] : parts[i].slice(0, index);
+              var rawValue = index < 0 ? '' : parts[i].slice(index + 1);
+              this._items.push([
+                decodeURIComponent(rawKey.replace(/\+/g, ' ')),
+                decodeURIComponent(rawValue.replace(/\+/g, ' '))
+              ]);
+            }
+          } else if (init && typeof init === 'object') {
+            for (var key in init) this._items.push([String(key), String(init[key])]);
+          }
+        };
+        URLSearchParams.prototype.append = function (key, value) {
+          this._items.push([String(key), String(value)]);
+        };
+        URLSearchParams.prototype.set = function (key, value) {
+          for (var i = 0; i < this._items.length; i++) {
+            if (this._items[i][0] === String(key)) { this._items[i][1] = String(value); return; }
+          }
+          this.append(key, value);
+        };
+        URLSearchParams.prototype.get = function (key) {
+          for (var i = 0; i < this._items.length; i++) {
+            if (this._items[i][0] === String(key)) return this._items[i][1];
+          }
+          return null;
+        };
+        URLSearchParams.prototype.getAll = function (key) {
+          var out = [];
+          for (var i = 0; i < this._items.length; i++) {
+            if (this._items[i][0] === String(key)) out.push(this._items[i][1]);
+          }
+          return out;
+        };
+        URLSearchParams.prototype.has = function (key) { return this.get(key) !== null; };
+        URLSearchParams.prototype.delete = function (key) {
+          this._items = this._items.filter(function (item) { return item[0] !== String(key); });
+        };
+        URLSearchParams.prototype.toString = function () {
+          var out = [];
+          for (var i = 0; i < this._items.length; i++) {
+            out.push(encodeURIComponent(this._items[i][0]) + '=' + encodeURIComponent(this._items[i][1]));
+          }
+          return out.join('&');
+        };
+        URLSearchParams.prototype.forEach = function (fn) {
+          for (var i = 0; i < this._items.length; i++) fn(this._items[i][1], this._items[i][0]);
+        };
+      }
+      if (typeof performance === 'undefined') {
+        globalThis.performance = { now: function () { return Date.now(); } };
+      }
+      if (typeof AbortController === 'undefined') {
+        globalThis.AbortController = function AbortController() {
+          var handlers = [];
+          this.signal = {
+            aborted: false,
+            addEventListener: function (name, fn) { if (name === 'abort' && typeof fn === 'function') handlers.push(fn); },
+            removeEventListener: function () {},
+            onabort: null
+          };
+          this.abort = function () {
+            if (this.signal.aborted) return;
+            this.signal.aborted = true;
+            var event = { type: 'abort', target: this.signal };
+            if (typeof this.signal.onabort === 'function') this.signal.onabort(event);
+            for (var i = 0; i < handlers.length; i++) handlers[i](event);
+          };
+        };
+      }
 
       var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -518,6 +695,54 @@ final class LxEngine {
         try { return decodeURIComponent(escape(s)); } catch (e) { return s; }
       }
 
+      // 请求选项必须变成纯 JSON。Buffer / Uint8Array 直接 JSON.stringify 会变成
+      // {"type":"Buffer","data":[...]}，宿主再当 JSON 发出去，服务器直接拒。
+      // 这里把二进制正文单独编码成 base64；同时补上 LX 默认的 UA / Accept——
+      // 很多接口只看 UA，宿主默认的 CFNetwork UA 会被 403，脚本于是永远
+      // 等不到 token，表现就是「没有上报 inited」。
+      function lxBinaryB64(value) {
+        if (value == null) return null;
+        if (value instanceof BufferLike) return bytesToB64(value._u8);
+        if (value instanceof Uint8Array) return bytesToB64(value);
+        if (value instanceof ArrayBuffer) return bytesToB64(new Uint8Array(value));
+        return null;
+      }
+
+      function serializeRequest(opts) {
+        var headers = {};
+        var sourceHeaders = opts.headers || {};
+        // fetch 风格的 Headers 实例不能直接 for-in。
+        if (typeof sourceHeaders.forEach === 'function' && !Array.isArray(sourceHeaders)) {
+          var collected = {};
+          sourceHeaders.forEach(function (value, key) { collected[key] = value; });
+          sourceHeaders = collected;
+        }
+        for (var key in sourceHeaders) headers[key] = String(sourceHeaders[key]);
+        var hasUA = false, hasAccept = false;
+        for (var name in headers) {
+          var lower = String(name).toLowerCase();
+          if (lower === 'user-agent') hasUA = true;
+          if (lower === 'accept') hasAccept = true;
+        }
+        if (!hasUA) headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/69.0.3497.100 Safari/537.36';
+        if (!hasAccept) headers['Accept'] = 'application/json';
+
+        var payload = {
+          method: String(opts.method || 'get'),
+          headers: headers,
+          binary: opts.binary === true,
+          responseType: opts.responseType ? String(opts.responseType) : ''
+        };
+        if (typeof opts.timeout === 'number' && opts.timeout > 0) payload.timeout = opts.timeout;
+
+        var binaryBody = lxBinaryB64(opts.body);
+        if (binaryBody != null) payload.body = { __lxBinary: binaryBody };
+        else if (opts.body != null) payload.body = opts.body;
+        if (opts.form != null) payload.form = opts.form;
+        if (opts.formData != null) payload.formData = opts.formData;
+        return payload;
+      }
+
       globalThis.lx = {
         version: '2.0.0',
         // LX 移动端里 env 是字符串 'mobile'，不是对象。源脚本会直接
@@ -554,7 +779,8 @@ final class LxEngine {
             };
           });
           try {
-            __lxBridgeRequest(String(url), JSON.stringify(opts), id);
+            var payload = serializeRequest(opts);
+            __lxBridgeRequest(String(url), JSON.stringify(payload), id);
           } catch (e) {
             var cb = pending[id];
             delete pending[id];
@@ -636,6 +862,17 @@ final class LxEngine {
         this.length = u8.length;
         for (var i = 0; i < u8.length; i++) this[i] = u8[i];
       }
+      // 脚本经常把 buffer 直接丢给 WebCrypto / TextDecoder / 原生桥，
+      // 这些地方读的是 `.buffer`、`.byteLength`，不是下标。
+      Object.defineProperty(BufferLike.prototype, 'buffer', {
+        get: function () { return this._u8.buffer; }
+      });
+      Object.defineProperty(BufferLike.prototype, 'byteLength', {
+        get: function () { return this._u8.length; }
+      });
+      Object.defineProperty(BufferLike.prototype, 'byteOffset', {
+        get: function () { return this._u8.byteOffset; }
+      });
       BufferLike.prototype.toString = function (encoding, start, end) {
         var u8 = this._u8;
         if (start != null || end != null) {
@@ -728,12 +965,20 @@ final class LxEngine {
 
       globalThis.process = { env: {}, platform: 'darwin', versions: {}, argv: [] };
 
-      globalThis.__lxResolveHttp = function (id, statusCode, headersJson, body) {
+      globalThis.__lxResolveHttp = function (id, statusCode, headersJson, body, isBinary) {
         var cb = pending[id];
         if (!cb) return;
         delete pending[id];
         var headers = {};
         try { headers = JSON.parse(headersJson || '{}'); } catch (e) { headers = {}; }
+        // binary（responseType: 'arraybuffer' / binary: true）时宿主传的是
+        // base64，这里还原成 Buffer；脚本拿到后直接按字节处理。
+        if (isBinary) {
+          try {
+            cb(null, { statusCode: statusCode, headers: headers, body: new BufferLike(b64ToBytes(String(body || ''))) });
+          } catch (e) { cb(String(e), null); }
+          return;
+        }
         // LX 的 resp.body 是「能解析就解析」的：官方示例里脚本直接
         // `resp.body.url` / `body.code`，不再 JSON.parse。以前这里原样传字符串，
         // 脚本读 body.code 得到 undefined，初始化 Promise 直接 reject，
@@ -805,7 +1050,9 @@ enum LxCrypto {
         let options: CCOptions
         switch mode.lowercased() {
         case "aes-128-ecb", "ecb":
-            options = CCOptions(kCCOptionECBMode | kCCOptionPKCS7Padding)
+            // LX 移动端 ECB 用的是 NoPadding（AES/ECB/NoPadding），
+            // 脚本自己补零。这里再加 PKCS7 会多出一整块，签名必然对不上。
+            options = CCOptions(kCCOptionECBMode)
         default:
             options = CCOptions(kCCOptionPKCS7Padding)
         }
@@ -839,14 +1086,21 @@ enum LxCrypto {
 
     /// RSA 公钥加密。部分源脚本在请求签名里用 `lx.utils.crypto.rsaEncrypt`，
     /// 之前直接抛「不支持」，初始化就会失败。
+    ///
+    /// LX 移动端用的是 RSA/ECB/NoPadding：脚本自己把明文补到密钥长度，
+    /// 再加 PKCS#1 v1.5 padding 会让密文长度和内容都变掉，服务器验签失败。
+    /// 先按 NoPadding 来，只有密钥/长度不允许时才退回 PKCS#1。
     static func rsaEncrypt(dataB64: String, publicKeyPEM: String) -> String {
         guard let data = Data(base64Encoded: dataB64),
-              let key = publicKey(fromPEM: publicKeyPEM),
-              let cipher = SecKeyCreateEncryptedData(
-                  key, .rsaEncryptionPKCS1, data as CFData, nil
-              )
+              let key = publicKey(fromPEM: publicKeyPEM)
         else { return "" }
-        return (cipher as Data).base64EncodedString()
+        if let cipher = SecKeyCreateEncryptedData(key, .rsaEncryptionRaw, data as CFData, nil) {
+            return (cipher as Data).base64EncodedString()
+        }
+        if let cipher = SecKeyCreateEncryptedData(key, .rsaEncryptionPKCS1, data as CFData, nil) {
+            return (cipher as Data).base64EncodedString()
+        }
+        return ""
     }
 
     private static func publicKey(fromPEM pem: String) -> SecKey? {

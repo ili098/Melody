@@ -5,30 +5,47 @@ import UIKit
 import AppKit
 #endif
 
-/// 「歌词页调整」：字号、字重、左右位置。
+/// 「歌词页调整」：字号、字重，整窗实时预览。
 ///
-/// 预览直接摆一整页歌词页（顶栏 + 歌词 + 底部控制条），按真实屏幕比例缩放，
-/// 字号的 pt、左右留白、焦点行位置都跟沉浸页用的是同一套数值，
-/// 不用退出设置就能看出改完是什么样。
+/// 预览不是示意图：它和沉浸页用同一套排版数值（焦点行 40% 高度、
+/// 32pt 左右留白、真实 pt 字号），点一下还能全屏看，滑杆拖动时
+/// 整页立刻跟着变。
 struct LyricsAppearanceView: View {
     @EnvironmentObject private var settings: SettingsManager
     @EnvironmentObject private var player: PlayerService
+    @State private var showFullPreview = false
 
     var body: some View {
         Form {
-            Section("预览") {
-                LyricsPagePreview(
-                    fontSize: settings.lyricsFontSize,
-                    fontWeight: settings.lyricsFontWeight,
-                    inset: settings.lyricsHorizontalInset,
-                    showTranslation: settings.showLyricsTranslation,
-                    lines: previewLines,
-                    focus: previewFocus,
-                    translation: previewTranslation,
-                    title: player.currentTrack?.name ?? "夜色渐浓",
-                    artist: player.currentTrack?.artists.map(\.name).joined(separator: " / ") ?? "示例歌词",
-                    artwork: player.currentTrack?.album.picUrl.flatMap(URL.init(string:))
-                )
+            Section {
+                Button {
+                    showFullPreview = true
+                } label: {
+                    LyricsPageCanvas(
+                        fontSize: settings.lyricsFontSize,
+                        fontWeight: settings.lyricsFontWeight,
+                        showTranslation: settings.showLyricsTranslation,
+                        lines: previewLines,
+                        focus: previewFocus,
+                        translation: previewTranslation,
+                        title: player.currentTrack?.name ?? "夜色渐浓",
+                        artist: player.currentTrack?.artists.map(\.name).joined(separator: " / ") ?? "示例歌词",
+                        artwork: player.currentTrack?.album.picUrl.flatMap(URL.init(string:))
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 460)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(alignment: .topTrailing) {
+                        Label("全屏", systemImage: "arrow.up.left.and.arrow.down.right")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(.black.opacity(0.42), in: Capsule())
+                            .foregroundStyle(.white)
+                            .padding(10)
+                    }
+                }
+                .buttonStyle(.plain)
                 .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                 .listRowBackground(Color.clear)
             }
@@ -55,28 +72,40 @@ struct LyricsAppearanceView: View {
                 )
             }
 
-            Section("左右位置") {
-                slider(
-                    value: $settings.lyricsHorizontalInset,
-                    range: SettingsManager.lyricsHorizontalInsetRange,
-                    step: 1,
-                    leading: "arrow.left",
-                    trailing: "arrow.right",
-                    readout: insetName
-                )
-            }
-
             Section {
                 Button("恢复默认") {
                     settings.lyricsFontSize = 27
                     settings.lyricsFontWeight = 0.6
-                    settings.lyricsHorizontalInset = 0
                 }
             }
         }
         .navigationTitle("歌词页调整")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $showFullPreview) {
+            LyricsFullPreview(
+                lines: previewLines,
+                focus: previewFocus,
+                translation: previewTranslation,
+                title: player.currentTrack?.name ?? "夜色渐浓",
+                artist: player.currentTrack?.artists.map(\.name).joined(separator: " / ") ?? "示例歌词",
+                artwork: player.currentTrack?.album.picUrl.flatMap(URL.init(string:))
+            )
+            .environmentObject(settings)
+        }
+        #else
+        .sheet(isPresented: $showFullPreview) {
+            LyricsFullPreview(
+                lines: previewLines,
+                focus: previewFocus,
+                translation: previewTranslation,
+                title: player.currentTrack?.name ?? "夜色渐浓",
+                artist: player.currentTrack?.artists.map(\.name).joined(separator: " / ") ?? "示例歌词",
+                artwork: player.currentTrack?.album.picUrl.flatMap(URL.init(string:))
+            )
+            .environmentObject(settings)
+            .frame(minWidth: 480, minHeight: 760)
+        }
         #endif
     }
 
@@ -132,12 +161,6 @@ struct LyricsAppearanceView: View {
         }
     }
 
-    private var insetName: String {
-        let value = Int(settings.lyricsHorizontalInset)
-        if value == 0 { return "标准" }
-        return value < 0 ? "向左 \(abs(value)) pt" : "留白 \(value) pt"
-    }
-
     private func slider(
         value: Binding<Double>,
         range: ClosedRange<Double>,
@@ -164,14 +187,156 @@ struct LyricsAppearanceView: View {
     }
 }
 
-/// 一整页歌词页的等比缩略：393 × 620 的逻辑尺寸按可用宽度缩放。
+// MARK: - 整窗预览
+
+/// 全屏歌词页预览：占满整个窗口，底部浮一条设置面板，边调边看。
+private struct LyricsFullPreview: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var settings: SettingsManager
+
+    let lines: [String]
+    let focus: Int
+    let translation: String?
+    let title: String
+    let artist: String
+    let artwork: URL?
+
+    @State private var showPanel = true
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            LyricsPageCanvas(
+                fontSize: settings.lyricsFontSize,
+                fontWeight: settings.lyricsFontWeight,
+                showTranslation: settings.showLyricsTranslation,
+                lines: lines,
+                focus: focus,
+                translation: translation,
+                title: title,
+                artist: artist,
+                artwork: artwork
+            )
+            .ignoresSafeArea()
+
+            if showPanel {
+                panel
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .background(Color.black)
+        .overlay(alignment: .topTrailing) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(.black.opacity(0.4), in: Circle())
+            }
+            .padding(.top, 16)
+            .padding(.trailing, 16)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if !showPanel {
+                Button {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                        showPanel = true
+                    }
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(.black.opacity(0.4), in: Circle())
+                }
+                .padding(18)
+            }
+        }
+        #if os(iOS)
+        .statusBarHidden()
+        #endif
+    }
+
+    private var panel: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Text("歌词页调整")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Button {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                        showPanel = false
+                    }
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .frame(width: 28, height: 28)
+                }
+            }
+
+            VStack(spacing: 4) {
+                HStack {
+                    Text("字号")
+                    Spacer()
+                    Text("\(Int(settings.lyricsFontSize)) pt")
+                        .foregroundStyle(.white.opacity(0.6))
+                        .monospacedDigit()
+                }
+                .font(.caption)
+                Slider(
+                    value: $settings.lyricsFontSize,
+                    in: SettingsManager.lyricsFontSizeRange,
+                    step: 1
+                )
+                .tint(.white)
+            }
+
+            VStack(spacing: 4) {
+                HStack {
+                    Text("字重")
+                    Spacer()
+                    Text(weightName)
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+                .font(.caption)
+                Slider(
+                    value: $settings.lyricsFontWeight,
+                    in: SettingsManager.lyricsFontWeightRange,
+                    step: 0.05
+                )
+                .tint(.white)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 28)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .environment(\.colorScheme, .dark)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var weightName: String {
+        switch settings.lyricsFontWeight {
+        case ..<0.2: return "常规"
+        case ..<0.45: return "中等"
+        case ..<0.7: return "半粗"
+        case ..<0.9: return "粗体"
+        default: return "特粗"
+        }
+    }
+}
+
+/// 一页真实的歌词页版式：顶栏 + 歌词 + 进度条 + 控制条。
 ///
-/// 字体直接用设置里的 pt 值，左右留白也按沉浸页的
-/// 「分页器 32pt + 设置值」算，所以预览里看到的多宽，实机就是多宽。
-private struct LyricsPagePreview: View {
+/// 尺寸由外部决定，内部按实际 pt 排版——缩略图里字号偏大是正常的，
+/// 因为窗口比手机矮；全屏预览里就是实机比例。
+private struct LyricsPageCanvas: View {
     let fontSize: Double
     let fontWeight: Double
-    let inset: Double
     let showTranslation: Bool
     let lines: [String]
     let focus: Int
@@ -180,39 +345,21 @@ private struct LyricsPagePreview: View {
     let artist: String
     let artwork: URL?
 
-    private let pageWidth: CGFloat = 393
-    private let pageHeight: CGFloat = 620
     private let baseInset: CGFloat = 32
 
     var body: some View {
-        Color.clear
-            .aspectRatio(pageWidth / pageHeight, contentMode: .fit)
-            .overlay {
-                GeometryReader { proxy in
-                    let scale = proxy.size.width / pageWidth
-                    page
-                        .frame(width: pageWidth, height: pageHeight)
-                        .scaleEffect(scale, anchor: .topLeading)
-                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+        GeometryReader { proxy in
+            ZStack {
+                backdrop
+
+                VStack(spacing: 0) {
+                    header
+                    lyricsArea(width: proxy.size.width, height: proxy.size.height)
+                    controls
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(0.28), radius: 16, y: 8)
-    }
-
-    private var page: some View {
-        ZStack {
-            backdrop
-
-            VStack(spacing: 0) {
-                header
-                lyricsArea
-                controls
-            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
         }
     }
 
@@ -271,47 +418,46 @@ private struct LyricsPagePreview: View {
         .frame(height: 50)
     }
 
-    private var lyricsArea: some View {
-        GeometryReader { proxy in
-            let height = proxy.size.height
-            let focusY = height * 0.40
-            let spacing = CGFloat(fontSize) * 1.52 + 12
-            let width = textWidth(in: proxy.size.width)
-            let centerX = baseInset + width / 2
+    private func lyricsArea(width: CGFloat, height: CGFloat) -> some View {
+        let available = max(height - 50 - 132, 200)
+        let focusY = available * 0.40
+        let spacing = CGFloat(fontSize) * 1.52 + 12
+        let textWidth = max(width - baseInset * 2, 120)
+        let centerX = width / 2
 
-            ZStack(alignment: .topLeading) {
-                ForEach(lines.indices, id: \.self) { index in
-                    let offset = index - focus
-                    if abs(offset) <= 3 {
-                        lyricLine(lines[index])
-                            .frame(width: width)
-                            .position(x: centerX, y: focusY + CGFloat(offset) * spacing)
-                            .opacity(opacity(for: offset))
-                            .blur(radius: offset == 0 ? 0 : 0.7)
-                    }
-                }
-
-                if showTranslation, let translation {
-                    Text(translation)
-                        .font(.system(size: CGFloat(fontSize) * 0.52))
-                        .foregroundStyle(.white.opacity(0.52))
-                        .lineLimit(1)
-                        .frame(width: width)
-                        .position(x: centerX, y: focusY + spacing * 0.74)
+        return ZStack(alignment: .topLeading) {
+            ForEach(lines.indices, id: \.self) { index in
+                let offset = index - focus
+                if abs(offset) <= 3 {
+                    lyricLine(lines[index])
+                        .frame(width: textWidth)
+                        .position(x: centerX, y: focusY + CGFloat(offset) * spacing)
+                        .opacity(opacity(for: offset))
+                        .blur(radius: offset == 0 ? 0 : 0.7)
                 }
             }
-            .mask {
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0),
-                        .init(color: .black, location: 0.10),
-                        .init(color: .black, location: 0.90),
-                        .init(color: .clear, location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+
+            if showTranslation, let translation {
+                Text(translation)
+                    .font(.system(size: CGFloat(fontSize) * 0.52))
+                    .foregroundStyle(.white.opacity(0.52))
+                    .lineLimit(1)
+                    .frame(width: textWidth)
+                    .position(x: centerX, y: focusY + spacing * 0.74)
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .mask {
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .black, location: 0.10),
+                    .init(color: .black, location: 0.90),
+                    .init(color: .clear, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
         }
     }
 
@@ -336,20 +482,7 @@ private struct LyricsPagePreview: View {
         }
         .padding(.bottom, 26)
         .padding(.top, 10)
-    }
-
-    // MARK: - 计算
-
-    /// 与沉浸页一致：正数是两侧都留白，负数只压左边、右边留两倍，
-    /// 这样整块文字会真的往左移，而不是仅仅变宽。
-    private func sideShift(in width: CGFloat) -> CGFloat {
-        guard inset < 0 else { return 0 }
-        return min(CGFloat(-inset) * 2, max(width - 120, 0))
-    }
-
-    private func textWidth(in width: CGFloat) -> CGFloat {
-        let side = CGFloat(max(inset, 0))
-        return max(width - (baseInset + side) * 2 - sideShift(in: width), 80)
+        .frame(height: 132)
     }
 
     private func opacity(for offset: Int) -> Double {
