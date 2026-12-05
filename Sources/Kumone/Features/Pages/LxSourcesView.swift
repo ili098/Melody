@@ -1,5 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(iOS)
+import UIKit
+#endif
 
 /// 「LX 音源」管理页：导入脚本、启用/停用、排序、删除。
 ///
@@ -35,7 +38,15 @@ struct LxSourcesView: View {
 
             Section {
                 Button {
+                    #if os(iOS)
+                    // 设置页本身就是一个 sheet，SwiftUI 的 .fileImporter 挂在
+                    // NavigationStack 子页里不会弹出，这里直接用 UIKit 选择器。
+                    LxScriptImporter.present { url in
+                        importFile(at: url)
+                    }
+                    #else
                     importing = true
+                    #endif
                 } label: {
                     Label("导入音源文件", systemImage: "square.and.arrow.down")
                 }
@@ -53,14 +64,15 @@ struct LxSourcesView: View {
         .navigationTitle("LX 音源")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
+        #else
         .fileImporter(
             isPresented: $importing,
-            allowedContentTypes: importTypes,
+            allowedContentTypes: [.javascript, .plainText, .data],
             allowsMultipleSelection: false
         ) { result in
             handleImport(result)
         }
+        #endif
         .overlay(alignment: .bottom) {
             if let toast {
                 Text(toast)
@@ -144,37 +156,33 @@ struct LxSourcesView: View {
         }
     }
 
-    /// `.javascript` 只有 macOS 的 UTType 才有，iOS 上没有；
-    /// 这里用扩展名推导，取不到就退回「纯文本 + 任意文件」。
-    private var importTypes: [UTType] {
-        var types: [UTType] = [.plainText, .data]
-        if let js = UTType(filenameExtension: "js") {
-            types.insert(js, at: 0)
-        }
-        return types
-    }
-
+    #if os(macOS)
     private func handleImport(_ result: Result<[URL], Error>) {
-        errorMessage = nil
         switch result {
         case .failure(let error):
             errorMessage = error.localizedDescription
         case .success(let urls):
             guard let url = urls.first else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let data = try Data(contentsOf: url)
-                guard let text = String(data: data, encoding: .utf8) else {
-                    errorMessage = "文件不是 UTF-8 文本"
-                    return
-                }
-                let script = try store.add(raw: text, fileName: url.lastPathComponent)
-                LxPlaybackService.shared.invalidateEngines()
-                showToast("已导入：\(script.name)")
-            } catch {
-                errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            importFile(at: url)
+        }
+    }
+    #endif
+
+    private func importFile(at url: URL) {
+        errorMessage = nil
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            guard let text = String(data: data, encoding: .utf8) else {
+                errorMessage = "文件不是 UTF-8 文本"
+                return
             }
+            let script = try store.add(raw: text, fileName: url.lastPathComponent)
+            LxPlaybackService.shared.invalidateEngines()
+            showToast("已导入：\(script.name)")
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 
@@ -185,3 +193,60 @@ struct LxSourcesView: View {
         }
     }
 }
+
+#if os(iOS)
+/// 用 UIKit 的文件选择器直接 present。
+///
+/// 设置页本身是 sheet，`.fileImporter` 挂在其 NavigationStack 子页上时
+/// 不会弹出（iOS 18 的嵌套呈现限制），所以这里绕过 SwiftUI 的呈现层。
+@MainActor
+private enum LxScriptImporter {
+    static func present(onPick: @escaping (URL) -> Void) {
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive })
+        else { return }
+        let window = scene.keyWindow ?? scene.windows.first
+        guard var top = window?.rootViewController else { return }
+        while let presented = top.presentedViewController {
+            top = presented
+        }
+
+        // `.item` 而不是 `.javascript`：文件 App 里 .js 的类型标识并不统一，
+        // 限得太死会把脚本显示成灰色不可选。
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.allowsMultipleSelection = false
+        picker.shouldShowFileExtensions = true
+
+        let delegate = Delegate(onPick: onPick)
+        picker.delegate = delegate
+        holder = delegate
+        top.present(picker, animated: true)
+    }
+
+    /// UIDocumentPickerViewController 的 delegate 是 weak，得自己拿住。
+    private static var holder: Delegate?
+
+    private final class Delegate: NSObject, UIDocumentPickerDelegate {
+        private let onPick: (URL) -> Void
+
+        init(onPick: @escaping (URL) -> Void) {
+            self.onPick = onPick
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let url = urls.first else { return }
+            MainActor.assumeIsolated {
+                onPick(url)
+                LxScriptImporter.holder = nil
+            }
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            MainActor.assumeIsolated {
+                LxScriptImporter.holder = nil
+            }
+        }
+    }
+}
+#endif

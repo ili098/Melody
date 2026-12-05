@@ -7,6 +7,20 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.43 - 2026-12-05
+
+### Fixed
+
+- **iOS**: the LX source importer now opens a real document picker instead of the SwiftUI file importer, which never appeared inside the settings sheet; any file can be selected, so `.js` scripts are no longer greyed out.
+
+---
+
+### 修复
+
+- **iOS**：LX 音源导入改用系统文档选择器。之前用的 SwiftUI 文件选择器在设置 sheet 里根本弹不出来；现在任何文件都能选，`.js` 脚本不会再变成灰色不可点。
+
+---
+
 ## 0.3.42 - 2026-12-05
 
 ### Fixed
