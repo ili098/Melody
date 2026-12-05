@@ -7,6 +7,18 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.50 - 2026-12-05
+
+### Added
+
+- The lyrics side-position setting is back: negative values slide the whole full-page lyric block left (without narrowing the lines), positive values narrow both sides. It only affects the full-page lyrics and never the lyrics window under the expanded artwork.
+
+---
+
+### 新增
+
+- 「左右位置」恢复：负值把整页歌词整块往左推（不压行宽），正值两侧一起收窄；只作用于整页歌词，大封面下方那块歌词窗不受影响。
+
 ## 0.3.49 - 2026-12-05
 
 ### Fixed

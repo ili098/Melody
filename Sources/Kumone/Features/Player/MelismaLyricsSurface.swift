@@ -347,12 +347,19 @@ final class MelismaLyricsModel: ObservableObject {
 struct MelismaLyricsSurface: View {
     @ObservedObject var model: MelismaLyricsModel
     @EnvironmentObject private var player: PlayerService
+    @ObservedObject private var settings = SettingsManager.shared
     /// 上下边缘渐隐。渲染器是硬裁的，滚动时行会贴着边界被切掉半截。
     var edgeFade: Bool = true
+    /// 是否套用「歌词页调整」里的左右位置。只有整页歌词打开；
+    /// 封面下那块 160pt 高的小窗保持满宽，跟着偏移会明显歪。
+    var usesPageStyle: Bool = false
 
     var body: some View {
         MelismaKitViewRepresentable(view: model.lyricsView)
             .background(Color.clear)
+            // 正值：两侧一起收窄，整块更居中。
+            .padding(.leading, pageInset > 0 ? pageInset : 0)
+            .padding(.trailing, pageInset > 0 ? pageInset : 0)
             .mask {
                 if edgeFade {
                     LinearGradient(
@@ -369,6 +376,9 @@ struct MelismaLyricsSurface: View {
                     Color.black
                 }
             }
+            // 负值：不压缩行宽，整块往左平移，能一直推到贴边。
+            // 放在 mask 后面，遮罩跟着一起移，渐隐边缘不会错位。
+            .offset(x: pageInset < 0 ? pageInset : 0)
             .onAppear {
                 model.onSeek = { player.seek(to: $0) }
                 model.bind(player: player)
@@ -386,6 +396,11 @@ struct MelismaLyricsSurface: View {
             .onChange(of: player.lyrics) { lyrics in
                 model.reload(lyrics, duration: player.duration)
             }
+    }
+
+    private var pageInset: CGFloat {
+        guard usesPageStyle else { return 0 }
+        return CGFloat(settings.lyricsHorizontalInset)
     }
 }
 

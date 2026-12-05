@@ -1609,7 +1609,7 @@ private struct IOSImmersiveLyricsColumn: View {
     var body: some View {
         Group {
             if let lyrics = player.lyrics, !lyrics.isEmpty {
-                MelismaLyricsSurface(model: melisma)
+                MelismaLyricsSurface(model: melisma, usesPageStyle: true)
                     .accessibilityIdentifier("syncedLyricsScroll")
             } else if player.lyrics?.isInstrumental == true {
                 VStack(spacing: 10) {

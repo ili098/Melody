@@ -24,6 +24,7 @@ struct LyricsAppearanceView: View {
                     LyricsPageCanvas(
                         fontSize: settings.lyricsFontSize,
                         fontWeight: settings.lyricsFontWeight,
+                        horizontalInset: settings.lyricsHorizontalInset,
                         showTranslation: settings.showLyricsTranslation,
                         lines: previewLines,
                         focus: previewFocus,
@@ -72,10 +73,22 @@ struct LyricsAppearanceView: View {
                 )
             }
 
+            Section("左右位置") {
+                slider(
+                    value: $settings.lyricsHorizontalInset,
+                    range: SettingsManager.lyricsHorizontalInsetRange,
+                    step: 1,
+                    leading: "arrow.left",
+                    trailing: "arrow.right",
+                    readout: insetName
+                )
+            }
+
             Section {
                 Button("恢复默认") {
                     settings.lyricsFontSize = 27
                     settings.lyricsFontWeight = 0.6
+                    settings.lyricsHorizontalInset = 0
                 }
             }
         }
@@ -161,6 +174,13 @@ struct LyricsAppearanceView: View {
         }
     }
 
+    private var insetName: String {
+        let value = Int(settings.lyricsHorizontalInset.rounded())
+        if value < 0 { return "左移 \(abs(value)) pt" }
+        if value > 0 { return "两侧留白 \(value) pt" }
+        return "居中"
+    }
+
     private func slider(
         value: Binding<Double>,
         range: ClosedRange<Double>,
@@ -208,6 +228,7 @@ private struct LyricsFullPreview: View {
             LyricsPageCanvas(
                 fontSize: settings.lyricsFontSize,
                 fontWeight: settings.lyricsFontWeight,
+                horizontalInset: settings.lyricsHorizontalInset,
                 showTranslation: settings.showLyricsTranslation,
                 lines: lines,
                 focus: focus,
@@ -308,6 +329,23 @@ private struct LyricsFullPreview: View {
                 )
                 .tint(.white)
             }
+
+            VStack(spacing: 4) {
+                HStack {
+                    Text("左右位置")
+                    Spacer()
+                    Text(insetName)
+                        .foregroundStyle(.white.opacity(0.6))
+                        .monospacedDigit()
+                }
+                .font(.caption)
+                Slider(
+                    value: $settings.lyricsHorizontalInset,
+                    in: SettingsManager.lyricsHorizontalInsetRange,
+                    step: 1
+                )
+                .tint(.white)
+            }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 20)
@@ -328,6 +366,13 @@ private struct LyricsFullPreview: View {
         default: return "特粗"
         }
     }
+
+    private var insetName: String {
+        let value = Int(settings.lyricsHorizontalInset.rounded())
+        if value < 0 { return "左移 \(abs(value)) pt" }
+        if value > 0 { return "两侧留白 \(value) pt" }
+        return "居中"
+    }
 }
 
 /// 一页真实的歌词页版式：顶栏 + 歌词 + 进度条 + 控制条。
@@ -337,6 +382,7 @@ private struct LyricsFullPreview: View {
 private struct LyricsPageCanvas: View {
     let fontSize: Double
     let fontWeight: Double
+    let horizontalInset: Double
     let showTranslation: Bool
     let lines: [String]
     let focus: Int
@@ -422,8 +468,11 @@ private struct LyricsPageCanvas: View {
         let available = max(height - 50 - 132, 200)
         let focusY = available * 0.40
         let spacing = CGFloat(fontSize) * 1.52 + 12
-        let textWidth = max(width - baseInset * 2, 120)
-        let centerX = width / 2
+        // 与沉浸页一致：正值两侧收窄，负值整块左移、不压行宽。
+        let shift = CGFloat(horizontalInset)
+        let side = max(shift, 0)
+        let textWidth = max(width - (baseInset + side) * 2, 120)
+        let centerX = width / 2 + min(shift, 0)
 
         return ZStack(alignment: .topLeading) {
             ForEach(lines.indices, id: \.self) { index in

@@ -114,7 +114,7 @@ struct SettingsView: View {
                     HStack {
                         Text("歌词页调整")
                         Spacer()
-                        Text("\(Int(settings.lyricsFontSize)) pt")
+                        Text("\(Int(settings.lyricsFontSize)) pt · \(settings.lyricsHorizontalInset < 0 ? "左移" : "居中")")
                             .foregroundStyle(.secondary)
                     }
                 }
