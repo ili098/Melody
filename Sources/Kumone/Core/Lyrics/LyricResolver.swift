@@ -102,10 +102,10 @@ actor LyricResolver {
         guard !keyword.isEmpty else { return nil }
         switch platform {
         case .netease:
-            guard let best = await bestCandidate(platform, keyword: keyword, track: track) else { return nil }
+            guard let best = await bestCandidate(platform, track: track) else { return nil }
             return await LyricProviders.netease(identifier: best.identifier)
         case .qqmusic:
-            guard let best = await bestCandidate(platform, keyword: keyword, track: track) else { return nil }
+            guard let best = await bestCandidate(platform, track: track) else { return nil }
             return await LyricProviders.qqLyric(
                 identifier: best.identifier,
                 title: best.title,
@@ -113,7 +113,7 @@ actor LyricResolver {
                 album: best.album,
                 durationMS: best.durationMS)
         case .kugou:
-            guard let best = await bestCandidate(platform, keyword: keyword, track: track) else { return nil }
+            guard let best = await bestCandidate(platform, track: track) else { return nil }
             return await LyricProviders.kugouLyric(
                 identifier: best.identifier,
                 title: best.title,
@@ -125,7 +125,21 @@ actor LyricResolver {
         await match(platform, track: track)
     }
 
-    private nonisolated func bestCandidate(_ platform: LyricPlatform, keyword: String, track: Track) async -> LyricCandidate? {
+    private nonisolated func bestCandidate(_ platform: LyricPlatform, track: Track) async -> LyricCandidate? {
+        // 先按「歌名 + 歌手」搜。歌手写法不一致（feat.、英文名、多个歌手
+        // 用顿号连写）时这一步会一条都搜不到，再退回纯歌名补一次——
+        // 反正后面还有歌手和时长两重校验，不会因此贴上翻唱。
+        let combined = searchKeyword(track)
+        if let best = await candidateSearch(platform, keyword: combined, track: track) {
+            return best
+        }
+        guard !track.name.isEmpty, combined != track.name else { return nil }
+        return await candidateSearch(platform, keyword: track.name, track: track)
+    }
+
+    private nonisolated func candidateSearch(
+        _ platform: LyricPlatform, keyword: String, track: Track
+    ) async -> LyricCandidate? {
         let candidates: [LyricCandidate]
         switch platform {
         case .netease:

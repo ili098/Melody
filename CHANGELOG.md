@@ -21,6 +21,7 @@
 - Soundtrack titles such as "Self Love (Spider-Man: Across the Spider-Verse)" now match their plain album title: a candidate whose name starts with the track name is accepted even when the length ratio is low.
 - Cross-platform verification is less strict again — 45% of lines, 0.42 line similarity, 10 s cap — so more QQ/Kugou verbatim sheets pass, while a genuinely re-edited version is still rejected.
 - QQ Music and Kugou are searched in parallel again; the actor was serialising the two network calls.
+- If "title + artist" returns nothing (different artist spelling, feat. credits), the search falls back to the title alone before giving up.
 
 ---
 
@@ -36,6 +37,7 @@
 - 「Self Love (Spider-Man: Across the Spider-Verse)」这类原声带长标题现在能匹配上：候选歌名以歌曲名开头就算同一首，不再被长度比卡掉。
 - 跨平台版本校验重新放宽到 45% 行命中、单行相似度 0.42、整体平移 10 秒，让更多 QQ / 酷狗逐字歌词能通过，同时仍拒绝真正剪过的版本。
 - QQ 与酷狗恢复并行搜索；之前 actor 把两个网络请求排成了一前一后。
+- 「歌名 + 歌手」搜不到时（歌手写法不同、带 feat. 等）再退回纯歌名搜一次，不再整首匹配不到。
 
 ## 0.3.61 - 2026-12-05
 
