@@ -16,6 +16,13 @@
 - Kugou lyric search picks the candidate whose duration matches the track instead of the first result, and prefers a KRC candidate, so a Live or cover entry no longer displaces the real lyric sheet.
 - Kugou and QQ Music are no longer skipped just because NetEase already had a word-timed sheet: that shortcut now only applies when NetEase is the first source in your priority list. Default order is QQ Music → Kugou → NetEase, so the word-timed sheet actually reaches the screen instead of NetEase's line-level one.
 - "Preload next track" moved from the storage page to Settings → Playback, where the rest of the playback options live.
+- Rapid track skipping no longer kills playback. Every skip started a new source resolve without cancelling the previous one, so four skips meant four resolves queued on the same script engine and the newest song starved behind them at 0:00. The previous resolve is now cancelled on every track change. After five consecutive failures the player clears the item and pauses honestly instead of showing a pause button over silence.
+- Downloads fall back down the quality ladder instead of failing outright: if the preferred level has no URL (membership expired, the track simply has no lossless copy), the next lower level is tried before giving up. The download endpoint also gets the same web-API fallback the playback path already had, so a failing encrypted request no longer means "nothing downloads".
+- A line that has just been replaced no longer flashes bright: the renderer's catch-up sweep window is capped at a few frames.
+- Searching: the category picker is pinned under the search field and, on iOS 26, drawn as Liquid Glass instead of scrolling away with the results.
+- The immersive landscape player now uses the same lyric surface as portrait (smaller type) instead of its own karaoke renderer, so both orientations look and scroll the same.
+- Lyrics appearance and lyric matching moved into Settings → Appearance; the stock explanations under quality and preload are gone.
+- Update checks point at this repository: Sparkle feed, GitHub release lookup and the AltStore source default.
 - The immersive control bar sits 8 pt lower, and the elapsed/total labels under the scrubber are 1 pt larger.
 
 ---
@@ -27,6 +34,13 @@
 - 酷狗歌词按歌曲时长挑选候选而不是直接取第一条，并优先 KRC，Live/翻唱条目不会再顶掉真正的歌词。
 - QQ / 酷狗不会再因为「网易云已经有逐字词」被整段跳过：那条捷径现在只在网易云是你优先级第一位时才生效。默认顺序改为 QQ 音乐 → 酷狗 → 网易云，逐字词才真的会上屏，而不是永远卡在网易云的整行词上。
 - 「预加载下一首」从存储页移到「设置 → 播放」，和其余播放选项放在一起。
+- 连续切歌不会再让播放卡死。以前每次切歌都会新开一个取地址任务却不取消上一个，连切四首就是四份解析挤在同一个脚本引擎上，最新的那首排在最后，界面停在 0:00。现在切歌一律取消上一份解析；连着五首都失败时清空播放项并老实地暂停，而不是顶着暂停键放无声。
+- 下载失败会逐档降质重试而不是直接报错：偏好音质拿不到地址（会员过期、这首本来就没有无损）时往下退一档再试。下载接口也补上了播放链路早就有的网页接口兜底，加密通道被风控时不再「一首也下不了」。
+- 刚被换下的那一行不再闪一下亮：补扫窗口压到几帧。
+- 搜索页的分类分段控制固定在搜索框下方，iOS 26 上用液态玻璃渲染，不再跟着结果列表一起滚走。
+- 沉浸模式横屏改用和竖屏同一套歌词面板（字号收小），不再是另一套自绘的 KTV 行。
+- 「歌词页调整」「歌词匹配」移入「设置 → 外观」；音质与预加载下面的说明文字去掉。
+- 更新检查指向本仓库：Sparkle 源、GitHub release 查询、AltStore 源默认值。
 - 沉浸页控制栏整体下移 8pt，进度条两侧的时长字号加大 1pt。
 
 ## 0.3.62 - 2026-12-05

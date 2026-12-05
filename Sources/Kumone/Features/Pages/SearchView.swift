@@ -127,6 +127,11 @@ struct SearchView: View {
             }
         }
         #endif
+        #if os(iOS)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            pinnedTabPicker
+        }
+        #endif
         .navigationTitle(searchText.isEmpty ? "搜索" : String(localized: "搜索：\(searchText)"))
         .task(id: model.tab) {
             await model.load(tab: model.tab)
@@ -140,6 +145,8 @@ struct SearchView: View {
             TrackListScrollView(trackIDs: model.songs.map(\.id)) {
                 VStack(spacing: 20) {
                     tabPicker
+                        .padding(.horizontal, Theme.Layout.contentInset)
+                        .padding(.top, 12)
                     if model.isLoading && currentEmpty {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 300)
                     }
@@ -162,7 +169,11 @@ struct SearchView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
+                    #if os(macOS)
                     tabPicker
+                        .padding(.horizontal, Theme.Layout.contentInset)
+                        .padding(.top, 12)
+                    #endif
 
                     if model.isLoading && currentEmpty {
                         ProgressView()
@@ -186,8 +197,23 @@ struct SearchView: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .padding(.horizontal, Theme.Layout.contentInset)
-        .padding(.top, 12)
+    }
+
+    /// 搜索框下面那条固定的分段控制。
+    ///
+    /// iOS 26 起用液态玻璃（`glassEffect`）承载；低版本退回毛玻璃材质，
+    /// 视觉上尽量贴近。放在 `safeAreaInset(.top)` 里，滚动时不再跟着
+    /// 结果列表一起滚走——切分类不用先滑回顶部。
+    @ViewBuilder
+    private var pinnedTabPicker: some View {
+        if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
+            tabPicker
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .modifier(SearchTabPickerGlass())
+                .padding(.horizontal, Theme.Layout.contentInset)
+                .padding(.vertical, 8)
+        }
     }
 
     private var emptySearchPrompt: some View {
@@ -319,5 +345,26 @@ struct SearchView: View {
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+/// 分段控制的底：iOS 26 走液态玻璃，低版本退回超薄材质。
+private struct SearchTabPickerGlass: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        } else {
+            content
+                .background(
+                    .ultraThinMaterial,
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                )
+        }
+        #else
+        content
+        #endif
     }
 }

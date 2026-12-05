@@ -54,15 +54,16 @@ final class MelismaLyricsModel: ObservableObject {
         }
     }
 
-    init(compact: Bool = false) {
+    init(compact: Bool = false, horizontal: Bool = false) {
         self.compact = compact
         var config = LyricsConfiguration()
         // 与原来大封面下的三行歌词一致：当前行 17pt 粗体、其余 14pt。
         // MelismaKit 用统一字号 + 内部缩放，这里取 17，非焦点行由它自己缩。
-        config.fontSize = compact ? 17 : 27
+        // 横屏可视高度只有三百多点，正文按竖屏 27pt 一行就顶满，收到 22。
+        config.fontSize = compact ? 17 : (horizontal ? 22 : 27)
         config.fontWeight = compact ? 0.72 : 0.6
         // 焦点行压在偏上位置，给下方的翻译和封面留空间。
-        config.alignPosition = compact ? 0.5 : 0.40
+        config.alignPosition = compact ? 0.5 : (horizontal ? 0.44 : 0.40)
         config.springDuration = 0.5
         config.springBounce = 0.6
         config.showTranslation = true
@@ -84,6 +85,11 @@ final class MelismaLyricsModel: ObservableObject {
         config.palette.lineTimingSubInactive = LyricsColor(0.82, 0.85, 0.9, alpha: 0.4)
         config.motion.blurRadius = 1.0
         config.motion.maximumBlurRadius = 2.0
+        // 换句时渲染器会把刚被换下的那一行「补扫」到行尾，补扫期间它仍按
+        // 全亮渲染——听感上就是这一句被换掉后突然亮一下。把补扫窗口压到
+        // 一帧量级，让它直接淡出，不再闪白。
+        config.motion.catchUpMinimum = 0.02
+        config.motion.catchUpMaximum = 0.06
         // 模糊行是烘焙位图，iOS 上每帧只烘一行。半径如果按 0.2 秒渐变，
         // 换句时几行会连续重烘、旧位图又以 0.2 秒淡出——两层叠在一起就是
         // 偶发的鬼影。直接跳到目标半径，每行一次烘完，不留中间态。

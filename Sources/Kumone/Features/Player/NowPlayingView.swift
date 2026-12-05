@@ -340,12 +340,10 @@ struct NowPlayingView: View {
                         CompactQueueContent()
                             .transition(.opacity)
                     } else {
-                        lyricsScroll(
-                            topInset: max(12, size.height * 0.06),
-                            bottomInset: max(20, size.height * 0.10),
-                            horizontalPadding: 60,
-                            karaoke: true
-                        )
+                        // 横屏不再自绘一套 KTV 行：那套的扫光和配色都跟竖屏
+                        // 的 MelismaKit 面板不一样，同一首歌横过来像换了个
+                        // 播放器。这里直接用同一块面板，只把字号收小。
+                        IOSImmersiveLyricsColumn(horizontal: true)
                         .transition(.opacity)
                     }
                 }
@@ -1722,10 +1720,12 @@ private struct IOSImmersiveLyricsColumn: View {
     // 这里只把 kumone 已解析好的歌词映射过去（见 MelismaLyricsSurface.swift）。
     @StateObject private var melisma: MelismaLyricsModel
 
-    init() {
+    init(horizontal: Bool = false) {
         // LyricsView 是 UIKit 视图，必须在主线程构造；SwiftUI 的 View init
         // 本身没有隔离标注，这里显式声明。
-        _melisma = StateObject(wrappedValue: MainActor.assumeIsolated { MelismaLyricsModel() })
+        _melisma = StateObject(wrappedValue: MainActor.assumeIsolated {
+            MelismaLyricsModel(horizontal: horizontal)
+        })
     }
 
     var body: some View {

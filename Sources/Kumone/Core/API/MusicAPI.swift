@@ -600,14 +600,43 @@ enum MusicAPI {
     /// jar without reading or changing the listener's current login.
     static func songDownloadResource(track: Track, level: String, accountScope: String,
                                      client: MusicClient = .shared) async throws -> OfflineAudioResource {
-        let data = try await songDownloadURL(id: track.id, level: level, client: client)
-        return try downloadResource(data: data, track: track, accountScope: accountScope)
+        // 首选档位拿不到地址就往下逐档退。会员过期、这首没有更高音质、
+        // 或者接口临时风控，都会让无损那一档返回没有 url——以前整首下载
+        // 就跟着一起失败，其实标准音质是能下的。
+        var lastError: Error = OfflineAudioError.unavailable
+        for candidate in downloadLadder(from: level) {
+            do {
+                let data = try await songDownloadURL(id: track.id, level: candidate, client: client)
+                return try downloadResource(data: data, track: track, accountScope: accountScope)
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                // 网络、鉴权一类的错误不靠降档解决，直接抛给上层重试。
+                guard error is OfflineAudioError else { throw error }
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
+    /// 从目标档位往下的退档顺序，末位固定是标准音质。
+    private static func downloadLadder(from level: String) -> [String] {
+        let all = AudioQuality.allCases.map(\.rawValue)
+        guard let index = all.firstIndex(of: level) else { return [level] }
+        return Array(all[...index].reversed())
     }
 
     static func songDownloadURL(id: Int, level: String, client: MusicClient = .shared) async throws -> SongURLData {
         struct Response: Decodable { let data: SongURLData? }
-        let body = try await client.eapi("/song/enhance/download/url/v1",
-                                         ["id": id, "level": level, "immerseType": "c51"])
+        // 播放地址那条链路 eapi 失败会退回网页接口，下载这条以前没有，
+        // 于是同一个账号能正常听歌却一首也下不下来。这里补上同样的兜底。
+        if let body = try? await client.eapi("/song/enhance/download/url/v1",
+                                             ["id": id, "level": level, "immerseType": "c51"]),
+           let response = try? client.decoded(Response.self, from: body),
+           let data = response.data, data.url != nil {
+            return data
+        }
+        let body = try await client.api("/song/enhance/download/url/v1",
+                                        ["id": String(id), "level": level, "immerseType": "c51"])
         let response = try client.decoded(Response.self, from: body)
         guard let data = response.data else { throw OfflineAudioError.unavailable }
         return data

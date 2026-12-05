@@ -200,6 +200,12 @@ final class PlayerService: ObservableObject {
     private var statusObservation: NSKeyValueObservation?
     private var itemStatusObservation: NSKeyValueObservation?
     private var resolveGeneration = 0
+    /// 当前这一首的解析任务。切歌时必须取消：每次 `startPlaying` 都会新建
+    /// 一个任务，旧任务只靠 generation 判断自己是否过期——判断发生在每个
+    /// await 之后，而 LX 脚本解析一次要串行跑两轮脚本 × 若干音质档，中间
+    /// 那些请求不会自己停。连着切四首就是四份解析同时在跑，共享的 JS
+    /// 引擎把它们排队，新歌反而排在最后，界面卡在 0:00 不动。
+    private var resolveTask: Task<Void, Never>?
     private var consecutiveFailures = 0
     /// Why the last playback URL request failed, when it failed in transit
     /// or the service refused it, rather than answering with no URL. Named
@@ -778,8 +784,10 @@ final class PlayerService: ObservableObject {
         NowPlayingManager.shared.updateMetadata(for: track, duration: track.duration)
         persistState()
 
-        Task {
-            await resolveAndLoad(track, generation: generation, localLease: localLease, resumeAt: resumeAt)
+        resolveTask?.cancel()
+        resolveTask = Task { [weak self] in
+            guard let self else { return }
+            await self.resolveAndLoad(track, generation: generation, localLease: localLease, resumeAt: resumeAt)
         }
         Task {
             await loadLyrics(for: track, generation: generation)
@@ -793,6 +801,9 @@ final class PlayerService: ObservableObject {
                                 localLease: OfflinePlaybackLease? = nil,
                                 skipsLocalCopies: Bool = false,
                                 resumeAt: TimeInterval = 0) async {
+        // 过期或已被取消的解析任务什么都不该改：下面的状态都是共享的，
+        // 旧任务晚一步醒来会把新歌的失败原因、音质、诊断一起覆盖掉。
+        guard !Task.isCancelled, generation == resolveGeneration else { return }
         let quality = SettingsManager.shared.audioQuality.rawValue
         let allowsUnblock = SettingsManager.shared.canResolveUnblockedTracks
         let cacheEnabled = SettingsManager.shared.enableAudioCache && !skipsLocalCopies
@@ -991,6 +1002,13 @@ final class PlayerService: ObservableObject {
             degraded: fellBackToStandard ? true : nil,
             url: url
         )
+        // 官方接口没有给偏好档位、退到标准音质才拿到地址：这条以前只写进
+        // 诊断面板，播放页上什么都不显示。切歌时音质悄悄变差，用户只会
+        // 以为播放器坏了，所以在页头明说一次。
+        if fellBackToStandard {
+            ToastCenter.shared.show(
+                String(localized: "该曲没有更高音质，已降到 \(Self.qualityText(AudioQuality.standard.rawValue))"))
+        }
         if data?.freeTrialInfo != nil {
             isTrial = true
             ToastCenter.shared.show(String(localized: "VIP 歌曲，当前为试听片段"))
@@ -1054,7 +1072,14 @@ final class PlayerService: ObservableObject {
             advancingAfterFailure = true
             advanceToNext(userInitiated: false)
         } else {
+            // 连着五首都拿不到地址：停在这里，并且真的把播放项清掉。
+            // 只把 isPlaying 置 false 的话，界面还停在暂停键 + 0:00，
+            // 用户点播放又回到同一条死路。
             isPlaying = false
+            engine.replaceCurrentItem(with: nil)
+            releaseCurrentPlaybackResources()
+            ToastCenter.shared.show(String(localized: "连续多首都拿不到播放地址，已暂停。稍后再试或检查账号登录"))
+            persistState()
         }
     }
 

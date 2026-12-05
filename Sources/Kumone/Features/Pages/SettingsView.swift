@@ -110,25 +110,6 @@ struct SettingsView: View {
                         Text(quality.displayName).tag(quality)
                     }
                 }
-                Text("无损与 Hi-Res 需要黑胶 VIP，未开通时自动回落到可用音质")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                NavigationLink(value: SettingsPage.lyricsAppearance) {
-                    HStack {
-                        Text("歌词页调整")
-                        Spacer()
-                        Text("\(Int(settings.lyricsFontSize)) pt · \(settings.lyricsHorizontalInset < 0 ? "左移" : "居中")")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                NavigationLink(value: SettingsPage.lyricMatching) {
-                    HStack {
-                        Text("歌词匹配")
-                        Spacer()
-                        Text(settings.smartLyricMatching ? "智能匹配" : "仅网易云")
-                            .foregroundStyle(.secondary)
-                    }
-                }
                 NavigationLink(value: SettingsPage.lxSources) {
                     HStack {
                         Text("LX 音源")
@@ -141,9 +122,6 @@ struct SettingsView: View {
                 }
                 #if os(iOS)
                 Toggle("预加载下一首", isOn: $settings.preloadsNextTrack)
-                Text("播到第 10 秒预取下一首音频，第 15 秒预取下一首歌词，切歌更快。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 NavigationLink(value: SettingsPage.soundEffects) {
                     HStack {
                         Text("音效")
@@ -260,6 +238,22 @@ struct SettingsView: View {
                     }
                 }
                 #endif
+                NavigationLink(value: SettingsPage.lyricsAppearance) {
+                    HStack {
+                        Text("歌词页调整")
+                        Spacer()
+                        Text("\(Int(settings.lyricsFontSize)) pt · \(settings.lyricsHorizontalInset < 0 ? "左移" : "居中")")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                NavigationLink(value: SettingsPage.lyricMatching) {
+                    HStack {
+                        Text("歌词匹配")
+                        Spacer()
+                        Text(settings.smartLyricMatching ? "智能匹配" : "仅网易云")
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
 
             Section("存储") {
