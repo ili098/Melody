@@ -19,6 +19,9 @@ final class MelismaLyricsModel: ObservableObject {
     private var installedDuration: TimeInterval = -1
     private var installedVerbatim = true
     private var installedTranslation = true
+    /// 上一次装载的是哪首歌。切歌时 currentTrack 与 lyrics 会各自发布一次，
+    /// 两次都走 reload 会让同一份文档装两遍，旧图层叠在新图层下面就是鬼影。
+    private var installedTrackKey: String?
 
     var onSeek: ((TimeInterval) -> Void)? {
         didSet {
@@ -45,20 +48,46 @@ final class MelismaLyricsModel: ObservableObject {
         config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.45)
         config.palette.translation = LyricsColor(1, 1, 1, alpha: 0.5)
         config.palette.lineTimingSubInactive = LyricsColor(1, 1, 1, alpha: 0.5)
-        config.motion.blurRadius = 1.2
-        config.motion.maximumBlurRadius = 2.4
+        config.motion.blurRadius = 1.0
+        config.motion.maximumBlurRadius = 2.0
+        // 模糊行是烘焙位图，且每帧只烘一行。换句时多行同时改半径，
+        // 如果过渡拖太久，旧的烘焙图会留在新位置上一两帧——就是鬼影。
+        // 收到 0.2 秒，让每行的模糊状态尽快收敛。
+        config.motion.blurTransition = 0.2
+        // 60 帧足够，ProMotion 的 120 只会让烘焙队列更容易积压。
+        config.fpsCap = 60
         lyricsView.configuration = config
         lyricsView.automaticDisplayUpdates = true
     }
 
     /// 订阅播放器时钟。MelismaKit 自己会在两次采样之间做有界插值，
     /// 所以这里只是「喂采样」，动画仍由它内部的 display link 驱动。
+    ///
+    /// 时间取 `livePlaybackTime`（直接读 AVPlayer 的当前时间）而不是
+    /// `clock.progress`：后者是 0.2 秒一次的粗采样，拿它当锚点会把歌词
+    /// 整体压在声音后面，越听越不对。
     func bind(player: PlayerService) {
         guard cancellables.isEmpty else { return }
         player.clock.$progress
-            .sink { [weak self, weak player] time in
+            .sink { [weak self, weak player] _ in
                 guard let self, let player else { return }
-                _ = self.lyricsView.synchronize(time: time, playing: player.isPlaying)
+                _ = self.lyricsView.synchronize(
+                    time: player.livePlaybackTime,
+                    playing: player.isPlaying
+                )
+            }
+            .store(in: &cancellables)
+
+        // 暂停/继续必须立刻告诉渲染器。只靠 progress 的话，暂停后
+        // progress 不再变化，渲染器仍以为在播放，逐字高亮会自己往前走。
+        player.$isPlaying
+            .removeDuplicates()
+            .sink { [weak self, weak player] playing in
+                guard let self, let player else { return }
+                _ = self.lyricsView.synchronize(
+                    time: player.livePlaybackTime,
+                    playing: playing
+                )
             }
             .store(in: &cancellables)
     }
@@ -71,9 +100,13 @@ final class MelismaLyricsModel: ObservableObject {
     func reload(_ lyrics: ParsedLyrics?, duration: TimeInterval, force: Bool = false) {
         let verbatim = SettingsManager.shared.verbatimLyrics
         let translation = SettingsManager.shared.showLyricsTranslation
+        let trackKey = PlayerService.shared.currentTrack?.id ?? ""
+        let trackChanged = trackKey != installedTrackKey
+        // 文档是不是真的换了（不是显示选项变，而是歌词本体变了）。
+        let documentChanged = trackChanged || lyrics != installedLyrics
 
         guard force
-            || lyrics != installedLyrics
+            || documentChanged
             || abs(duration - installedDuration) > 0.5
             || verbatim != installedVerbatim
             || translation != installedTranslation
@@ -83,13 +116,21 @@ final class MelismaLyricsModel: ObservableObject {
         installedDuration = duration
         installedVerbatim = verbatim
         installedTranslation = translation
+        installedTrackKey = trackKey
 
-        let time = PlayerService.shared.progress
+        // 一律读实时位置，别用 0.2 秒粗采样，否则装载时先偏一次。
+        let time = PlayerService.shared.livePlaybackTime
         let playing = PlayerService.shared.isPlaying
 
         guard let lyrics, !lyrics.isEmpty else {
             lyricsView.clear(time: time, playing: playing)
             return
+        }
+
+        // 换歌/换歌词时先清掉旧文档。install 只是换数据源，上一层已经
+        // 烘焙好的位图不会自动消失，新旧两套行叠在一起就是换句时的鬼影。
+        if documentChanged && installedLyrics != nil {
+            lyricsView.clear(time: time, playing: playing)
         }
 
         lyricsView.install(
@@ -187,7 +228,9 @@ struct MelismaLyricsSurface: View {
             .onAppear {
                 model.onSeek = { player.seek(to: $0) }
                 model.bind(player: player)
-                model.reload(player.lyrics, duration: player.duration, force: true)
+                // 不要 force：页面反复展开/收起时，强制重装会重放入场动画，
+                // 看起来像歌词整块「闪一下」。内部会按 trackKey + 歌词内容判重。
+                model.reload(player.lyrics, duration: player.duration)
             }
             .onDisappear {
                 model.unbind()

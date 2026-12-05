@@ -7,6 +7,24 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.40 - 2026-12-05
+
+### Fixed
+
+- **iOS**: the immersive lyrics now sample the player's live position instead of the 0.2-second coarse clock, so word highlighting no longer drifts behind the vocal.
+- **iOS**: pausing the track now pushes the transport state to the lyric renderer, so the word sweep stops with the audio instead of continuing on its own.
+- **iOS**: switching documents clears the previous one first and shortens the blur transition, removing the ghosting seen when several rows shift at once.
+
+---
+
+### 修复
+
+- **iOS**：沉浸页歌词改用播放器的实时位置取时间，不再用 0.2 秒的粗采样，逐字高亮不会越唱越落后于人声。
+- **iOS**：暂停时把播放状态同步给歌词渲染器，逐字扫光随音频一起停住，不会自己继续往前跑。
+- **iOS**：换文档前先清掉旧的一份，并缩短模糊过渡时长，去掉多行同时位移时的重影。
+
+---
+
 ## 0.3.39 - 2026-12-04
 
 ### Changed
