@@ -67,7 +67,9 @@ struct LxSourcesView: View {
         #else
         .fileImporter(
             isPresented: $importing,
-            allowedContentTypes: [.javascript, .plainText, .data],
+            // `UTType.javascript` 在 macOS 的 UniformTypeIdentifiers 里也不存在，
+            // 用纯文本 + 任意文件，选完再按内容校验。
+            allowedContentTypes: [.plainText, .data],
             allowsMultipleSelection: false
         ) { result in
             handleImport(result)
