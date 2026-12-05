@@ -819,6 +819,33 @@ final class PlayerService: ObservableObject {
             return
         }
 
+        // 除云盘外，所有歌曲都走 LX 音源。官方地址只留给云盘：
+        // 云盘文件是用户自己上传的，不受版权限制，官方接口就能给。
+        if self.source != .cloud {
+            LxScriptStore.shared.load()
+            if LxPlaybackService.shared.hasEnabledScript {
+                if let lx = await LxPlaybackService.shared.resolveURL(for: track) {
+                    guard generation == resolveGeneration else { return }
+                    // 复用已有的「第三方音源」展示位，界面上直接显示脚本名。
+                    unblockSource = lx.scriptName
+                    servedQuality = lx.quality
+                    isTrial = false
+                    let result = await loadResolvedURL(
+                        track,
+                        url: lx.url,
+                        durationMS: nil,
+                        generation: generation,
+                        resumeAt: resumeAt
+                    )
+                    if case .loaded = result { return }
+                }
+                guard generation == resolveGeneration else { return }
+                lastResolveFailure = LxPlaybackService.shared.lastError
+                handleUnplayable(track)
+                return
+            }
+        }
+
         var data: SongURLData?
         do {
             data = try await MusicAPI.songURLRetrying(ids: [track.id], level: quality).first
@@ -886,46 +913,16 @@ final class PlayerService: ObservableObject {
         _ = await loadResolvedURL(track, url: url, durationMS: data?.time, generation: generation, resumeAt: resumeAt)
     }
 
+    /// 解灰已下线。保留入口只为让失败重试链路保持原样：
+    /// 永远返回 false，由调用方走「无法播放」分支。
     private func resolveAndLoadUnblocked(
         _ track: Track,
         generation: Int,
         requiresActivePlayback: Bool = false,
         resumeAt: TimeInterval = 0
     ) async -> Bool {
-        let enabledSources = SettingsManager.shared.enabledAudioSourceIDs
-        guard !enabledSources.isEmpty else { return false }
-
-        guard generation == resolveGeneration,
-              !requiresActivePlayback || isPlaying
-        else { return false }
-
-        let resolution = await UnblockService.resolve(
-            track,
-            enabledSources: enabledSources,
-            excluding: attemptedUnblockSources
-        )
-        attemptedUnblockSources.formUnion(resolution.attemptedSources)
-        guard let unblocked = resolution.source else { return false }
-        guard generation == resolveGeneration,
-              !requiresActivePlayback || isPlaying
-        else { return false }
-
-        currentUnblockSourceID = unblocked.id
-        unblockSource = unblocked.displayName
-        servedQuality = nil
-        isTrial = false
-
-        let loadResult = await loadResolvedURL(
-            track,
-            url: unblocked.url,
-            durationMS: nil,
-            generation: generation,
-            resumeAt: resumeAt
-        )
-        guard case .loaded = loadResult else { return false }
-
-        ToastCenter.shared.show(String(localized: "已使用第三方音源：\(unblocked.displayName)"))
-        return true
+        _ = (track, generation, requiresActivePlayback, resumeAt)
+        return false
     }
 
     private func handleUnplayable(_ track: Track) {

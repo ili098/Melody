@@ -37,6 +37,8 @@ struct SettingsSheet: View {
                         }
                     case .soundEffects:
                         SoundEffectsPage()
+                    case .lxSources:
+                        LxSourcesView()
                     }
                 }
         }
@@ -55,6 +57,7 @@ struct SettingsView: View {
 
     fileprivate enum SettingsPage: Hashable {
         case storage
+        case lxSources
         #if os(iOS)
         case soundEffects
         #endif
@@ -98,6 +101,16 @@ struct SettingsView: View {
                 Text("无损与 Hi-Res 需要黑胶 VIP，未开通时自动回落到可用音质")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                NavigationLink(value: SettingsPage.lxSources) {
+                    HStack {
+                        Text("LX 音源")
+                        Spacer()
+                        Text(LxScriptStore.shared.enabledScripts.count == 0
+                             ? "未导入"
+                             : "\(LxScriptStore.shared.enabledScripts.count) 个已启用")
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 #if os(iOS)
                 NavigationLink(value: SettingsPage.soundEffects) {
                     HStack {
@@ -110,34 +123,12 @@ struct SettingsView: View {
                 .accessibilityValue(settings.soundEffectPreset.displayName)
                 .accessibilityIdentifier("settingsSoundEffectsButton")
                 #endif
-                Toggle("灰色歌曲解锁", isOn: $settings.enableUnblock)
-                Text("无版权或下架歌曲将从已启用音源中匹配播放")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             #if os(macOS)
 
             AutoMixSettingsSection()
             #endif
 
-            if settings.enableUnblock {
-                Section {
-                    ForEach(AudioSourceID.allCases, id: \.self) { source in
-                        Toggle(source.displayName, isOn: Binding(
-                            get: { settings.enabledAudioSourceIDs.contains(source) },
-                            set: { isEnabled in
-                                if isEnabled {
-                                    settings.enabledAudioSourceIDs.insert(source)
-                                } else {
-                                    settings.enabledAudioSourceIDs.remove(source)
-                                }
-                            }
-                        ))
-                    }
-                } header: {
-                    Text("音源")
-                }
-            }
 
             Section("外观") {
                 Picker("主题", selection: $settings.appearance) {
@@ -307,6 +298,8 @@ struct SettingsView: View {
                     }
                 case .shortcuts:
                     ShortcutSettingsView()
+                case .lxSources:
+                    LxSourcesView()
                 }
             }
             .navigationBarBackButtonHidden()
@@ -316,6 +309,7 @@ struct SettingsView: View {
                     switch page {
                     case .storage: Text("存储空间").font(.headline)
                     case .shortcuts: Text("快捷键").font(.headline)
+                    case .lxSources: Text("LX 音源").font(.headline)
                     }
                 }
             }

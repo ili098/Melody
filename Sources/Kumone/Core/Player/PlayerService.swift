@@ -1067,6 +1067,33 @@ final class PlayerService: ObservableObject {
         let quality = SettingsManager.shared.audioQuality.rawValue
         lastResolveFailure = nil
         guard !Task.isCancelled else { return nil }
+
+        // 除云盘外，所有歌曲走 LX 音源；官方地址只服务云盘。
+        if source != .cloud {
+            LxScriptStore.shared.load()
+            if LxPlaybackService.shared.hasEnabledScript,
+               let lx = await LxPlaybackService.shared.resolveURL(for: track) {
+                let ext = lx.url.pathExtension.isEmpty ? "mp3" : lx.url.pathExtension.lowercased()
+                return ResolvedSource(
+                    url: lx.url,
+                    key: EngineAudioCache.Key(
+                        trackID: track.id,
+                        level: lx.quality,
+                        source: "lx:\(lx.scriptName)",
+                        fileExtension: ext
+                    ),
+                    level: lx.quality,
+                    unblockSource: lx.scriptName,
+                    isTrial: false,
+                    durationMS: nil
+                )
+            }
+            if LxPlaybackService.shared.hasEnabledScript {
+                lastResolveFailure = LxPlaybackService.shared.lastError
+                return nil
+            }
+        }
+
         var data: SongURLData?
         do {
             data = try await MusicAPI.songURLRetrying(ids: [track.id], level: quality).first
@@ -1088,21 +1115,7 @@ final class PlayerService: ObservableObject {
         if let urlString = data?.url {
             url = URL(string: urlString.replacingOccurrences(of: "http://", with: "https://"))
         }
-        // The service refused — try third-party sources (unblock-style).
-        // #104 made the source list configurable; resolve through the enabled
-        // sources (single-shot here, so nothing is excluded).
-        if url == nil || data?.freeTrialInfo != nil, SettingsManager.shared.enableUnblock {
-            let resolution = await UnblockService.resolve(
-                track,
-                enabledSources: SettingsManager.shared.enabledAudioSourceIDs,
-                excluding: []
-            )
-            if let unblocked = resolution.source {
-                url = unblocked.url
-                unblock = unblocked.displayName
-                data = nil
-            }
-        }
+        // 解灰已下线：非云盘在上面的 LX 分支就返回了，云盘不需要第三方源。
         guard !Task.isCancelled, let url else { return nil }
         let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
         return ResolvedSource(

@@ -7,6 +7,28 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.41 - 2026-12-05
+
+### Added
+
+- **iOS / macOS**: LX source support — import LX `.js` source scripts under Settings → LX 音源, and playback tries them in your order with per-script bitrate fallback.
+
+### Changed
+
+- **iOS / macOS**: only cloud-disk tracks use the official playback URL; everything else is resolved through LX sources. The gray-track unlock switch and its built-in sources are removed.
+
+---
+
+### 新增
+
+- **iOS / macOS**：支持 LX 音源——在「设置 → LX 音源」导入 LX `.js` 脚本，播放时按你的顺序依次尝试，单个脚本内再按音质逐档降级。
+
+### 变更
+
+- **iOS / macOS**：只有云盘歌曲走官方播放地址，其余全部由 LX 音源解析；灰色歌曲解锁开关和内置音源一并移除。
+
+---
+
 ## 0.3.40 - 2026-12-05
 
 ### Fixed

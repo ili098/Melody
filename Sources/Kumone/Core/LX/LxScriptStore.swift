@@ -1,0 +1,111 @@
+import Foundation
+
+/// LX 音源脚本的本地存储。
+///
+/// 脚本原文可能几十上百 KB，放 UserDefaults 不合适，统一写进
+/// Application Support/Kumone/lx-sources.json。
+/// 所有读写都发生在主线程（设置页 / 播放调度），因此不额外标注隔离，
+/// 这样 SwiftUI 的 `@StateObject` 属性初始化器也能直接拿到单例。
+final class LxScriptStore: ObservableObject, @unchecked Sendable {
+    static let shared = LxScriptStore()
+
+    @Published private(set) var scripts: [LxScript] = []
+
+    private var loaded = false
+
+    private var fileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let dir = base.appendingPathComponent("Kumone", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("lx-sources.json")
+    }
+
+    func load() {
+        guard !loaded else { return }
+        loaded = true
+        guard let data = try? Data(contentsOf: fileURL),
+              let list = try? JSONDecoder().decode([LxScript].self, from: data)
+        else { return }
+        scripts = list.sorted { $0.order < $1.order }
+    }
+
+    /// 已启用、按用户排序的脚本。
+    var enabledScripts: [LxScript] {
+        scripts.filter(\.enabled).sorted { $0.order < $1.order }
+    }
+
+    @discardableResult
+    func add(raw: String, fileName: String? = nil) throws -> LxScript {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw LxError.emptyScript }
+        guard text.contains("EVENT_NAMES"), text.contains("lx") else {
+            throw LxError.notLxScript
+        }
+        load()
+        let script = LxScript.make(raw: text, fileName: fileName, order: (scripts.map(\.order).max() ?? -1) + 1)
+        // 同名脚本覆盖，跟 LX 桌面版一致
+        if let index = scripts.firstIndex(where: { $0.name == script.name }) {
+            var replacement = script
+            replacement.id = scripts[index].id
+            replacement.order = scripts[index].order
+            scripts[index] = replacement
+        } else {
+            scripts.append(script)
+        }
+        persist()
+        return script
+    }
+
+    func remove(id: String) {
+        load()
+        scripts.removeAll { $0.id == id }
+        persist()
+    }
+
+    func setEnabled(_ enabled: Bool, id: String) {
+        load()
+        guard let index = scripts.firstIndex(where: { $0.id == id }) else { return }
+        scripts[index].enabled = enabled
+        persist()
+    }
+
+    func move(id: String, delta: Int) {
+        load()
+        guard let index = scripts.firstIndex(where: { $0.id == id }) else { return }
+        let target = index + delta
+        guard scripts.indices.contains(target) else { return }
+        scripts.swapAt(index, target)
+        for i in scripts.indices { scripts[i].order = i }
+        persist()
+    }
+
+    private func persist() {
+        do {
+            let data = try JSONEncoder().encode(scripts)
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            print("[LX] 保存音源失败: \(error)")
+        }
+    }
+}
+
+enum LxError: LocalizedError {
+    case emptyScript
+    case notLxScript
+    case runtimeUnavailable
+    case scriptLoadFailed(String)
+    case noSource
+    case noURL(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyScript: return String(localized: "脚本文件是空的")
+        case .notLxScript: return String(localized: "不是 LX 音源脚本（缺少 lx / EVENT_NAMES）")
+        case .runtimeUnavailable: return String(localized: "JS 运行时初始化失败")
+        case .scriptLoadFailed(let reason): return String(localized: "脚本加载失败：\(reason)")
+        case .noSource: return String(localized: "脚本没有声明可用音源")
+        case .noURL(let reason): return String(localized: "音源没有给出播放地址\(reason.isEmpty ? "" : "：\(reason)")")
+        }
+    }
+}
