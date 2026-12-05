@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(FoundationXML)
-import FoundationXML
-#endif
 
 /// One timed word (or short run) inside a lyric line. Only the service's own
 /// verbatim (`yrc`) timing produces these; an `lrc` line has no word timings
@@ -64,7 +61,6 @@ struct ParsedLyrics: Hashable {
 /// 歌词原始的逐字格式。`yrc` 来自网易云，`qrc` 来自 QQ 音乐，`krc` 来自
 /// 酷狗；三者都能给出每个字的时间，`lrc` 只有整行时间。
 enum LyricTextFormat: String, Codable, CaseIterable {
-    case ttml
     case yrc
     case qrc
     case krc
@@ -157,18 +153,6 @@ enum LyricsParser {
         parseTimedWords(krc, relative: true)
     }
 
-    /// AMLL TTML：`<p begin end>` 是一行，里面带 `begin/end` 的 `<span>` 是字。
-    /// `ttm:role="x-translation"` 的 span 是翻译，`x-bg` 是和声，都不进主歌词。
-    static func parseTTML(_ xml: String) -> [LyricLine] {
-        guard let data = xml.data(using: .utf8) else { return [] }
-        let delegate = TTMLDelegate()
-        let parser = XMLParser(data: data)
-        parser.delegate = delegate
-        parser.shouldProcessNamespaces = false
-        guard parser.parse() else { return delegate.finish() }
-        return delegate.finish()
-    }
-
     /// Shared parser for the two 逐字 formats. Everything before the first
     /// tuple, and between two tuples, is the previous word's text — so literal
     /// parentheses in the lyric survive (QRC does not escape them).
@@ -258,8 +242,6 @@ enum LyricsParser {
             lines = parseQRC(content)
         case .krc:
             lines = parseKRC(content)
-        case .ttml:
-            lines = parseTTML(content)
         case .lrc:
             lines = []
         }
@@ -396,202 +378,5 @@ enum LyricsParser {
         var trimmed = Substring(text)
         while let last = trimmed.last, last.isWhitespace { trimmed.removeLast() }
         return String(trimmed)
-    }
-}
-
-/// TTML 的 XML 解析。只关心 `<p>` / `<span>` 的时间与文字，其余元数据忽略。
-private final class TTMLDelegate: NSObject, XMLParserDelegate {
-    private enum SpanKind {
-        case word
-        case translation
-        case background
-    }
-
-    private struct Span {
-        let kind: SpanKind
-        let start: TimeInterval?
-        let end: TimeInterval?
-        var text: String
-    }
-
-    private var spans: [Span] = []
-    private var lines: [LyricLine] = []
-    private var lineStart: TimeInterval?
-    private var lineEnd: TimeInterval?
-    private var lineText = ""
-    private var lineWords: [LyricWord] = []
-    private var translation = ""
-    private var paragraphDepth = 0
-    private var skippingParagraph = false
-
-    func parser(
-        _ parser: XMLParser,
-        didStartElement elementName: String,
-        namespaceURI: String?,
-        qualifiedName qName: String?,
-        attributes attributeDict: [String: String] = [:]
-    ) {
-        switch elementName.lowercased() {
-        case "p":
-            paragraphDepth += 1
-            guard paragraphDepth == 1 else { return }
-            lineStart = Self.time(attributeDict["begin"])
-            lineEnd = Self.time(attributeDict["end"])
-            let role = attributeDict["ttm:role"] ?? attributeDict["role"] ?? ""
-            skippingParagraph = role.contains("translation") || role.contains("x-bg")
-            lineText = ""
-            lineWords = []
-            translation = ""
-            spans = []
-        case "span":
-            guard paragraphDepth > 0 else { return }
-            let role = attributeDict["ttm:role"] ?? attributeDict["role"] ?? ""
-            let kind: SpanKind
-            if role.contains("translation") {
-                kind = .translation
-            } else if role.contains("x-bg") {
-                kind = .background
-            } else {
-                kind = .word
-            }
-            spans.append(Span(
-                kind: kind,
-                start: Self.time(attributeDict["begin"]),
-                end: Self.time(attributeDict["end"]),
-                text: ""))
-        case "br":
-            if paragraphDepth > 0 { lineText += "\n" }
-        default:
-            break
-        }
-    }
-
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
-        guard paragraphDepth > 0 else { return }
-        if var last = spans.popLast() {
-            last.text += string
-            spans.append(last)
-        } else {
-            lineText += string
-        }
-    }
-
-    func parser(
-        _ parser: XMLParser,
-        didEndElement elementName: String,
-        namespaceURI: String?,
-        qualifiedName qName: String?
-    ) {
-        if elementName.lowercased() == "span" {
-            guard let span = spans.popLast() else { return }
-            switch span.kind {
-            case .translation:
-                translation += span.text
-            case .background:
-                break
-            case .word:
-                guard let start = span.start else {
-                    lineText += span.text
-                    return
-                }
-                let text = span.text
-                guard !text.isEmpty else { return }
-                // 英文歌词的字间空格经常单独成一个 span，丢掉就会粘成
-                // "Helloworld"；空格并到前一个字上，行首行尾再统一裁掉。
-                if text.allSatisfy(\.isWhitespace) {
-                    if let last = lineWords.indices.last {
-                        lineWords[last] = lineWords[last].replacingText(lineWords[last].text + text)
-                    } else {
-                        lineText += text
-                    }
-                    return
-                }
-                let end = max(span.end ?? start, start)
-                lineWords.append(LyricWord(text: text, start: start, duration: end - start))
-            }
-            return
-        }
-
-        guard elementName.lowercased() == "p", paragraphDepth > 0 else { return }
-        paragraphDepth -= 1
-        guard paragraphDepth == 0 else { return }
-        if skippingParagraph {
-            skippingParagraph = false
-            return
-        }
-
-        var words = lineWords
-        if words.isEmpty {
-            let text = lineText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return }
-            let start = lineStart ?? 0
-            let end = lineEnd ?? start + 6
-            lines.append(LyricLine(
-                id: lines.count,
-                time: start,
-                end: max(end, start),
-                text: text,
-                translation: translation.isEmpty ? nil : translation))
-            return
-        }
-        if let first = words.indices.first {
-            words[first] = words[first].replacingText(
-                String(words[first].text.drop(while: \.isWhitespace)))
-        }
-        if let last = words.indices.last {
-            var trimmed = Substring(words[last].text)
-            while let character = trimmed.last, character.isWhitespace { trimmed.removeLast() }
-            words[last] = words[last].replacingText(String(trimmed))
-        }
-        words.removeAll { $0.text.isEmpty }
-        let text = words.map(\.text).joined()
-        guard !text.isEmpty else { return }
-        let start = lineStart ?? words.first?.start ?? 0
-        let end = lineEnd ?? words.last?.end ?? start + 6
-        lines.append(LyricLine(
-            id: lines.count,
-            time: start,
-            end: max(end, start),
-            text: text,
-            translation: translation.isEmpty ? nil : translation,
-            words: words))
-    }
-
-    func finish() -> [LyricLine] {
-        guard !lines.isEmpty else { return [] }
-        var result = lines
-        for index in result.indices {
-            if result[index].end <= result[index].time {
-                let next = index + 1 < result.count ? result[index + 1].time : result[index].time + 6
-                let end = min(max(next, result[index].time), result[index].time + 6)
-                let line = result[index]
-                result[index] = LyricLine(
-                    id: line.id,
-                    time: line.time,
-                    end: end,
-                    text: line.text,
-                    translation: line.translation,
-                    romaji: line.romaji,
-                    furigana: line.furigana,
-                    words: line.words)
-            }
-        }
-        return result
-    }
-
-    private static func time(_ raw: String?) -> TimeInterval? {
-        guard var text = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-            return nil
-        }
-        text = text.replacingOccurrences(of: ",", with: ".")
-        let parts = text.split(separator: ":")
-        let values = parts.compactMap { Double($0) }
-        guard values.count == parts.count else { return nil }
-        switch values.count {
-        case 3: return values[0] * 3600 + values[1] * 60 + values[2]
-        case 2: return values[0] * 60 + values[1]
-        case 1: return values[0]
-        default: return nil
-        }
     }
 }

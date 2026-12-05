@@ -7,7 +7,7 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
-## 0.3.59 - 2026-12-05
+## 0.3.60 - 2026-12-05
 
 ### Added
 
@@ -15,11 +15,15 @@
 
 ### Fixed
 
+- Line-level lyrics no longer get a fake word-by-word wipe: the whole line lights up at once at its timestamp. Only songs that actually ship verbatim (`yrc`/`qrc`/`krc`) timings keep the karaoke sweep, so ordinary `lrc` no longer drifts away from the vocal.
 - QQ Music returns `//` or `—` as the "translation" of lines it has none for; those placeholders are now dropped instead of showing as a stray slash line under the lyrics.
+- The translation line is dimmer than the original lyric, so the two no longer look like the same layer.
+- The artwork page keeps the cover centred instead of leaving a large empty block under it when the compact lyrics are hidden.
+- The immersive control bar stays above the home indicator, and a previously saved "move down" offset is clamped so the last row can no longer be pushed off screen.
 
-### Improved
+### Removed
 
-- The artwork offset is cleared when the track changes, so switching from the queue or the control bar never leaves the cover nudged sideways.
+- AMLL TTML lyrics are removed completely: no more TTML fetching, parsing, source ranking or "AMLL TTML 歌词" switch. Lyrics come only from NetEase, QQ Music and Kugou again.
 
 ---
 
@@ -29,11 +33,15 @@
 
 ### 修复
 
+- 整行歌词不再假装逐字：到点整行一起点亮，只有真正带逐字时间轴（`yrc`/`qrc`/`krc`）的歌才保留扫光效果，普通 `lrc` 不会再和人声对不上。
 - QQ 音乐对没有翻译的行会返回 `//`、`—` 这类占位符，现在直接丢掉，歌词下面不再多出一行斜杠。
+- 翻译比正文暗一档，不再和原文一样白。
+- 隐去小歌词时，沉浸页不再在封面下面留一大块空白，封面改为居中排布。
+- 沉浸页控制栏让出 Home Indicator 的高度；之前存过「下移」的值会被收回到安全范围，最下面一排按钮不会再被推出屏幕。
 
-### 改进
+### 移除
 
-- 换歌时清零封面位移，从队列或控制栏切歌后封面不会歪在一边。
+- 彻底移除 AMLL TTML 歌词：不再抓取、解析、参与排序，设置里也去掉了「AMLL TTML 歌词」开关，歌词只来自网易云、QQ 音乐和酷狗。
 
 ## 0.3.58 - 2026-12-05
 

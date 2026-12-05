@@ -39,7 +39,7 @@ struct LyricOrigin: Equatable {
     let format: LyricTextFormat
     /// 自动平移过的毫秒数（正数表示歌词整体后移）。
     let timeShiftMS: Int
-    /// 非平台来源的显示名（如 AMLL TTML），优先于 platform。
+    /// 非平台来源的显示名，优先于 platform。
     var providerName: String? = nil
 
     var isVerbatim: Bool { format.isVerbatim }
@@ -55,11 +55,9 @@ struct LyricMatchOptions {
     var enabled: Bool
     var preferVerbatim: Bool
     var platforms: [LyricPlatform]
-    /// 允许用 AMLL TTML DB 的歌词覆盖平台版本。
-    var useTTML: Bool = true
 
     static let legacy = LyricMatchOptions(
-        enabled: false, preferVerbatim: true, platforms: [.netease], useTTML: false)
+        enabled: false, preferVerbatim: true, platforms: [.netease])
 }
 
 /// 平台搜索返回的候选项，已归一化成同一套字段。

@@ -24,7 +24,7 @@ actor LyricResolver {
     private var cache: [String: ResolvedLyric] = [:]
 
     func resolve(track: Track, options: LyricMatchOptions) async -> ResolvedLyric? {
-        let key = "\(track.id)-\(options.enabled)-\(options.preferVerbatim)-\(options.useTTML)-\(options.platforms.map(\.rawValue).joined(separator: ","))"
+        let key = "\(track.id)-\(options.enabled)-\(options.preferVerbatim)-\(options.platforms.map(\.rawValue).joined(separator: ","))"
         if let cached = cache[key] { return cached }
 
         let result = await resolveUncached(track: track, options: options)
@@ -40,16 +40,11 @@ actor LyricResolver {
 
         let platforms = options.platforms.isEmpty ? LyricPlatform.allCases : options.platforms
         let base = await LyricProviders.netease(track: track)
-        // 网易云已经给了逐字歌词，又不开 TTML，就没有更好的来源了。
-        if let base, base.isVerbatim, !options.useTTML { return wrap(base) }
+        // 网易云已经给了逐字歌词，就没有更好的来源了。
+        if let base, base.isVerbatim { return wrap(base) }
 
         var candidates: [ProviderLyric] = []
         if let base { candidates.append(base) }
-
-        // TTML 和平台搜索并行：AMLL 按网易云 id 直取，通常最快。
-        let ttmlTask: Task<ProviderLyric?, Never>? = options.useTTML
-            ? Task { await LyricProviders.ttml(track: track) }
-            : nil
 
         let others = platforms.filter { $0 != .netease }
         let extra = await withTaskGroup(of: ProviderLyric?.self, returning: [ProviderLyric].self) { group in
@@ -65,7 +60,6 @@ actor LyricResolver {
             return found
         }
         candidates.append(contentsOf: extra)
-        if let ttml = await ttmlTask?.value { candidates.append(ttml) }
 
         // 按 id 取不到时，网易云也走一次搜索，别让整首歌没词。
         if base == nil, let netease = await matchWithoutBaseline(.netease, track: track) {
@@ -75,8 +69,8 @@ actor LyricResolver {
         guard !candidates.isEmpty else { return nil }
 
         let verified = candidates.compactMap { candidate -> ProviderLyric? in
-            // 自己平台的原始歌词不需要校验；TTML 和别家歌词都要和它比对。
-            let needsCheck = candidate.format == .ttml || candidate.platform != .netease
+            // 自己平台的原始歌词不需要校验；别家歌词要和它比对。
+            let needsCheck = candidate.platform != .netease
             guard needsCheck, let base, !base.lyrics.lines.isEmpty else {
                 return candidate
             }
@@ -150,16 +144,9 @@ actor LyricResolver {
 
     private func rank(_ lyric: ProviderLyric, options: LyricMatchOptions, platforms: [LyricPlatform]) -> Int {
         let order = platforms.firstIndex(of: lyric.platform) ?? platforms.count
-        // 档位：TTML > 逐字 > 整行。开启「逐字优先」时档位压过来源顺序；
-        // 关闭后仍让 TTML 置顶（它本身是更细的时间轴），其余按来源顺序。
-        let tier: Int
-        if lyric.format == .ttml {
-            tier = 0
-        } else if options.preferVerbatim {
-            tier = lyric.isVerbatim ? 1 : 2
-        } else {
-            tier = 1
-        }
+        // 档位：逐字 > 整行。开启「逐字优先」时档位压过来源顺序；
+        // 关闭后一律按来源顺序。
+        let tier = options.preferVerbatim && !lyric.isVerbatim ? 1 : 0
         return tier * 100 + order
     }
 

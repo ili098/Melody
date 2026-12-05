@@ -7,7 +7,7 @@ import MelismaKitSwiftUI
 
 /// 沉浸页歌词：把 kumone 已经解析好的歌词直接喂给 MelismaKit 的原生渲染器。
 ///
-/// 不经过 TTML 中转 —— kumone 的 `LyricLine` / `LyricWord` 里本来就带逐字
+/// 直接映射 —— kumone 的 `LyricLine` / `LyricWord` 里本来就带逐字
 /// 时间（只有平台给了 `yrc` 才有；普通 `lrc` 只有行时间，走整行高亮），
 /// 直接映射成 `MelismaKit.LyricsDocument` 即可，省掉一次解析。
 @MainActor
@@ -68,8 +68,10 @@ final class MelismaLyricsModel: ObservableObject {
         config.palette.mainActive = .white
         config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
         config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.45)
-        config.palette.translation = LyricsColor(1, 1, 1, alpha: 0.5)
-        config.palette.lineTimingSubInactive = LyricsColor(1, 1, 1, alpha: 0.5)
+        // 翻译比正文暗一档：0.5 的白在深色背景上几乎和正文一样亮，
+        // 一眼分不清哪行是原文、哪行是翻译。
+        config.palette.translation = LyricsColor(0.82, 0.85, 0.9, alpha: 0.42)
+        config.palette.lineTimingSubInactive = LyricsColor(0.82, 0.85, 0.9, alpha: 0.4)
         config.motion.blurRadius = 1.0
         config.motion.maximumBlurRadius = 2.0
         // 模糊行是烘焙位图，iOS 上每帧只烘一行。半径如果按 0.2 秒渐变，
@@ -301,9 +303,15 @@ final class MelismaLyricsModel: ObservableObject {
                     )
                 }
             } else {
-                // 关掉逐字或只有行级时间时，整行当作一个词，走行级高亮。
+                // 只有行级时间：整行当作一个词，但把这个词的时间压到行首
+                // 50 ms，让整行在出声的瞬间一次性点亮。若沿用整行时长，
+                // 渲染器会从左到右把整行扫一遍——看起来像逐字，实际上
+                // 只是按行时长平均分配，和人声完全对不上。
                 words = [
-                    MelismaKit.LyricWord(id: "\(index)", text: line.text, range: range)
+                    MelismaKit.LyricWord(
+                        id: "\(index)",
+                        text: line.text,
+                        range: MelismaKit.LyricRange(start, start + 0.05))
                 ]
             }
 
@@ -332,7 +340,9 @@ final class MelismaLyricsModel: ObservableObject {
             groups.append(MelismaKit.LyricGroup(main: main))
         }
 
-        let wordTimed = groups.contains { $0.main.hasEffectiveWordTiming }
+        // 只有一行里真的有两个以上带时间的词，才算逐字文档；行级歌词
+        // 永远是 .line，避免渲染器自己按字扫光。
+        let wordTimed = verbatim && parsed.lines.contains { ($0.words?.count ?? 0) > 1 }
         return MelismaKit.LyricsDocument(
             groups: groups,
             title: "",

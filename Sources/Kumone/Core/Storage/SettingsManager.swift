@@ -131,7 +131,6 @@ final class SettingsManager: ObservableObject {
         static let preferVerbatimLyrics = "settings.preferVerbatimLyrics"
         static let lyricSourceOrder = "settings.lyricSourceOrder"
         static let showsLyricSource = "settings.showsLyricSource"
-        static let usesTTMLLyrics = "settings.usesTTMLLyrics"
         static let lyricsFontSize = "settings.lyricsFontSize"
         static let lyricsFontWeight = "settings.lyricsFontWeight"
         static let lyricsHorizontalInset = "settings.lyricsHorizontalInset"
@@ -283,11 +282,6 @@ final class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(showsLyricSource, forKey: Keys.showsLyricSource) }
     }
 
-    /// 使用 AMLL TTML DB 的歌词（比平台逐字更细，带翻译/和声）。
-    @Published var usesTTMLLyrics: Bool {
-        didSet { UserDefaults.standard.set(usesTTMLLyrics, forKey: Keys.usesTTMLLyrics) }
-    }
-
     /// 给歌词解析用的设置快照。
     var lyricMatchOptions: LyricMatchOptions {
         var order = lyricSourceOrder.compactMap(LyricPlatform.init(rawValue:))
@@ -298,8 +292,7 @@ final class SettingsManager: ObservableObject {
         return LyricMatchOptions(
             enabled: smartLyricMatching,
             preferVerbatim: preferVerbatimLyrics,
-            platforms: order,
-            useTTML: usesTTMLLyrics)
+            platforms: order)
     }
 
     // MARK: - 歌词页外观
@@ -310,7 +303,8 @@ final class SettingsManager: ObservableObject {
     static let lyricsHorizontalInsetRange: ClosedRange<Double> = -96...64
     /// 沉浸页控制栏的上下位置，单位 pt。负值往上、正值往下，
     /// 0 = 默认贴底。只移动控制栏本身，不改变它的高度或字号。
-    static let immersiveControlsOffsetRange: ClosedRange<Double> = -90...110
+    /// 上限只留 24：再往下就把最下面一排按钮推出屏幕了。
+    static let immersiveControlsOffsetRange: ClosedRange<Double> = -90...24
 
     /// 歌词页字号（pt）。只作用于整页歌词；大封面下的歌词窗固定 17pt。
     @Published var lyricsFontSize: Double {
@@ -579,13 +573,15 @@ final class SettingsManager: ObservableObject {
         smartLyricMatching = defaults.object(forKey: Keys.smartLyricMatching) as? Bool ?? true
         preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
         showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
-        usesTTMLLyrics = defaults.object(forKey: Keys.usesTTMLLyrics) as? Bool ?? true
         lyricSourceOrder = defaults.stringArray(forKey: Keys.lyricSourceOrder)
             ?? LyricPlatform.allCases.map(\.rawValue)
         lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 27
         lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.6
         lyricsHorizontalInset = defaults.object(forKey: Keys.lyricsHorizontalInset) as? Double ?? 0
-        immersiveControlsOffset = defaults.object(forKey: Keys.immersiveControlsOffset) as? Double ?? 0
+        let savedOffset = defaults.object(forKey: Keys.immersiveControlsOffset) as? Double ?? 0
+        immersiveControlsOffset = min(
+            max(savedOffset, Self.immersiveControlsOffsetRange.lowerBound),
+            Self.immersiveControlsOffsetRange.upperBound)
         // 旧的「高度倍率」已废除，清掉遗留值，免得下次误读。
         defaults.removeObject(forKey: "settings.immersiveControlsHeight")
         showsCompactLyrics = defaults.object(forKey: Keys.showsCompactLyrics) as? Bool ?? true

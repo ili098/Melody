@@ -750,6 +750,7 @@ struct NowPlayingView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
 
             immersiveControls
         }
@@ -888,15 +889,19 @@ struct NowPlayingView: View {
             )
         }
         .padding(.top, 14)
-        .padding(.bottom, 10)
+        // 页面忽略了安全区，这里必须自己让出 Home Indicator 的高度，
+        // 否则最下面一排按钮会贴着屏幕底边被切掉。
+        .padding(.bottom, 26)
         // 只上下平移，高度与字号不变：用户想把控制栏放在哪就放哪。
         .offset(y: CGFloat(settings.immersiveControlsOffset))
+        // 控制栏先拿高度：歌词那层再怎么长也不能把它挤出屏幕。
+        .layoutPriority(1)
         .accessibilityIdentifier("immersiveControls")
     }
 
     private func immersiveArtworkContent(artworkDimension: CGFloat) -> some View {
         VStack(spacing: 18) {
-            Spacer(minLength: 8)
+            Spacer(minLength: 12)
             Color.clear
                 .frame(width: artworkDimension, height: artworkDimension)
                 // 封面本体画在上面那层 matched-geometry overlay 里（不接收点击），
@@ -911,12 +916,8 @@ struct NowPlayingView: View {
                 CompactMelismaLyrics(onOpen: showImmersiveLyrics)
                     .frame(maxWidth: .infinity)
                     .transition(.opacity)
-            } else {
-                // 只把歌词本身藏掉，不重排版面：占位保持原高度，
-                // 封面尺寸、间距和控制栏位置都跟显示时一模一样。
-                Color.clear.frame(height: 160)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 12)
         }
     }
 
@@ -1559,7 +1560,7 @@ struct NowPlayingView: View {
                 if settings.lyricsAnnotation == .romaji, let romaji = line.romaji {
                     Text(romaji)
                         .font(.system(size: isActive ? 15 : 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.7 : 0.35))
+                        .foregroundStyle(.white.opacity(isActive ? 0.52 : 0.28))
                 }
                 LyricMainText(
                     line: line, isActive: isActive,
@@ -1569,7 +1570,7 @@ struct NowPlayingView: View {
                 if settings.showLyricsTranslation, let translation = line.translation {
                     Text(translation)
                         .font(.system(size: isActive ? 16 : 14, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.7 : 0.35))
+                        .foregroundStyle(.white.opacity(isActive ? 0.52 : 0.28))
                 }
             }
             .multilineTextAlignment(.leading)
@@ -1606,7 +1607,7 @@ struct NowPlayingView: View {
                 if settings.showLyricsTranslation, let translation = line.translation {
                     Text(translation)
                         .font(.system(size: isActive ? 17 : 14, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.72 : 0.3))
+                        .foregroundStyle(.white.opacity(isActive ? 0.52 : 0.28))
                 }
             }
             .multilineTextAlignment(.center)
@@ -2605,7 +2606,7 @@ private struct IOSMinimalLyricsColumn: View {
                 if settings.lyricsAnnotation == .romaji, let romaji = line.romaji {
                     Text(romaji)
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.7 : 0.35))
+                        .foregroundStyle(.white.opacity(isActive ? 0.52 : 0.28))
                         .fixedSize(horizontal: false, vertical: true)
                         .scaleEffect(isActive ? 1.02 : 12.0 / 13.0, anchor: .leading)
                 }
@@ -2621,7 +2622,7 @@ private struct IOSMinimalLyricsColumn: View {
                 if settings.showLyricsTranslation, let translation = line.translation {
                     Text(translation)
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.7 : 0.35))
+                        .foregroundStyle(.white.opacity(isActive ? 0.52 : 0.28))
                         .fixedSize(horizontal: false, vertical: true)
                         .scaleEffect(isActive ? 1.02 : 12.0 / 13.0, anchor: .leading)
                 }

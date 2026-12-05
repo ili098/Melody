@@ -15,7 +15,6 @@ struct ProviderLyric {
     let neteaseResponse: LyricResponse?
     /// 与基准比对后整体平移的秒数，0 表示没动。
     var timeShift: TimeInterval = 0
-    /// 非平台来源的显示名（AMLL TTML）。
     var providerName: String? = nil
 
     var isVerbatim: Bool { format.isVerbatim }
@@ -224,83 +223,6 @@ enum LyricProviders {
 
     private static func base64(_ text: String) -> String {
         Data(text.utf8).base64EncodedString()
-    }
-
-    // MARK: - AMLL TTML
-
-    private static let amllBase = "https://api.amll.dev/v1/lyrics"
-    private static let amllUA = "Kumone (https://github.com/ili098/kumone)"
-
-    /// AMLL TTML DB：先按网易云 id 精确取，没命中再按歌名搜索挑一条。
-    /// TTML 的时间轴比平台逐字更细，而且带翻译/和声标记。
-    static func ttml(track: Track) async -> ProviderLyric? {
-        if let xml = await amllGet("ncmMusicId=\(track.id)") {
-            return makeTTML(xml)
-        }
-        guard let id = await amllSearchID(track), let xml = await amllGet("id=\(id)") else {
-            return nil
-        }
-        return makeTTML(xml)
-    }
-
-    private static func makeTTML(_ xml: String) -> ProviderLyric? {
-        let parsed = LyricsParser.parse(format: .ttml, content: xml)
-        guard !parsed.lines.isEmpty else { return nil }
-        return ProviderLyric(
-            platform: .netease,
-            format: .ttml,
-            lyrics: parsed,
-            rawLRC: LyricsParser.lrcText(from: parsed.lines),
-            neteaseResponse: nil,
-            providerName: "AMLL TTML")
-    }
-
-    private static func amllGet(_ query: String) async -> String? {
-        guard let url = URL(string: "\(amllBase)/get?\(query)") else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        request.setValue(amllUA, forHTTPHeaderField: "User-Agent")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let payload = json["data"] as? [String: Any],
-              let lyrics = payload["lyrics"] as? String,
-              !lyrics.isEmpty else { return nil }
-        return lyrics
-    }
-
-    private static func amllSearchID(_ track: Track) async -> String? {
-        let keyword = ([track.name] + track.artists.map(\.name)).joined(separator: " ")
-        guard !keyword.isEmpty,
-              let encoded = keyword.addingPercentEncoding(withAllowedCharacters: queryAllowed),
-              let url = URL(string: "\(amllBase)/search?q=\(encoded)&pageSize=50") else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        request.setValue(amllUA, forHTTPHeaderField: "User-Agent")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let payload = json["data"] as? [String: Any],
-              let items = payload["items"] as? [[String: Any]] else { return nil }
-
-        var candidates: [LyricCandidate] = []
-        for item in items {
-            guard let identifier = (item["id"] as? Int).map({ String($0) })
-                ?? (item["id"] as? NSNumber).map({ $0.stringValue }) else { continue }
-            let names = (item["musicNames"] as? [String]) ?? []
-            let artist = ((item["artistNames"] as? [String]) ?? []).joined(separator: " / ")
-            let album = (item["albumNames"] as? [String])?.first ?? ""
-            for name in (names.isEmpty ? [track.name] : names) {
-                candidates.append(LyricCandidate(
-                    platform: .netease,
-                    identifier: identifier,
-                    title: name,
-                    artist: artist,
-                    album: album,
-                    durationMS: 0))
-            }
-        }
-        return LyricMatching.pickBest(candidates, for: track)?.identifier
     }
 
     private static func qqDecrypt(_ hex: String) -> String? {

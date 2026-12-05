@@ -27,10 +27,6 @@ struct LyricMatchingSettingsView: View {
                     Text("有逐字时间轴就优先用它，即使来自顺序更靠后的平台。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Toggle("AMLL TTML 歌词", isOn: $settings.usesTTMLLyrics)
-                    Text("从 AMLL TTML DB 取更细的逐字时间轴与翻译，校验版本后替换平台歌词。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
 
