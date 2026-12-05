@@ -162,16 +162,20 @@ struct PlayCountBadge: View {
 }
 
 struct VIPBadge: View {
+    @ObservedObject private var settings = SettingsManager.shared
+
     var body: some View {
-        Text("VIP")
-            .font(.system(size: 8.5, weight: .bold))
-            .foregroundStyle(Theme.accent)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 1)
-            .overlay(
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .stroke(Theme.accent.opacity(0.8), lineWidth: 1)
-            )
+        if settings.showsVipBadge {
+            Text("VIP")
+                .font(.system(size: 8.5, weight: .bold))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .stroke(Theme.accent.opacity(0.8), lineWidth: 1)
+                )
+        }
     }
 }
 

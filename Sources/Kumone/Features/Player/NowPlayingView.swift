@@ -700,10 +700,16 @@ struct NowPlayingView: View {
 
     #if os(iOS)
     private func immersiveCompactLayout(size: CGSize) -> some View {
-        // 大封面原先最多 250pt、只占屏高 30%，在 6.1/6.3 英寸上显得空。
-        // 放到 340pt / 42%，接近 Apple Music 的比例，也仍然给下方歌词和
-        // 控制条留出空间。
-        let artworkDimension = min(size.width - 56, size.height * 0.40, 330)
+        // 大封面原先最多 330pt、只占屏高 40%，在 6.1/6.3 英寸上显得空。
+        // 藏掉歌词窗后没有 160pt 的歌词要留，页边距也收窄，封面接近满宽。
+        let showsCompactLyrics = settings.showsCompactLyrics
+        let horizontalPadding: CGFloat = showsCompactLyrics ? 32 : 16
+        let contentWidth = max(size.width - horizontalPadding * 2, 0)
+        let artworkDimension = min(
+            contentWidth,
+            size.height * (showsCompactLyrics ? 0.40 : 0.54),
+            showsCompactLyrics ? 330 : 400
+        )
         let showsExpandedArtwork = !showLyricsOnMobile && !showQueueOnMobile
 
         return VStack(spacing: 0) {
@@ -740,8 +746,8 @@ struct NowPlayingView: View {
 
             immersiveControls
         }
-        .frame(width: max(size.width - 64, 0))
-        .padding(.horizontal, 32)
+        .frame(width: contentWidth)
+        .padding(.horizontal, horizontalPadding)
         .overlayPreferenceValue(ImmersiveArtworkFramePreferenceKey.self) { frames in
             GeometryReader { proxy in
                 if let compactAnchor = frames[.compact],
@@ -801,9 +807,10 @@ struct NowPlayingView: View {
     }
 
     private var immersiveControls: some View {
-        VStack(spacing: 17) {
+        let scale = CGFloat(settings.immersiveControlsHeight)
+        return VStack(spacing: 17 * scale) {
             NowPlayingScrubber()
-            CompactTransportControls()
+            CompactTransportControls(heightScale: scale)
             CompactSecondaryControls(
                 showsVolumeControl: $showsVolumeControl,
                 showsLyrics: showLyricsOnMobile,
@@ -813,8 +820,8 @@ struct NowPlayingView: View {
                 onOpenSoundEffects: { showSoundEffects = true }
             )
         }
-        .padding(.top, 14)
-        .padding(.bottom, 10)
+        .padding(.top, 14 * scale)
+        .padding(.bottom, 10 * scale)
         .accessibilityIdentifier("immersiveControls")
     }
 
@@ -827,8 +834,11 @@ struct NowPlayingView: View {
                     key: ImmersiveArtworkFramePreferenceKey.self,
                     value: .bounds
                 ) { [.expanded: $0] }
-            CompactMelismaLyrics(onOpen: showImmersiveLyrics)
-                .frame(maxWidth: .infinity)
+            if settings.showsCompactLyrics {
+                CompactMelismaLyrics(onOpen: showImmersiveLyrics)
+                    .frame(maxWidth: .infinity)
+                    .transition(.opacity)
+            }
             Spacer(minLength: 0)
         }
     }
@@ -1668,6 +1678,7 @@ private struct ImmersiveArtworkFramePreferenceKey: PreferenceKey {
 private struct CompactTrackHeader: View {
     @EnvironmentObject private var player: PlayerService
     @EnvironmentObject private var account: AccountStore
+    @ObservedObject private var settings = SettingsManager.shared
     @State private var showAddToPlaylist = false
     @State private var commentsTrack: Track?
     @State private var showPlaybackInfo = false
@@ -1763,6 +1774,34 @@ private struct CompactTrackHeader: View {
                         Divider()
                         #endif
 
+                        Menu {
+                            Picker("控制栏高度", selection: $settings.immersiveControlsHeight) {
+                                Text("特紧凑 · 75%").tag(0.75)
+                                Text("紧凑 · 85%").tag(0.85)
+                                Text("标准 · 100%").tag(1.0)
+                                Text("宽松 · 115%").tag(1.15)
+                                Text("高 · 130%").tag(1.30)
+                                Text("最高 · 145%").tag(1.45)
+                                Text("超大 · 160%").tag(1.60)
+                            }
+                        } label: {
+                            Label(
+                                "控制栏高度 · \(Int((settings.immersiveControlsHeight * 100).rounded()))%",
+                                systemImage: "rectangle.compress.vertical"
+                            )
+                        }
+
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                settings.showsCompactLyrics.toggle()
+                            }
+                        } label: {
+                            Label(
+                                settings.showsCompactLyrics ? "隐藏大封面歌词" : "显示大封面歌词",
+                                systemImage: settings.showsCompactLyrics ? "eye.slash" : "eye"
+                            )
+                        }
+
                         Divider()
 
                         Button {
@@ -1809,13 +1848,15 @@ private struct CompactTrackHeader: View {
 
 private struct CompactTransportControls: View {
     @EnvironmentObject private var player: PlayerService
+    /// 只拉伸触控高度与上下留白，图标字号不变。
+    var heightScale: CGFloat = 1
 
     var body: some View {
         HStack(spacing: 0) {
             Button(action: player.isFMMode ? player.fmTrash : player.previous) {
                 Image(systemName: player.isFMMode ? "trash" : "backward.fill")
                     .font(.system(size: 25, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .frame(maxWidth: .infinity, minHeight: 58 * heightScale)
             }
             .accessibilityLabel(player.isFMMode ? "不喜欢" : "上一首")
 
@@ -1830,7 +1871,7 @@ private struct CompactTransportControls: View {
                         .opacity(player.isPlaying ? 0 : 1)
                 }
                 .font(.system(size: 36, weight: .bold))
-                .frame(maxWidth: .infinity, minHeight: 64)
+                .frame(maxWidth: .infinity, minHeight: 64 * heightScale)
                 .contentShape(Rectangle())
                 .animation(nil, value: player.isPlaying)
             }
@@ -1839,7 +1880,7 @@ private struct CompactTransportControls: View {
             Button(action: player.next) {
                 Image(systemName: "forward.fill")
                     .font(.system(size: 25, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .frame(maxWidth: .infinity, minHeight: 58 * heightScale)
             }
             .accessibilityLabel("下一首")
         }

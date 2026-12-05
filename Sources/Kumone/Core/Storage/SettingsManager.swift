@@ -130,6 +130,9 @@ final class SettingsManager: ObservableObject {
         static let lyricsFontSize = "settings.lyricsFontSize"
         static let lyricsFontWeight = "settings.lyricsFontWeight"
         static let lyricsHorizontalInset = "settings.lyricsHorizontalInset"
+        static let immersiveControlsHeight = "settings.immersiveControlsHeight"
+        static let showsCompactLyrics = "settings.showsCompactLyrics"
+        static let showsVipBadge = "settings.showsVipBadge"
         static let volume = "settings.volume"
         static let fmMode = "settings.fmMode"
         static let autoCheckUpdates = "settings.autoCheckUpdates"
@@ -258,6 +261,9 @@ final class SettingsManager: ObservableObject {
     static let lyricsFontWeightRange: ClosedRange<Double> = 0...1
     /// 负值把整页歌词往左推，正值两侧一起收窄。
     static let lyricsHorizontalInsetRange: ClosedRange<Double> = -96...64
+    /// 沉浸页控制栏高度倍率，1 = 标准。只影响纵向间距和播放键的触控高度，
+    /// 图标本身不缩放。
+    static let immersiveControlsHeightRange: ClosedRange<Double> = 0.75...1.6
 
     /// 歌词页字号（pt）。只作用于整页歌词；大封面下的歌词窗固定 17pt。
     @Published var lyricsFontSize: Double {
@@ -304,6 +310,33 @@ final class SettingsManager: ObservableObject {
             }
             UserDefaults.standard.set(clamped, forKey: Keys.lyricsFontWeight)
         }
+    }
+
+    /// 沉浸页底部控制栏的高度倍率。播放键与上下留白一起伸缩，
+    /// 图标大小保持不变，所以 1.6 也不会显得笨重。
+    @Published var immersiveControlsHeight: Double {
+        didSet {
+            let clamped = min(
+                max(immersiveControlsHeight, Self.immersiveControlsHeightRange.lowerBound),
+                Self.immersiveControlsHeightRange.upperBound
+            )
+            guard clamped == immersiveControlsHeight else {
+                immersiveControlsHeight = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Keys.immersiveControlsHeight)
+        }
+    }
+
+    /// 大封面（竖屏沉浸页）下方那条歌词窗是否显示。关掉后封面会放大，
+    /// 占掉原本留给歌词的高度。
+    @Published var showsCompactLyrics: Bool {
+        didSet { UserDefaults.standard.set(showsCompactLyrics, forKey: Keys.showsCompactLyrics) }
+    }
+
+    /// 全局 VIP 角标开关。只影响「VIP」小角标，不影响歌曲的可播性判断。
+    @Published var showsVipBadge: Bool {
+        didSet { UserDefaults.standard.set(showsVipBadge, forKey: Keys.showsVipBadge) }
     }
 
     /// 所有非云盘歌曲都走 LX 音源，灰歌不再需要单独的「解锁」开关。
@@ -499,6 +532,9 @@ final class SettingsManager: ObservableObject {
         lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 27
         lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.6
         lyricsHorizontalInset = defaults.object(forKey: Keys.lyricsHorizontalInset) as? Double ?? 0
+        immersiveControlsHeight = defaults.object(forKey: Keys.immersiveControlsHeight) as? Double ?? 1
+        showsCompactLyrics = defaults.object(forKey: Keys.showsCompactLyrics) as? Bool ?? true
+        showsVipBadge = defaults.object(forKey: Keys.showsVipBadge) as? Bool ?? true
         autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
         showDesktopLyrics = defaults.object(forKey: Keys.desktopLyrics) as? Bool ?? false
         #if os(macOS)

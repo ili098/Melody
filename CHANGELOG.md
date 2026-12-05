@@ -7,6 +7,30 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.52 - 2026-12-05
+
+### Added
+
+- The immersive page's "more" menu has a control-bar height picker (75%–160%): only vertical spacing and the transport buttons' touch height scale, glyphs keep their size.
+- The lyrics window under the expanded artwork can be hidden from the same menu or Settings; the artwork grows into the freed height.
+- Settings has a global "Show VIP badge" switch. Turning it off hides every VIP tag without changing playability.
+
+### Fixed
+
+- 0.3.51 did not compile on either platform: `JSValue` has no `isFunction`, and the response payload mixed `String?` with `NSNull`. Both are fixed.
+
+---
+
+### 新增
+
+- 沉浸页「更多」菜单新增控制栏高度档位（75%–160%），只拉伸纵向间距和播放键的触控高度，图标大小不变。
+- 大封面下方的歌词窗可在同一菜单或设置里隐藏，封面会放大占满空出来的高度。
+- 设置新增「显示 VIP 标识」全局开关，关闭后所有 VIP 角标都不再显示，不影响可播性判断。
+
+### 修复
+
+- 0.3.51 双端都没编过：`JSValue` 没有 `isFunction`，响应回调里 `String?` 与 `NSNull` 混用；两处已修。
+
 ## 0.3.51 - 2026-12-05
 
 ### Fixed

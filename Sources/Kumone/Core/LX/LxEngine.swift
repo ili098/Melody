@@ -75,7 +75,7 @@ final class LxEngine {
         )
         try throwIfFailed("preload 执行失败")
 
-        guard let setup = context.objectForKeyedSubscript("lx_setup"), setup.isFunction else {
+        guard let setup = context.objectForKeyedSubscript("lx_setup"), setup.isObject else {
             throw LxError.runtimeUnavailable
         }
         // lx_setup 会在内部 delete 自己，整份 preload 只能装一次。
@@ -477,11 +477,10 @@ final class LxEngine {
     }
 
     private func deliverResponse(requestKey: String, error: String?, response: [String: Any]?) {
-        callNative("response", payload: [
-            "requestKey": requestKey,
-            "error": error ?? NSNull(),
-            "response": response ?? NSNull(),
-        ])
+        var payload: [String: Any] = ["requestKey": requestKey]
+        payload["error"] = error ?? NSNull()
+        payload["response"] = response ?? NSNull()
+        callNative("response", payload: payload)
     }
 
     private static func formEncode(_ form: [String: Any]) -> String {
