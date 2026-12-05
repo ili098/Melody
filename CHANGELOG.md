@@ -7,6 +7,36 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.45 - 2026-12-05
+
+### Fixed
+
+- **iOS**: the immersive lyrics no longer run ahead of the music. The renderer was fed "the user pressed play" instead of the player's actual `timeControlStatus`, so on a stalled stream the words kept wiping while nothing was audible — which also made the next line look pre-highlighted. The clock now freezes while buffering, and a 10-second watchdog pauses playback and says why when no audio arrives.
+- **iOS / macOS**: file-size probing fires HEAD and a byte-range request in parallel with a 4-second timeout, so 播放信息 no longer sits on 探测中 for up to sixteen seconds; a CDN that answers neither now shows 未知.
+- **iOS / macOS**: automatic source switching and quality downgrades are announced with a toast the moment they happen, instead of only being visible inside 播放信息.
+- **iOS**: LX source ordering no longer fights the long-press menu — reordering is the 排序 button plus the drag handle, and the context menu dropped 上移 / 下移.
+- **iOS**: a script that throws while loading now reports the real exception immediately instead of waiting ten seconds and claiming 初始化超时.
+
+### Improved
+
+- **iOS**: swiping the lyrics sideways reaches the comments page again — MelismaKit's vertical pan recogniser no longer swallows horizontal drags, and cloud-disk tracks can open comments too.
+- **iOS**: the immersive cover is larger (up to 340 pt / 42% of the screen height), and the three-line lyric preview under it now uses the same per-word karaoke renderer as the full lyric page.
+
+---
+
+### 修复
+
+- **iOS**：沉浸页歌词不再跑到音乐前面。之前喂给渲染器的是「用户按了播放」，而不是播放器真实的 `timeControlStatus`——音频流卡住时字还在扫、歌却没响，下一行也因此看起来提前高亮。现在缓冲时时钟直接冻结，另有 10 秒看门狗：一直没声音就暂停并说明原因。
+- **iOS / macOS**：文件大小探测改为 HEAD 与 Range 请求并行、4 秒超时，播放信息不会再卡在「探测中…」十几秒；两个请求都不回的 CDN 直接显示「未知」。
+- **iOS / macOS**：自动换源和音质降档发生时立刻用 toast 提示，不用点进播放信息才发现。
+- **iOS**：LX 音源排序不再和长按菜单打架——排序统一走右上角「排序」加拖动把手，长按菜单去掉了「上移 / 下移」。
+- **iOS**：脚本加载时抛错会立刻报出真实异常，而不是干等十秒说「初始化超时」。
+
+### 改进
+
+- **iOS**：歌词页可以左右滑动进评论区了——MelismaKit 的纵向拖动手势不再吞掉水平滑动，云盘歌曲也能打开评论。
+- **iOS**：沉浸页封面放大到最多 340pt / 屏高 42%，封面下方那三行歌词改用与全屏歌词相同的逐字渲染。
+
 ## 0.3.44 - 2026-12-05
 
 ### Added

@@ -216,7 +216,7 @@ struct LxSourcesView: View {
 
     private var sortHint: String {
         #if os(iOS)
-        return isSorting ? "拖动右侧把手排序" : "长按一行进入排序"
+        return isSorting ? "拖右侧把手调顺序" : "点右上角「排序」可拖动"
         #else
         return "直接拖动一行排序"
         #endif
@@ -278,12 +278,6 @@ struct LxSourcesView: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         #if os(iOS)
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.35).onEnded { _ in
-                guard !isSorting else { return }
-                withAnimation(AppAnimation.standard) { editMode = .active }
-            }
-        )
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
                 delete(script)
@@ -293,16 +287,9 @@ struct LxSourcesView: View {
         }
         #endif
         .contextMenu {
-            Button {
-                store.move(id: script.id, delta: -1)
-            } label: {
-                Label("上移", systemImage: "arrow.up")
-            }
-            Button {
-                store.move(id: script.id, delta: 1)
-            } label: {
-                Label("下移", systemImage: "arrow.down")
-            }
+            // 不在这里放「上移 / 下移」：iOS 长按行会弹这个菜单，和拖动
+            // 排序的手势撞在一起，看起来就是「长按一下行自己跑了」。
+            // 顺序统一交给拖动，菜单只留启停和删除。
             Button {
                 store.setEnabled(!script.enabled, id: script.id)
                 LxPlaybackService.shared.invalidateEngines()
@@ -412,7 +399,8 @@ struct LxSourcesView: View {
             }
             let script = try store.add(raw: text, fileName: url.lastPathComponent)
             LxPlaybackService.shared.invalidateEngines()
-            showToast("已导入：\(script.name)")
+            let isFirst = store.enabledScripts.first?.id == script.id
+            showToast(isFirst ? "已导入：\(script.name)（第 1 顺位）" : "已导入：\(script.name)")
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

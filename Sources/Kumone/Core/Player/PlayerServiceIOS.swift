@@ -171,12 +171,24 @@ final class PlayerService: ObservableObject {
 
     private let engine = AVPlayer()
     private var lastPlaybackCheckpoint = ContinuousClock.now
+    /// 播放启动后盯着「是否真的出声」。见 `armStallWatchdog`。
+    private var stallWatchdog: Task<Void, Never>?
 
     /// Live playback position straight from the player, for smooth per-frame
     /// karaoke highlighting (the published `progress` is intentionally coarse).
     var livePlaybackTime: TimeInterval {
         let t = engine.currentTime().seconds
         return t.isFinite ? t : progress
+    }
+
+    /// 真的在出声，而不只是「用户按了播放」。
+    ///
+    /// `isPlaying` 是意图：点播放就置 true，哪怕音频流还卡在
+    /// `.waitingToPlayAtSpecifiedRate`。歌词、频谱这类跟着媒体时间走的东西
+    /// 必须看 `timeControlStatus`——否则网络卡住时，画面会按墙钟自己往前跑，
+    /// 看起来就是「歌词在逐字，歌却没响」。
+    var isAudiblyPlaying: Bool {
+        isPlaying && engine.timeControlStatus == .playing
     }
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
@@ -411,12 +423,15 @@ final class PlayerService: ObservableObject {
         } else {
             engine.play()
             isPlaying = true
+            armStallWatchdog(generation: resolveGeneration)
             scrobbleStartIfNeeded()
         }
         NowPlayingManager.shared.updateElapsed(progress, rate: isPlaying ? 1 : 0)
     }
 
     func pause() {
+        stallWatchdog?.cancel()
+        stallWatchdog = nil
         engine.pause()
         isPlaying = false
         AudioSpectrum.shared.reset()
@@ -840,7 +855,7 @@ final class PlayerService: ObservableObject {
                     isTrial = false
                     PlaybackDiagnostics.shared.resolved(
                         trackID: track.id, route: .lx, script: lx.scriptName,
-                        quality: lx.quality, url: lx.url
+                        quality: lx.quality, degraded: lx.degraded, url: lx.url
                     )
                     let result = await loadResolvedURL(
                         track,
@@ -1157,6 +1172,7 @@ final class PlayerService: ObservableObject {
         }
         if isPlaying {
             engine.play()
+            armStallWatchdog(generation: generation)
             scrobbleStartIfNeeded()
         }
 
@@ -1208,6 +1224,30 @@ final class PlayerService: ObservableObject {
     private func itemBecameReady(generation: Int) {
         guard generation == resolveGeneration else { return }
         consecutiveFailures = 0
+    }
+
+    /// 音频流卡在 `.waitingToPlayAtSpecifiedRate` 时，`isPlaying` 仍是 true：
+    /// 界面显示在播、时长停在 0:00，而歌词会按墙钟自己往下走。10 秒还没
+    /// 有任何进度就当作加载失败——暂停并把原因写进播放信息，别让用户对着
+    /// 一个「正在播放」的假象。
+    private func armStallWatchdog(generation: Int) {
+        stallWatchdog?.cancel()
+        stallWatchdog = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard let self, !Task.isCancelled else { return }
+            guard self.isPlaying, generation == self.resolveGeneration else { return }
+            let seconds = self.engine.currentTime().seconds
+            guard !(seconds.isFinite && seconds > 0.3) else { return }
+            let trackID = self.currentTrack?.id
+            self.pause()
+            if let trackID {
+                PlaybackDiagnostics.shared.failed(
+                    trackID: trackID,
+                    reason: String(localized: "音频流加载超时：10 秒内没有收到任何音频数据")
+                )
+            }
+            ToastCenter.shared.show(String(localized: "音频加载超时，已暂停"))
+        }
     }
 
     /// An upstream stream or a cached file failed. The song gets one reload,

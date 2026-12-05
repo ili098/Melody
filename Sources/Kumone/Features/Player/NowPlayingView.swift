@@ -700,7 +700,10 @@ struct NowPlayingView: View {
 
     #if os(iOS)
     private func immersiveCompactLayout(size: CGSize) -> some View {
-        let artworkDimension = min(size.width - 112, size.height * 0.3, 250)
+        // 大封面原先最多 250pt、只占屏高 30%，在 6.1/6.3 英寸上显得空。
+        // 放到 340pt / 42%，接近 Apple Music 的比例，也仍然给下方歌词和
+        // 控制条留出空间。
+        let artworkDimension = min(size.width - 72, size.height * 0.42, 340)
         let showsExpandedArtwork = !showLyricsOnMobile && !showQueueOnMobile
 
         return VStack(spacing: 0) {
@@ -825,7 +828,7 @@ struct NowPlayingView: View {
                     value: .bounds
                 ) { [.expanded: $0] }
             MiniLyricsView(onOpen: showImmersiveLyrics)
-                .frame(maxWidth: .infinity, maxHeight: 96)
+                .frame(maxWidth: .infinity, maxHeight: 118)
             Spacer(minLength: 0)
         }
     }
@@ -2886,13 +2889,29 @@ struct MiniLyricsView: View {
 
     @ViewBuilder
     private func line(_ line: LyricLine?, emphasized: Bool) -> some View {
-        Text(line?.text.isEmpty == false ? line!.text : " ")
-            .font(.system(size: emphasized ? 17 : 14, weight: emphasized ? .bold : .medium))
-            .foregroundStyle(.white.opacity(emphasized ? 1 : 0.45))
-            .lineLimit(1)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 28)
-            .id(line?.id)
-            .transition(.opacity.combined(with: .move(edge: .bottom)))
+        if emphasized, let line, let words = line.words, !words.isEmpty {
+            // 大封面下的当前行跟沉浸页用同一套逐字逻辑：KaraokeLyricLine
+            // 自己挂 display link 读播放时间，高亮和声音是对齐的，也不会
+            // 因为外层 SwiftUI 刷新把整行重排。
+            KaraokeLyricLine(
+                line: line,
+                words: words,
+                size: 17,
+                weight: .bold,
+                alignment: .center,
+                playing: player.isAudiblyPlaying
+            )
+            .frame(maxWidth: .infinity)
+            .id(line.id)
+        } else {
+            Text(line?.text.isEmpty == false ? line!.text : " ")
+                .font(.system(size: emphasized ? 17 : 14, weight: emphasized ? .bold : .medium))
+                .foregroundStyle(.white.opacity(emphasized ? 1 : 0.45))
+                .lineLimit(1)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 28)
+                .id(line?.id)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
     }
 }

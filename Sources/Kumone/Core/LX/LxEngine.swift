@@ -17,6 +17,10 @@ final class LxEngine {
 
     private let context: JSContext
     private var sources: [String: LxSourceInfo] = [:]
+    /// 脚本执行时抛出的第一个异常。设置了 exceptionHandler 之后
+    /// `context.exception` 永远是 nil，异常会被静默吞掉，最后只表现为
+    /// 「初始化超时」——把原文留下来，报错才有意义。
+    private var lastException: String?
 
     private var initContinuation: CheckedContinuation<[LxSourceInfo], Error>?
     private var pending: [String: CheckedContinuation<String, Error>] = [:]
@@ -27,8 +31,10 @@ final class LxEngine {
         self.script = script
         self.context = context
 
-        context.exceptionHandler = { _, exception in
-            print("[LX] JS 异常: \(exception?.toString() ?? "unknown")")
+        context.exceptionHandler = { [weak self] _, exception in
+            let text = exception?.toString() ?? "unknown"
+            print("[LX] JS 异常: \(text)")
+            self?.lastException = text
         }
 
         installBridges()
@@ -47,7 +53,11 @@ final class LxEngine {
     }
 
     /// 加载脚本并等它上报 inited。
-    func load(timeout: TimeInterval = 10) async throws -> [LxSourceInfo] {
+    ///
+    /// 超时给 6 秒：脚本初始化只是本地代码 + 一两次网络请求，正常几百毫秒
+    /// 就完成了。等太久只会让用户以为「导入的音源没用」。
+    func load(timeout: TimeInterval = 6) async throws -> [LxSourceInfo] {
+        lastException = nil
         context.evaluateScript("lx.currentScriptInfo = lxCurrentScriptInfo;")
 
         let result = context.evaluateScript(script.raw, withSourceURL: URL(fileURLWithPath: "\(script.name).js"))
@@ -57,10 +67,25 @@ final class LxEngine {
         }
         _ = result
 
+        // 脚本顶层如果直接抛错，异常在 exceptionHandler 里，inited 永远不会来。
+        // 立刻把原文抛出去，而不是干等 6 秒再说「超时」。
+        if let lastException {
+            throw LxError.scriptLoadFailed(Self.cleanException(lastException))
+        }
+
         let list = try await waitInited(timeout: timeout)
         guard !list.isEmpty else { throw LxError.noSource }
         sources = Dictionary(uniqueKeysWithValues: list.map { ($0.platform, $0) })
         return list
+    }
+
+    /// JSC 的异常串通常带 `Error: ` 前缀和一行堆栈，界面上只留第一行。
+    private static func cleanException(_ text: String) -> String {
+        let firstLine = text.split(separator: "\n").first.map(String.init) ?? text
+        if firstLine.hasPrefix("Error: ") {
+            return String(firstLine.dropFirst("Error: ".count))
+        }
+        return firstLine
     }
 
     func supports(_ platform: String) -> Bool {
@@ -151,7 +176,9 @@ final class LxEngine {
                 let type = dict["type"] as? String ?? "music"
                 guard type == "music" else { continue }
                 let actions = dict["actions"] as? [String] ?? ["musicUrl"]
-                let qualities = dict["qualitys"] as? [String] ?? []
+                let qualities = (dict["qualitys"] as? [String])
+                    ?? (dict["qualities"] as? [String])
+                    ?? []
                 list.append(
                     LxSourceInfo(
                         platform: platform,
@@ -179,7 +206,12 @@ final class LxEngine {
             initContinuation = continuation
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
                 Task { @MainActor in
-                    self?.finishInit(.failure(LxError.scriptLoadFailed("初始化超时")))
+                    guard let self else { return }
+                    // 等的时候脚本可能已经出错（异步回调里抛的），
+                    // 那就报真实原因，别一律说「超时」。
+                    let message = self.lastException.map(Self.cleanException)
+                        ?? "初始化超时：脚本没有上报 inited"
+                    self.finishInit(.failure(LxError.scriptLoadFailed(message)))
                 }
             }
         }

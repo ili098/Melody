@@ -44,17 +44,24 @@ final class LxScriptStore: ObservableObject, @unchecked Sendable {
         }
         load()
         let script = LxScript.make(raw: text, fileName: fileName, order: (scripts.map(\.order).max() ?? -1) + 1)
-        // 同名脚本覆盖，跟 LX 桌面版一致
+        // 同名脚本覆盖，跟 LX 桌面版一致：保留它原来的 id 和顺位。
         if let index = scripts.firstIndex(where: { $0.name == script.name }) {
             var replacement = script
             replacement.id = scripts[index].id
             replacement.order = scripts[index].order
             scripts[index] = replacement
         } else {
-            scripts.append(script)
+            // 新导入的排到最前：用户刚选它，多半就是想先用它。
+            // 排在队尾再让人自己去翻排序，是「导入了却不知道有没有生效」的来源。
+            for i in scripts.indices { scripts[i].order += 1 }
+            var fresh = script
+            fresh.order = 0
+            scripts.insert(fresh, at: 0)
         }
         persist()
-        return script
+        // 同名覆盖时 store 里保留的是旧 id，返回列表里的那一份，
+        // 调用方拿到的 id 才和界面/音源链一致。
+        return scripts.first(where: { $0.name == script.name }) ?? script
     }
 
     func remove(id: String) {

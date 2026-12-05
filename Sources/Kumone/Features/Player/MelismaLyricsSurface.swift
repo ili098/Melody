@@ -23,6 +23,11 @@ final class MelismaLyricsModel: ObservableObject {
     /// 两次都走 reload 会让同一份文档装两遍，旧图层叠在新图层下面就是鬼影。
     private var installedTrackKey: String?
 
+    /// MelismaKit 自带的 pan 只用来纵向浏览歌词，但它会把手势全部吃掉，
+    /// 外层「左滑看评论」的 TabView 就再也收不到水平拖动。用一个 delegate
+    /// 把水平方向的 pan 放回给分页器。
+    private let panGate = VerticalPanGate()
+
     var onSeek: ((TimeInterval) -> Void)? {
         didSet {
             lyricsView.onSeek = { [weak self] time in
@@ -60,6 +65,18 @@ final class MelismaLyricsModel: ObservableObject {
         config.fpsCap = 0
         lyricsView.configuration = config
         lyricsView.automaticDisplayUpdates = true
+        relaxHorizontalDrag()
+    }
+
+    /// 让横向拖动穿透给外层分页器（歌词 / 评论）。
+    ///
+    /// 渲染器在 init 里就装好了自己的 `UIPanGestureRecognizer`，它只读
+    /// `translation.y`，却会吞掉所有方向的拖动。把 delegate 换成只允许
+    /// 纵向开始的那个，水平手势就会失败并让给 TabView。
+    private func relaxHorizontalDrag() {
+        for case let pan as UIPanGestureRecognizer in lyricsView.gestureRecognizers ?? [] {
+            pan.delegate = panGate
+        }
     }
 
     /// 订阅播放器时钟。MelismaKit 自己会在两次采样之间做有界插值，
@@ -73,10 +90,7 @@ final class MelismaLyricsModel: ObservableObject {
         player.clock.$progress
             .sink { [weak self, weak player] _ in
                 guard let self, let player else { return }
-                _ = self.lyricsView.synchronize(
-                    time: player.livePlaybackTime,
-                    playing: player.isPlaying
-                )
+                self.push(player)
             }
             .store(in: &cancellables)
 
@@ -84,14 +98,32 @@ final class MelismaLyricsModel: ObservableObject {
         // progress 不再变化，渲染器仍以为在播放，逐字高亮会自己往前走。
         player.$isPlaying
             .removeDuplicates()
-            .sink { [weak self, weak player] playing in
+            .sink { [weak self, weak player] _ in
                 guard let self, let player else { return }
-                _ = self.lyricsView.synchronize(
-                    time: player.livePlaybackTime,
-                    playing: playing
-                )
+                self.push(player)
             }
             .store(in: &cancellables)
+
+        // 缓冲同样要同步。AVPlayer 卡在 waiting 时 `isPlaying` 还是 true，
+        // 但音频一个字节都没出来；如果只按 isPlaying 喂时钟，渲染器会继续
+        // 用宿主时间外推——歌词逐字往前跑、歌却不响。isBuffering 一变就
+        // 把「事实上的播放状态」推过去，让高亮停在原地。
+        player.$isBuffering
+            .removeDuplicates()
+            .sink { [weak self, weak player] _ in
+                guard let self, let player else { return }
+                self.push(player)
+            }
+            .store(in: &cancellables)
+    }
+
+    /// 只喂采样，不做插值。`isAudiblyPlaying` 才是「有没有声音」，
+    /// 不是用户按没按过播放键。
+    private func push(_ player: PlayerService) {
+        _ = lyricsView.synchronize(
+            time: player.livePlaybackTime,
+            playing: player.isAudiblyPlaying
+        )
     }
 
     func unbind() {
@@ -122,7 +154,7 @@ final class MelismaLyricsModel: ObservableObject {
 
         // 一律读实时位置，别用 0.2 秒粗采样，否则装载时先偏一次。
         let time = PlayerService.shared.livePlaybackTime
-        let playing = PlayerService.shared.isPlaying
+        let playing = PlayerService.shared.isAudiblyPlaying
 
         guard let lyrics, !lyrics.isEmpty else {
             lyricsView.clear(time: time, playing: playing)
@@ -243,6 +275,16 @@ struct MelismaLyricsSurface: View {
             .onChange(of: player.lyrics) { lyrics in
                 model.reload(lyrics, duration: player.duration)
             }
+    }
+}
+
+/// 只放行纵向拖动的 pan；横向的交还给外层 TabView（歌词 ↔ 评论）。
+private final class VerticalPanGate: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
+              let view = pan.view else { return true }
+        let velocity = pan.velocity(in: view)
+        return abs(velocity.y) >= abs(velocity.x)
     }
 }
 #endif

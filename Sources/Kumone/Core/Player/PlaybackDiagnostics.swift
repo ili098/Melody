@@ -65,9 +65,14 @@ final class PlaybackDiagnostics: ObservableObject {
         var failure: String?
         var isTrial = false
         var probed = false
+        /// 解析链路自己给出的降档结论。LX 取流时就知道档位掉没掉，
+        /// 有它就不必靠 `servedQuality` 反推——官方接口经常不回 level，
+        /// 反推会得出「没降质」，用户却听得出差别。
+        var explicitDegraded: Bool?
 
         /// 实际档位低于设置里的偏好。
         var degraded: Bool {
+            if let explicitDegraded { return explicitDegraded }
             guard let served = Self.rank(servedQuality),
                   let wanted = Self.rank(requestedQuality)
             else { return false }
@@ -137,19 +142,26 @@ final class PlaybackDiagnostics: ObservableObject {
         size: Int? = nil,
         bitrate: Int? = nil,
         format: String? = nil,
+        degraded: Bool? = nil,
         url: URL?
     ) {
         guard var current = report, current.trackID == trackID else { return }
         current.route = route
         current.scriptName = script
         current.servedQuality = quality
+        if let degraded { current.explicitDegraded = degraded }
         if let size, size > 0 { current.byteSize = size }
         if let bitrate, bitrate > 0 { current.bitrate = bitrate }
         if let format, !format.isEmpty { current.format = format.uppercased() }
         current.host = url?.host
         current.failure = nil
         report = current
-        if let url { probe(url, for: current.id) }
+        announce(current)
+        // 接口已经给了大小就不再发请求；只缺格式也值得探一次，
+        // 但要在后台做，不能挡着播放。
+        if let url, current.byteSize == nil || current.format == nil {
+            probe(url, for: current.id)
+        }
     }
 
     func failed(trackID: Int, reason: String) {
@@ -173,6 +185,43 @@ final class PlaybackDiagnostics: ObservableObject {
     func reprobe() {
         guard let current = report, let url = lastURL else { return }
         probe(url, for: current.id)
+    }
+
+    // MARK: - 提示
+
+    /// 已经提示过的报告，避免每次视图刷新都弹一次。
+    private var announcedReportID: String?
+
+    /// 换源 / 降质要当场告诉用户，而不是等他点进「播放信息」才发现。
+    private func announce(_ report: Report) {
+        guard announcedReportID != report.id else { return }
+        var notes: [String] = []
+        if report.switchedSource {
+            notes.append(String(localized: "已自动换源"))
+        }
+        if report.degraded {
+            let served = Self.shortQuality(report.servedQuality) ?? "更低音质"
+            notes.append(String(localized: "音质降为 \(served)"))
+        }
+        guard !notes.isEmpty else { return }
+        announcedReportID = report.id
+        ToastCenter.shared.show(notes.joined(separator: " · "))
+    }
+
+    private static func shortQuality(_ quality: String?) -> String? {
+        switch quality?.lowercased() {
+        case "standard", "128k": return "128k"
+        case "higher", "192k": return "192k"
+        case "exhigh", "320k": return "320k"
+        case "lossless", "flac": return "FLAC"
+        case "hires", "flac24bit": return "FLAC 24bit"
+        case "jymaster", "master": return "母带"
+        case "sky": return "沉浸环绕"
+        case "jyeffect": return "沉浸环绕"
+        case "atmos": return "杜比全景声"
+        case "atmos_plus": return "杜比全景声 Plus"
+        default: return nil
+        }
     }
 
     // MARK: - 大小探测
@@ -206,10 +255,22 @@ final class PlaybackDiagnostics: ObservableObject {
     }
 
     private static func fetchInfo(_ url: URL) async -> ProbeInfo {
+        // HEAD 和 Range 一起发：有的 CDN 对 HEAD 直接挂起等超时，串行做
+        // 最坏要等两个超时。并行之后最多一个超时的时间。
+        async let headInfo = headProbe(url)
+        async let rangeInfo = rangeProbe(url)
+        let (head, range) = await (headInfo, rangeInfo)
+        var info = ProbeInfo()
+        info.size = head.size ?? range.size
+        info.mime = head.mime ?? range.mime
+        return info
+    }
+
+    private static func headProbe(_ url: URL) async -> ProbeInfo {
         var info = ProbeInfo()
         var head = URLRequest(url: url)
         head.httpMethod = "HEAD"
-        head.timeoutInterval = 8
+        head.timeoutInterval = 4
         if let (_, response) = try? await URLSession.shared.data(for: head),
            let http = response as? HTTPURLResponse {
             if http.expectedContentLength > 0 {
@@ -217,20 +278,25 @@ final class PlaybackDiagnostics: ObservableObject {
             }
             info.mime = http.mimeType
         }
-        // 有的 CDN 不支持 HEAD，退化成 Range: bytes=0-0，从 Content-Range 读总长。
-        if info.size == nil {
-            var range = URLRequest(url: url)
-            range.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-            range.timeoutInterval = 8
-            if let (_, response) = try? await URLSession.shared.data(for: range),
-               let http = response as? HTTPURLResponse {
-                if let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
-                   let total = contentRange.split(separator: "/").last,
-                   let bytes = Int(total.trimmingCharacters(in: .whitespaces)) {
-                    info.size = bytes
-                }
-                if info.mime == nil { info.mime = http.mimeType }
+        return info
+    }
+
+    private static func rangeProbe(_ url: URL) async -> ProbeInfo {
+        var info = ProbeInfo()
+        var range = URLRequest(url: url)
+        range.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        range.timeoutInterval = 4
+        if let (_, response) = try? await URLSession.shared.data(for: range),
+           let http = response as? HTTPURLResponse {
+            let contentRange = http.value(forHTTPHeaderField: "Content-Range")
+            let total = contentRange?.split(separator: "/").last
+            if let total, let bytes = Int(total.trimmingCharacters(in: .whitespaces)), bytes > 0 {
+                info.size = bytes
+            } else if http.expectedContentLength > 0, http.statusCode == 200 {
+                // 服务器忽略了 Range，直接回了整个文件。
+                info.size = Int(http.expectedContentLength)
             }
+            info.mime = http.mimeType
         }
         return info
     }

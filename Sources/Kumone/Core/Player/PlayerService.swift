@@ -226,6 +226,10 @@ final class PlayerService: ObservableObject {
         let t = engine.position(of: activeDeck)
         return t.isFinite ? t : progress
     }
+
+    /// 桌面端的 deck 在暂停/未装载时本来就不前进，不需要再区分
+    /// 「按了播放」和「真的在出声」；保留同名接口让共享视图能编译。
+    var isAudiblyPlaying: Bool { isPlaying }
     private var resolveGeneration = 0
     private var sourceTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
@@ -1076,7 +1080,7 @@ final class PlayerService: ObservableObject {
                 let ext = lx.url.pathExtension.isEmpty ? "mp3" : lx.url.pathExtension.lowercased()
                 PlaybackDiagnostics.shared.resolved(
                     trackID: track.id, route: .lx, script: lx.scriptName,
-                    quality: lx.quality, url: lx.url
+                    quality: lx.quality, degraded: lx.degraded, url: lx.url
                 )
                 return ResolvedSource(
                     url: lx.url,

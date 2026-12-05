@@ -6,7 +6,7 @@ struct SongCommentsMenuButton: View {
     var showsIcons = false
     let action: () -> Void
 
-    static func isAvailable(for track: Track) -> Bool { track.id > 0 && !track.isCloud }
+    static func isAvailable(for track: Track) -> Bool { track.id > 0 }
 
     var body: some View {
         if Self.isAvailable(for: track) {
