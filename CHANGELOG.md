@@ -7,6 +7,18 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.51 - 2026-12-05
+
+### Fixed
+
+- Custom sources now run on LX Music's official `user-api-preload.js` instead of a hand-written `lx` object: `lx` is frozen like upstream, `Function.prototype.toString` is disguised, `eval` / `Function` are disabled, `lx.request` parses bodies the same way, and `utils.crypto` / `utils.buffer` return the same types. Scripts that refused to initialise on an "unknown environment" now load.
+
+---
+
+### 修复
+
+- 自定义音源改用 LX Music 官方的 `user-api-preload.js` 运行，不再自己拼一个 `lx` 对象：`lx` 与上游一样被冻结、`Function.prototype.toString` 做了伪装、`eval` / `Function` 被禁用，`lx.request` 的响应体解析、`utils.crypto` / `utils.buffer` 的返回类型也与官方一致。之前判定「环境异常」而拒绝初始化的脚本现在能正常加载。
+
 ## 0.3.50 - 2026-12-05
 
 ### Added

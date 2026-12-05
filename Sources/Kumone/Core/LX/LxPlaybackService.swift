@@ -208,28 +208,34 @@ final class LxPlaybackService {
         let seconds = max(0, track.durationMS / 1000)
         let interval = String(format: "%02d:%02d", seconds / 60, seconds % 60)
         let singer = track.artists.map(\.name).joined(separator: " / ")
+        // 脚本里的 musicInfo 结构与 LX 的 WyMusicInfo 对齐：id 是
+        // `wy_<songmid>`，songmid 是纯数字串；_types 里带 br，部分脚本
+        // 会拿它拼请求参数。
+        func size(_ kbps: Int) -> String {
+            let bytes = Double(track.durationMS) / 1000 * Double(kbps) * 1000 / 8
+            return String(format: "%.2fMB", bytes / 1024 / 1024)
+        }
         return [
             "name": track.name,
             "singer": singer,
             "source": "wy",
             "songmid": "\(track.id)",
-            // 有的聚合脚本读 musicId / id，不只有 songmid。
             "musicId": "\(track.id)",
-            "id": track.id,
+            "id": "wy_\(track.id)",
             "interval": interval,
             "albumName": track.album.name,
             "img": track.album.picUrl ?? "",
             "typeUrl": [:],
             "albumId": track.album.id,
             "types": [
-                ["type": "128k", "size": ""],
-                ["type": "320k", "size": ""],
-                ["type": "flac", "size": ""],
+                ["type": "128k", "size": size(128), "br": 128000],
+                ["type": "320k", "size": size(320), "br": 320000],
+                ["type": "flac", "size": size(900), "br": 900000],
             ],
             "_types": [
-                "128k": ["size": ""],
-                "320k": ["size": ""],
-                "flac": ["size": ""],
+                "128k": ["size": size(128), "br": 128000],
+                "320k": ["size": size(320), "br": 320000],
+                "flac": ["size": size(900), "br": 900000],
             ],
         ]
     }

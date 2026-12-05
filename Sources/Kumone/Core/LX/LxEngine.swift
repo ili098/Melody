@@ -6,36 +6,43 @@ import Security
 
 /// LX 音源引擎（单脚本实例）。
 ///
-/// 协议与 LX Music / LX-Y-Music 一致：
-/// 宿主注入 `globalThis.lx`（EVENT_NAMES / on / send / request /
-/// utils.crypto / utils.buffer），脚本上报 `inited` 声明支持的平台，
-/// 取流时宿主调它的 `request` 处理器，脚本返回直链。
+/// 直接跑 LX Music 官方的 `user-api-preload.js`（见 `LxPreload.swift`），
+/// Swift 侧只实现它约定的原生函数。之前的自研 `globalThis.lx` 少了官方
+/// preload 的环境约定（冻结 `lx`、伪装 `Function.prototype.toString`、
+/// 禁用 `eval` / `Function`），不少市面脚本会在初始化阶段判断「环境异常」
+/// 直接退出，表现就是导入成功但永远不上报 inited。
 ///
-/// 用系统自带的 JavaScriptCore，不额外带运行时。
+/// 协议（与 LX-Y-Music / lx-music-mobile 一致）：
+/// - JS → 原生：`__lx_native_call__(key, action, data)`，action 为
+///   `init` / `request` / `cancelRequest` / `response`；
+/// - 原生 → JS：`__lx_native__(key, action, data)`，action 为
+///   `request`（要直链）/ `response`（网络结果）/ `__set_timeout__`。
 @MainActor
 final class LxEngine {
     let script: LxScript
 
     private let context: JSContext
+    /// 官方协议里每个脚本实例有一个随机 key，所有回调都要带回来核对。
+    private let scriptKey = UUID().uuidString
+
     private var sources: [String: LxSourceInfo] = [:]
     /// 脚本执行时抛出的第一个异常。设置了 exceptionHandler 之后
     /// `context.exception` 永远是 nil，异常会被静默吞掉，最后只表现为
     /// 「初始化超时」——把原文留下来，报错才有意义。
     private var lastException: String?
-    /// 脚本 console.error / warn 的最后一行。异步初始化失败时异常在 Promise
-    /// 里被吞掉，宿主只能看到超时——把脚本自己打出来的错误带上，才知道原因。
+    /// 脚本 console 的最后一行，异步失败时用来说明原因。
     private var lastConsoleMessage: String?
     /// inited 可能在 `waitInited` 挂起之前就到了（脚本同步 send）。
     private var earlyInited: [LxSourceInfo]?
 
     private var initContinuation: CheckedContinuation<[LxSourceInfo], Error>?
+    /// 播放器向脚本要直链的挂起请求，key 与 JS 侧 requestKey 对应。
     private var pending: [String: CheckedContinuation<String, Error>] = [:]
+    /// 脚本通过 lx.request 发起的网络请求，用于取消。
+    private var httpTasks: [String: URLSessionDataTask] = [:]
+    /// 脚本的 setTimeout。官方 preload 把定时器交给宿主，JS 里没有。
+    private var timers: [Double: Task<Void, Never>] = [:]
     private var requestSeq = 0
-    /// 脚本用的 setTimeout / setInterval。JavaScriptCore 没有宿主定时器，
-    /// 而 LX 的运行时（Electron 的 preload）是有的；不少源脚本会在初始化
-    /// 阶段用 setTimeout 做延迟，缺了就直接卡在「不上报 inited」。
-    private var timers: [Int: Task<Void, Never>] = [:]
-    private var timerSeq = 0
 
     init(script: LxScript) throws {
         guard let context = JSContext() else { throw LxError.runtimeUnavailable }
@@ -48,48 +55,62 @@ final class LxEngine {
             self?.lastException = text
         }
 
-        installBridges()
-        context.evaluateScript(Self.hostJS, withSourceURL: URL(fileURLWithPath: "lx-host.js"))
-        context.setObject(
-            [
-                "name": script.name,
-                "description": script.desc,
-                "version": script.version,
-                "author": script.author,
-                "homepage": "",
-                "rawScript": script.raw,
-            ],
-            forKeyedSubscript: "lxCurrentScriptInfo" as NSString
-        )
+        installRuntime()
     }
 
-    /// 加载脚本并等它上报 inited。
+    // MARK: - 加载
+
+    /// 注入 preload、执行脚本、等它上报 inited。
     ///
-    /// 超时给 12 秒：有的脚本初始化要请求两三个接口拿 token，6 秒在移动
-    /// 网络下很容易刚好卡在边界上，表现就是「导入成功但一播就超时」。
+    /// 超时给 15 秒：有的脚本初始化要连拿两三个 token，移动网络下很容易
+    /// 卡在边界上，表现就是「导入成功但一播就超时」。
     func load(timeout: TimeInterval = 15) async throws -> [LxSourceInfo] {
         lastException = nil
         lastConsoleMessage = nil
         earlyInited = nil
-        context.evaluateScript("lx.currentScriptInfo = lxCurrentScriptInfo;")
 
-        let result = context.evaluateScript(script.raw, withSourceURL: URL(fileURLWithPath: "\(script.name).js"))
-        if let exception = context.exception {
-            context.exception = nil
-            throw LxError.scriptLoadFailed(exception.toString() ?? "未知错误")
-        }
-        _ = result
+        _ = context.evaluateScript(
+            LxPreload.script,
+            withSourceURL: URL(fileURLWithPath: "lx-preload.js")
+        )
+        try throwIfFailed("preload 执行失败")
 
-        // 脚本顶层如果直接抛错，异常在 exceptionHandler 里，inited 永远不会来。
-        // 立刻把原文抛出去，而不是干等 6 秒再说「超时」。
-        if let lastException {
-            throw LxError.scriptLoadFailed(Self.cleanException(lastException))
+        guard let setup = context.objectForKeyedSubscript("lx_setup"), setup.isFunction else {
+            throw LxError.runtimeUnavailable
         }
+        // lx_setup 会在内部 delete 自己，整份 preload 只能装一次。
+        _ = setup.call(withArguments: [
+            scriptKey,
+            script.id,
+            script.name,
+            script.desc,
+            script.version,
+            script.author,
+            "",
+            script.raw,
+        ])
+        try throwIfFailed("脚本环境初始化失败")
+
+        _ = context.evaluateScript(
+            script.raw,
+            withSourceURL: URL(fileURLWithPath: "\(script.name).js")
+        )
+        try throwIfFailed("脚本执行失败")
 
         let list = try await waitInited(timeout: timeout)
         guard !list.isEmpty else { throw LxError.noSource }
         sources = Dictionary(uniqueKeysWithValues: list.map { ($0.platform, $0) })
         return list
+    }
+
+    private func throwIfFailed(_ stage: String) throws {
+        if let lastException {
+            throw LxError.scriptLoadFailed(Self.cleanException(lastException))
+        }
+        if let exception = context.exception {
+            context.exception = nil
+            throw LxError.scriptLoadFailed(Self.cleanException(exception.toString() ?? stage))
+        }
     }
 
     /// JSC 的异常串通常带 `Error: ` 前缀和一行堆栈，界面上只留第一行。
@@ -110,183 +131,396 @@ final class LxEngine {
         sources[platform]?.qualities ?? []
     }
 
-    /// 向脚本要直链。
+    // MARK: - 取直链
+
+    /// 向脚本要直链。走官方协议：JS 侧的 `lx.on('request')` 处理器。
     func musicURL(platform: String, info: [String: Any], quality: String) async throws -> String {
         requestSeq += 1
-        let requestId = "req_\(requestSeq)"
-        let payload: [String: Any] = [
-            "type": quality,
-            "quality": quality,
-            "musicInfo": info,
-        ]
-        guard let payloadData = try? JSONSerialization.data(withJSONObject: payload),
-              let payloadJSON = String(data: payloadData, encoding: .utf8)
-        else { throw LxError.noURL("参数编码失败") }
+        let requestKey = "request__\(requestSeq)_\(Int.random(in: 1000...9999))"
 
-        let escapedPlatform = jsString(platform)
-        let escapedPayload = jsString(payloadJSON)
-        let escapedId = jsString(requestId)
+        let data: [String: Any] = [
+            "source": platform,
+            "action": "musicUrl",
+            "info": [
+                "type": quality,
+                "musicInfo": info,
+            ],
+        ]
 
         return try await withCheckedThrowingContinuation { continuation in
-            pending[requestId] = continuation
-            context.evaluateScript(
-                "__lxRunRequest(\(escapedPlatform), \"musicUrl\", \(escapedPayload), \(escapedId));"
-            )
-            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            pending[requestKey] = continuation
+            callNative("request", payload: [
+                "requestKey": requestKey,
+                "data": data,
+            ])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
                 Task { @MainActor in
-                    guard let self, let cont = self.pending.removeValue(forKey: requestId) else { return }
+                    guard let self, let cont = self.pending.removeValue(forKey: requestKey) else { return }
                     cont.resume(throwing: LxError.noURL("请求超时"))
                 }
             }
         }
     }
 
-    // MARK: - 桥
+    // MARK: - 运行时
 
-    private func installBridges() {
-        let event: @convention(block) (String, String) -> Void = { [weak self] name, payload in
-            guard let self else { return }
-            Task { @MainActor in self.handleEvent(name: name, payload: payload) }
+    private func installRuntime() {
+        guard let global = context.globalObject else { return }
+        // 官方原生在注入 preload 前把四个别名都指向 globalThis。脚本里
+        // `window.lx` / `global.lx` 的写法很常见，缺一个就 ReferenceError。
+        for name in ["globalThis", "window", "self", "global"] {
+            context.setObject(global, forKeyedSubscript: name as NSString)
         }
-        context.setObject(event, forKeyedSubscript: "lxBridgeEvent" as NSString)
 
-        let request: @convention(block) (String, String, String) -> Void = { [weak self] url, options, id in
-            guard let self else { return }
-            Task { @MainActor in self.handleHTTP(url: url, optionsJSON: options, id: id) }
-        }
-        context.setObject(request, forKeyedSubscript: "lxBridgeRequest" as NSString)
-
-        let result: @convention(block) (String, Bool, String) -> Void = { [weak self] id, ok, payload in
-            guard let self else { return }
-            Task { @MainActor in self.handleResult(id: id, ok: ok, payload: payload) }
-        }
-        context.setObject(result, forKeyedSubscript: "lxBridgeResult" as NSString)
-
-        let crypto: @convention(block) (String, String, String, String, String) -> String = { op, data, key, iv, mode in
-            LxCrypto.perform(op: op, dataB64: data, keyB64: key, ivB64: iv, mode: mode)
-        }
-        context.setObject(crypto, forKeyedSubscript: "lxBridgeCrypto" as NSString)
-
-        let md5: @convention(block) (String) -> String = { text in
-            Insecure.MD5.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
-        }
-        context.setObject(md5, forKeyedSubscript: "lxBridgeMd5" as NSString)
-
-        let rsa: @convention(block) (String, String) -> String = { dataB64, keyPEM in
-            LxCrypto.rsaEncrypt(dataB64: dataB64, publicKeyPEM: keyPEM)
-        }
-        context.setObject(rsa, forKeyedSubscript: "lxBridgeRsa" as NSString)
-
-        let setTimer: @convention(block) (JSValue, Double, Int) -> NSNumber = { [weak self] fn, ms, repeating in
-            guard let self else { return NSNumber(value: 0) }
-            let id = MainActor.assumeIsolated {
-                self.schedule(fn, milliseconds: ms, repeating: repeating != 0)
-            }
-            return NSNumber(value: id)
-        }
-        context.setObject(setTimer, forKeyedSubscript: "lxBridgeSetTimer" as NSString)
-
-        let clearTimer: @convention(block) (Int) -> Void = { [weak self] id in
-            guard let self else { return }
-            MainActor.assumeIsolated { self.timers.removeValue(forKey: id)?.cancel() }
-        }
-        context.setObject(clearTimer, forKeyedSubscript: "lxBridgeClearTimer" as NSString)
-
-        let log: @convention(block) (String, String) -> Void = { [weak self] level, text in
-            guard let self else { return }
+        // preload 末尾会 console.log，缺 console 会直接抛异常。
+        let console: @convention(block) (String) -> Void = { [weak self] text in
             MainActor.assumeIsolated {
-                if level == "error" || level == "warn" {
-                    self.lastConsoleMessage = text
-                }
-                print("[LX:\(self.script.name)/\(level)] \(text)")
+                guard let self else { return }
+                self.lastConsoleMessage = text
+                print("[LX:\(self.script.name)] \(text)")
             }
         }
-        context.setObject(log, forKeyedSubscript: "lxBridgeLog" as NSString)
+        context.setObject(console, forKeyedSubscript: "__lxConsole__" as NSString)
+        _ = context.evaluateScript(
+            """
+            (function () {
+              var emit = function () {
+                var parts = [];
+                for (var i = 0; i < arguments.length; i++) parts.push(String(arguments[i]));
+                __lxConsole__(parts.join(' '));
+              };
+              globalThis.console = {
+                log: emit, info: emit, warn: emit, error: emit, debug: emit
+              };
+            })();
+            """
+        )
+
+        installNativeCalls()
+        installUtils()
     }
 
-    private func schedule(_ fn: JSValue, milliseconds: Double, repeating: Bool) -> Int {
-        timerSeq += 1
-        let id = timerSeq
-        let interval = max(milliseconds, 0) / 1000
-        // JSValue 不是 Sendable，包一层再过给 Task。
-        let callback = JSCallbackBox(fn)
-        let task = Task { @MainActor [weak self] in
-            if repeating {
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(interval))
-                    guard !Task.isCancelled, self != nil else { return }
-                    _ = callback.value.call(withArguments: [])
-                }
-            } else {
-                try? await Task.sleep(for: .seconds(interval))
-                guard !Task.isCancelled, let self else { return }
-                _ = callback.value.call(withArguments: [])
-                self.timers.removeValue(forKey: id)
+    /// 官方 preload 约定的原生入口。名字必须一字不差：
+    /// 它在 lx_setup 里按固定名单取这些函数，取不到就 throw。
+    private func installNativeCalls() {
+        let nativeCall: @convention(block) (String, String, JSValue) -> Void = { [weak self] key, action, data in
+            guard let self else { return }
+            let payload: String? = (data.isUndefined || data.isNull) ? nil : data.toString()
+            Task { @MainActor in
+                self.handleNativeCall(key: key, action: action, data: payload)
             }
         }
-        timers[id] = task
-        return id
+        context.setObject(nativeCall, forKeyedSubscript: "__lx_native_call__" as NSString)
+
+        let setTimer: @convention(block) (Double, Double) -> Void = { [weak self] identifier, milliseconds in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let task = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(max(milliseconds, 0) * 1_000_000))
+                    guard !Task.isCancelled else { return }
+                    self.timers.removeValue(forKey: identifier)
+                    self.callNative("__set_timeout__", payload: String(Int(identifier)))
+                }
+                self.timers[identifier] = task
+            }
+        }
+        context.setObject(setTimer, forKeyedSubscript: "__lx_native_call__set_timeout" as NSString)
     }
 
-    /// 脚本被卸载 / 引擎被丢弃时调用，否则定时器会一直挂在主 runloop 上。
-    func shutdown() {
-        timers.values.forEach { $0.cancel() }
-        timers.removeAll()
-        for (_, cont) in pending {
-            cont.resume(throwing: LxError.runtimeUnavailable)
+    private func installUtils() {
+        let str2b64: @convention(block) (String) -> String = { input in
+            Data(input.utf8).base64EncodedString()
         }
-        pending.removeAll()
-        if let cont = initContinuation {
-            initContinuation = nil
-            cont.resume(throwing: LxError.runtimeUnavailable)
+        context.setObject(str2b64, forKeyedSubscript: "__lx_native_call__utils_str2b64" as NSString)
+
+        // 返回 JSON 数组，preload 那边 JSON.parse 后包成 Uint8Array。
+        let b642buf: @convention(block) (String) -> String = { input in
+            let data = Data(base64Encoded: input, options: .ignoreUnknownCharacters) ?? Data()
+            guard let json = try? JSONSerialization.data(withJSONObject: [UInt8](data)),
+                  let text = String(data: json, encoding: .utf8)
+            else { return "[]" }
+            return text
+        }
+        context.setObject(b642buf, forKeyedSubscript: "__lx_native_call__utils_b642buf" as NSString)
+
+        // preload 传进来的是 encodeURIComponent 之后的串，先还原再算 MD5。
+        let str2md5: @convention(block) (String) -> String = { input in
+            let decoded = input.removingPercentEncoding ?? input
+            return Insecure.MD5.hash(data: Data(decoded.utf8))
+                .map { String(format: "%02x", $0) }
+                .joined()
+        }
+        context.setObject(str2md5, forKeyedSubscript: "__lx_native_call__utils_str2md5" as NSString)
+
+        // mode 是 Java 风格：'AES'（ECB/NoPadding）或
+        // 'AES/CBC/PKCS7Padding'。LxCrypto 内部按含不含 cbc 判断。
+        let aes: @convention(block) (String, String, String, String) -> String = { text, key, iv, mode in
+            LxCrypto.perform(op: "enc", dataB64: text, keyB64: key, ivB64: iv, mode: mode)
+        }
+        context.setObject(aes, forKeyedSubscript: "__lx_native_call__utils_aes_encrypt" as NSString)
+
+        let rsa: @convention(block) (String, String, String) -> String = { text, key, _ in
+            LxCrypto.rsaEncrypt(dataB64: text, publicKeyPEM: key)
+        }
+        context.setObject(rsa, forKeyedSubscript: "__lx_native_call__utils_rsa_encrypt" as NSString)
+    }
+
+    /// 调 preload 暴露的反向入口。
+    private func callNative(_ action: String, payload: Any?) {
+        guard let fn = context.objectForKeyedSubscript("__lx_native__"), !fn.isUndefined else { return }
+        var arguments: [Any] = [scriptKey, action]
+        if let payload {
+            if let text = payload as? String {
+                arguments.append(text)
+            } else if let number = payload as? Int {
+                arguments.append(String(number))
+            } else if let data = try? JSONSerialization.data(withJSONObject: payload),
+                      let text = String(data: data, encoding: .utf8) {
+                arguments.append(text)
+            }
+        }
+        fn.call(withArguments: arguments)
+    }
+
+    private func handleNativeCall(key: String, action: String, data: String?) {
+        guard key == scriptKey else { return }
+        let object = data.flatMap(Self.jsonObject) ?? [:]
+
+        switch action {
+        case "init":
+            handleInit(object)
+        case "request":
+            guard let requestKey = object["requestKey"] as? String,
+                  let url = object["url"] as? String
+            else { return }
+            let options = object["options"] as? [String: Any] ?? [:]
+            startHTTP(requestKey: requestKey, url: url, options: options)
+        case "cancelRequest":
+            if let requestKey = object["requestKey"] as? String {
+                httpTasks.removeValue(forKey: requestKey)?.cancel()
+            }
+        case "response":
+            handleScriptResponse(object)
+        default:
+            break
         }
     }
 
-    private func handleEvent(name: String, payload: String) {
-        guard name == "inited" else { return }
-        guard let data = payload.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    private func handleInit(_ object: [String: Any]) {
+        guard object["status"] as? Bool == true else {
+            let message = object["errorMessage"] as? String ?? "脚本初始化失败"
+            finishInit(.failure(LxError.scriptLoadFailed(message)))
+            return
+        }
+        guard let info = object["info"] as? [String: Any],
+              let rawSources = info["sources"] as? [String: Any]
         else {
-            finishInit(.failure(LxError.scriptLoadFailed("inited 数据无法解析")))
+            finishInit(.failure(LxError.noSource))
             return
         }
 
         var list: [LxSourceInfo] = []
-        if let rawSources = object["sources"] as? [String: Any] {
-            for (platform, value) in rawSources {
-                guard let dict = value as? [String: Any] else { continue }
-                let type = dict["type"] as? String ?? "music"
-                guard type == "music" else { continue }
-                let actions = dict["actions"] as? [String] ?? ["musicUrl"]
-                let qualities = (dict["qualitys"] as? [String])
-                    ?? (dict["qualities"] as? [String])
-                    ?? []
-                list.append(
-                    LxSourceInfo(
-                        platform: platform,
-                        displayName: dict["name"] as? String ?? platform,
-                        actions: actions,
-                        qualities: qualities
+        for (platform, value) in rawSources {
+            guard let dict = value as? [String: Any] else { continue }
+            let type = dict["type"] as? String ?? "music"
+            guard type == "music" else { continue }
+            let actions = dict["actions"] as? [String] ?? ["musicUrl"]
+            let qualities = (dict["qualitys"] as? [String])
+                ?? (dict["qualities"] as? [String])
+                ?? []
+            list.append(
+                LxSourceInfo(
+                    platform: platform,
+                    displayName: dict["name"] as? String ?? platform,
+                    actions: actions,
+                    qualities: qualities
+                )
+            )
+        }
+        finishInit(.success(list))
+    }
+
+    /// 脚本对「要直链」的响应：`{ requestKey, status, result | errorMessage }`。
+    private func handleScriptResponse(_ object: [String: Any]) {
+        guard let requestKey = object["requestKey"] as? String,
+              let continuation = pending.removeValue(forKey: requestKey)
+        else { return }
+
+        guard object["status"] as? Bool == true,
+              let result = object["result"] as? [String: Any]
+        else {
+            let message = object["errorMessage"] as? String ?? "脚本没有返回地址"
+            continuation.resume(throwing: LxError.noURL(message))
+            return
+        }
+        let data = result["data"] as? [String: Any]
+        let url = (data?["url"] as? String) ?? (result["url"] as? String) ?? ""
+        if url.isEmpty {
+            continuation.resume(throwing: LxError.noURL("脚本没有返回地址"))
+        } else {
+            continuation.resume(returning: url)
+        }
+    }
+
+    // MARK: - 网络
+
+    /// 脚本通过 `lx.request` 发起的请求。
+    ///
+    /// 对齐官方 `request.js`：默认 UA / Accept，POST 的 form 走
+    /// x-www-form-urlencoded，body 是对象时按 JSON 发；响应先尝试
+    /// JSON.parse，失败保留文本。
+    private func startHTTP(requestKey: String, url: String, options: [String: Any]) {
+        guard let target = URL(string: url) else {
+            deliverResponse(requestKey: requestKey, error: "invalid url", response: nil)
+            return
+        }
+
+        var request = URLRequest(url: target)
+        let method = (options["method"] as? String ?? "get").uppercased()
+        request.httpMethod = method
+        let timeoutMS = (options["timeout"] as? NSNumber)?.doubleValue ?? 15000
+        request.timeoutInterval = min(max(timeoutMS / 1000, 1), 60)
+
+        var headers: [String: String] = [:]
+        if let raw = options["headers"] as? [String: Any] {
+            for (key, value) in raw { headers[key] = "\(value)" }
+        }
+        let hasHeader: (String) -> Bool = { name in
+            headers.keys.contains { $0.lowercased() == name }
+        }
+        if !hasHeader("user-agent") {
+            headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/69.0.3497.100 Safari/537.36"
+        }
+        if !hasHeader("accept") {
+            headers["Accept"] = "application/json"
+        }
+
+        let form = options["form"] as? [String: Any]
+        let body = options["body"]
+        let binary = options["binary"] as? Bool ?? false
+
+        if method != "GET", method != "HEAD" {
+            if let form, !form.isEmpty {
+                request.httpBody = Self.formEncode(form).data(using: .utf8)
+                if !hasHeader("content-type") {
+                    headers["Content-Type"] = "application/x-www-form-urlencoded"
+                }
+            } else if let text = body as? String {
+                request.httpBody = text.data(using: .utf8)
+                if !hasHeader("content-type") {
+                    headers["Content-Type"] = "application/json"
+                }
+            } else if let body, JSONSerialization.isValidJSONObject(body) {
+                request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+                if !hasHeader("content-type") {
+                    headers["Content-Type"] = "application/json"
+                }
+            }
+        }
+
+        for (key, value) in headers {
+            request.setValue(value, forHTTPHeaderField: key)
+        }
+
+        let task = URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.httpTasks.removeValue(forKey: requestKey)
+
+                if let error {
+                    self.deliverResponse(
+                        requestKey: requestKey,
+                        error: error.localizedDescription,
+                        response: nil
                     )
+                    return
+                }
+                guard let http = response as? HTTPURLResponse else {
+                    self.deliverResponse(requestKey: requestKey, error: "no response", response: nil)
+                    return
+                }
+
+                var headerMap: [String: String] = [:]
+                for (key, value) in http.allHeaderFields {
+                    let name = "\(key)"
+                    let text = "\(value)"
+                    headerMap[name] = text
+                    // RN 的 headers.map 是小写键，脚本写 resp.headers['set-cookie']
+                    // 很常见，两份都给。
+                    headerMap[name.lowercased()] = text
+                }
+
+                let payload: Any
+                if binary {
+                    payload = data?.base64EncodedString() ?? ""
+                } else if let data,
+                          let json = try? JSONSerialization.jsonObject(with: data) {
+                    payload = json
+                } else {
+                    payload = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                }
+
+                self.deliverResponse(
+                    requestKey: requestKey,
+                    error: nil,
+                    response: [
+                        "statusCode": http.statusCode,
+                        "statusMessage": HTTPURLResponse.localizedString(forStatusCode: http.statusCode),
+                        "headers": headerMap,
+                        "body": payload,
+                    ]
                 )
             }
         }
-        finishInit(.success(list), earlyIfIdle: true)
+        httpTasks[requestKey] = task
+        task.resume()
     }
 
-    private func finishInit(_ result: Result<[LxSourceInfo], Error>, earlyIfIdle: Bool = false) {
-        guard let cont = initContinuation else {
-            // 脚本同步 send('inited') 时，`waitInited` 还没挂起。先存下来，
+    private func deliverResponse(requestKey: String, error: String?, response: [String: Any]?) {
+        callNative("response", payload: [
+            "requestKey": requestKey,
+            "error": error ?? NSNull(),
+            "response": response ?? NSNull(),
+        ])
+    }
+
+    private static func formEncode(_ form: [String: Any]) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return form.map { pair in
+            let key = pair.key
+            let encodedKey = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
+            let text = "\(pair.value)"
+            let encodedValue = text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
+            return "\(encodedKey)=\(encodedValue)"
+        }
+        .joined(separator: "&")
+    }
+
+    private static func jsonObject(_ text: String) -> [String: Any]? {
+        guard let data = text.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return object
+    }
+
+    // MARK: - 生命周期
+
+    private func finishInit(_ result: Result<[LxSourceInfo], Error>) {
+        guard let continuation = initContinuation else {
+            // 脚本同步 send('inited') 时，waitInited 还没挂起。先存下来，
             // 等它挂起后立刻取走；否则这一发就被吞了，最后只能报超时。
-            if earlyIfIdle, case .success(let list) = result {
+            if case .success(let list) = result {
                 earlyInited = list
+            } else if case .failure(let error) = result {
+                lastException = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
             return
         }
         initContinuation = nil
         switch result {
-        case .success(let list): cont.resume(returning: list)
-        case .failure(let error): cont.resume(throwing: error)
+        case .success(let list): continuation.resume(returning: list)
+        case .failure(let error): continuation.resume(throwing: error)
         }
     }
 
@@ -311,733 +545,23 @@ final class LxEngine {
         }
     }
 
-    private func handleResult(id: String, ok: Bool, payload: String) {
-        guard let cont = pending.removeValue(forKey: id) else { return }
-        if ok, !payload.isEmpty {
-            cont.resume(returning: payload)
-        } else {
-            cont.resume(throwing: LxError.noURL(payload))
+    /// 脚本被卸载 / 引擎被丢弃时调用，否则定时器与请求会一直挂着。
+    func shutdown() {
+        timers.values.forEach { $0.cancel() }
+        timers.removeAll()
+        httpTasks.values.forEach { $0.cancel() }
+        httpTasks.removeAll()
+        for (_, continuation) in pending {
+            continuation.resume(throwing: LxError.runtimeUnavailable)
+        }
+        pending.removeAll()
+        if let continuation = initContinuation {
+            initContinuation = nil
+            continuation.resume(throwing: LxError.runtimeUnavailable)
         }
     }
-
-    private func handleHTTP(url: String, optionsJSON: String, id: String) {
-        let options = (optionsJSON.data(using: .utf8).flatMap {
-            try? JSONSerialization.jsonObject(with: $0) as? [String: Any]
-        }) ?? [:]
-
-        let method = (options["method"] as? String ?? "get").uppercased()
-        // 脚本的 headers 里偶尔混进数字，按 [String: String] 强转会让整组
-        // 头（包括 Cookie / Referer）全部丢掉，接口于是返回 403。
-        var headers: [String: String] = [:]
-        if let rawHeaders = options["headers"] as? [String: Any] {
-            for (key, value) in rawHeaders {
-                headers[key] = "\(value)"
-            }
-        }
-        let timeoutMS = (options["timeout"] as? NSNumber)?.doubleValue ?? 15000
-        let form = options["form"] as? [String: Any]
-        let body = options["body"]
-        let binary = (options["binary"] as? Bool) ?? false
-        let responseType = options["responseType"] as? String ?? ""
-        let wantsBinary = binary || responseType == "arraybuffer"
-
-        guard let requestURL = URL(string: url) else {
-            evaluate("__lxRejectHttp(\(jsString(id)), \"invalid url\");")
-            return
-        }
-
-        var request = URLRequest(url: requestURL)
-        request.httpMethod = method
-        request.timeoutInterval = min(max(timeoutMS / 1000, 1), 60)
-        for (key, value) in headers {
-            request.setValue(value, forHTTPHeaderField: key)
-        }
-        // 与 LX 宿主一致：脚本没显式给 UA 时补一个桌面浏览器 UA。
-        // URLSession 自己的 "CFNetwork" UA 会被不少音乐接口直接 403。
-        if request.value(forHTTPHeaderField: "User-Agent") == nil {
-            request.setValue(
-                "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/69.0.3497.100 Safari/537.36",
-                forHTTPHeaderField: "User-Agent"
-            )
-        }
-
-        if method != "GET", method != "HEAD" {
-            if let form, !form.isEmpty {
-                var components = URLComponents()
-                components.queryItems = form.map { URLQueryItem(name: $0.key, value: "\($0.value)") }
-                request.httpBody = components.percentEncodedQuery?.data(using: .utf8)
-                if request.value(forHTTPHeaderField: "Content-Type") == nil {
-                    request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-                }
-            } else if let body {
-                if let dict = body as? [String: Any],
-                   let encoded = dict["__lxBinary"] as? String,
-                   let data = Data(base64Encoded: encoded) {
-                    // 脚本用 Buffer / Uint8Array 当正文（加密请求体），
-                    // JS 侧已经转成 base64，这里还原成真正的字节。
-                    request.httpBody = data
-                } else if let text = body as? String {
-                    request.httpBody = text.data(using: .utf8)
-                } else if let data = try? JSONSerialization.data(withJSONObject: body) {
-                    request.httpBody = data
-                    if request.value(forHTTPHeaderField: "Content-Type") == nil {
-                        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    }
-                }
-            }
-        }
-
-        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
-            guard let self else { return }
-            Task { @MainActor in
-                if let error {
-                    self.evaluate("__lxRejectHttp(\(self.jsString(id)), \(self.jsString(error.localizedDescription)));")
-                    return
-                }
-                let http = response as? HTTPURLResponse
-                let status = http?.statusCode ?? 200
-                let headersJSON: String
-                if let http {
-                    let dict = http.allHeaderFields.reduce(into: [String: String]()) { result, pair in
-                        result["\(pair.key)".lowercased()] = "\(pair.value)"
-                    }
-                    headersJSON = (try? JSONSerialization.data(withJSONObject: dict))
-                        .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-                } else {
-                    headersJSON = "{}"
-                }
-                let payload: String
-                if wantsBinary {
-                    payload = data?.base64EncodedString() ?? ""
-                } else {
-                    payload = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                }
-                self.evaluate(
-                    "__lxResolveHttp(\(self.jsString(id)), \(status), \(self.jsString(headersJSON)), \(self.jsString(payload)), \(wantsBinary ? 1 : 0));"
-                )
-            }
-        }.resume()
-    }
-
-    private func evaluate(_ script: String) {
-        context.evaluateScript(script)
-    }
-
-    private func jsString(_ value: String) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: [value]),
-              let json = String(data: data, encoding: .utf8),
-              json.count >= 2
-        else { return "\"\"" }
-        return String(json.dropFirst().dropLast())
-    }
-
-    // MARK: - 宿主 JS
-
-    private static let hostJS = #"""
-    (function () {
-      if (globalThis.__kumoneLxHost) return;
-      globalThis.__kumoneLxHost = true;
-
-      var handlers = {};
-      var pending = {};
-      var seq = 0;
-
-      // ——— console ———
-      // JavaScriptCore 默认没有 console。源脚本几乎都会在初始化阶段打日志
-      // （有的还把日志放在 Promise 里），一调用就抛 ReferenceError，而
-      // 异常发生在异步回调里，宿主只能看到「初始化超时」。
-      function logText(args) {
-        var out = [];
-        for (var i = 0; i < args.length; i++) {
-          var item = args[i];
-          if (typeof item === 'string') out.push(item);
-          else if (item instanceof Error) out.push(String(item.message || item));
-          else {
-            try { out.push(JSON.stringify(item)); } catch (e) { out.push(String(item)); }
-          }
-        }
-        return out.join(' ');
-      }
-      function makeLogger(level) {
-        return function () {
-          var text = logText(arguments);
-          try { __lxBridgeLog(level, text); } catch (e) {}
-        };
-      }
-      globalThis.console = {
-        log: makeLogger('log'),
-        info: makeLogger('info'),
-        debug: makeLogger('debug'),
-        warn: makeLogger('warn'),
-        error: makeLogger('error'),
-        trace: makeLogger('log'),
-        group: makeLogger('log'),
-        groupCollapsed: makeLogger('log'),
-        groupEnd: function () {},
-        table: makeLogger('log'),
-        time: function () {},
-        timeEnd: function () {},
-        assert: function (ok, msg) { if (!ok) makeLogger('error')(msg || 'assertion failed'); }
-      };
-
-      // 少数脚本用 atob / btoa；JSC 不提供。
-      globalThis.btoa = globalThis.btoa || function (input) {
-        var text = String(input), bytes = new Uint8Array(text.length);
-        for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 255;
-        return bytesToB64(bytes);
-      };
-      globalThis.atob = globalThis.atob || function (input) {
-        var bytes = b64ToBytes(String(input)), out = '';
-        for (var i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
-        return out;
-      };
-
-      // ——— JSC 缺失的 Web API ———
-      // 打包后的源脚本经常带 axios / crypto-js / 现代工具函数，它们会直接
-      // 使用 TextEncoder、queueMicrotask、performance 之类。JSC 框架没有
-      // 这些（Safari 才有），一调用就是 ReferenceError；异常又发生在
-      // Promise 里，宿主只看到「没有上报 inited」。
-      if (typeof TextEncoder === 'undefined') {
-        globalThis.TextEncoder = function TextEncoder() {};
-        TextEncoder.prototype.encode = function (input) {
-          var text = input == null ? '' : String(input);
-          var bytes = [];
-          for (var i = 0; i < text.length; i++) {
-            var code = text.charCodeAt(i);
-            if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
-              var next = text.charCodeAt(i + 1);
-              if (next >= 0xDC00 && next <= 0xDFFF) {
-                code = 0x10000 + ((code - 0xD800) << 10) + (next - 0xDC00);
-                i++;
-              }
-            }
-            if (code < 0x80) bytes.push(code);
-            else if (code < 0x800) bytes.push(0xC0 | (code >> 6), 0x80 | (code & 0x3F));
-            else if (code < 0x10000) bytes.push(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F));
-            else bytes.push(0xF0 | (code >> 18), 0x80 | ((code >> 12) & 0x3F), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F));
-          }
-          return new Uint8Array(bytes);
-        };
-        TextEncoder.prototype.encodeInto = function (input, destination) {
-          var encoded = this.encode(input);
-          destination.set(encoded.subarray(0, destination.length));
-          return { read: String(input).length, written: Math.min(encoded.length, destination.length) };
-        };
-      }
-      if (typeof TextDecoder === 'undefined') {
-        globalThis.TextDecoder = function TextDecoder(encoding) {
-          this.encoding = String(encoding || 'utf-8').toLowerCase();
-        };
-        TextDecoder.prototype.decode = function (input) {
-          if (input == null) return '';
-          return u8ToText(toU8(input));
-        };
-      }
-      if (typeof queueMicrotask === 'undefined') {
-        globalThis.queueMicrotask = function (fn) { Promise.resolve().then(fn); };
-      }
-      if (typeof Headers === 'undefined') {
-        globalThis.Headers = function Headers(init) {
-          this._map = {};
-          if (init && typeof init.forEach === 'function') {
-            var self = this;
-            init.forEach(function (value, key) { self._map[String(key).toLowerCase()] = String(value); });
-          } else if (init) {
-            for (var key in init) this._map[String(key).toLowerCase()] = String(init[key]);
-          }
-        };
-        Headers.prototype.get = function (key) {
-          var value = this._map[String(key).toLowerCase()];
-          return value === undefined ? null : value;
-        };
-        Headers.prototype.set = function (key, value) { this._map[String(key).toLowerCase()] = String(value); };
-        Headers.prototype.append = function (key, value) {
-          var name = String(key).toLowerCase();
-          this._map[name] = this._map[name] ? this._map[name] + ', ' + value : String(value);
-        };
-        Headers.prototype.has = function (key) { return this._map[String(key).toLowerCase()] !== undefined; };
-        Headers.prototype.delete = function (key) { delete this._map[String(key).toLowerCase()]; };
-        Headers.prototype.forEach = function (fn) {
-          for (var key in this._map) fn(this._map[key], key);
-        };
-      }
-      if (typeof URLSearchParams === 'undefined') {
-        globalThis.URLSearchParams = function URLSearchParams(init) {
-          this._items = [];
-          if (typeof init === 'string') {
-            var text = init.charAt(0) === '?' ? init.slice(1) : init;
-            var parts = text.split('&');
-            for (var i = 0; i < parts.length; i++) {
-              if (!parts[i]) continue;
-              var index = parts[i].indexOf('=');
-              var rawKey = index < 0 ? parts[i] : parts[i].slice(0, index);
-              var rawValue = index < 0 ? '' : parts[i].slice(index + 1);
-              this._items.push([
-                decodeURIComponent(rawKey.replace(/\+/g, ' ')),
-                decodeURIComponent(rawValue.replace(/\+/g, ' '))
-              ]);
-            }
-          } else if (init && typeof init === 'object') {
-            for (var key in init) this._items.push([String(key), String(init[key])]);
-          }
-        };
-        URLSearchParams.prototype.append = function (key, value) {
-          this._items.push([String(key), String(value)]);
-        };
-        URLSearchParams.prototype.set = function (key, value) {
-          for (var i = 0; i < this._items.length; i++) {
-            if (this._items[i][0] === String(key)) { this._items[i][1] = String(value); return; }
-          }
-          this.append(key, value);
-        };
-        URLSearchParams.prototype.get = function (key) {
-          for (var i = 0; i < this._items.length; i++) {
-            if (this._items[i][0] === String(key)) return this._items[i][1];
-          }
-          return null;
-        };
-        URLSearchParams.prototype.getAll = function (key) {
-          var out = [];
-          for (var i = 0; i < this._items.length; i++) {
-            if (this._items[i][0] === String(key)) out.push(this._items[i][1]);
-          }
-          return out;
-        };
-        URLSearchParams.prototype.has = function (key) { return this.get(key) !== null; };
-        URLSearchParams.prototype.delete = function (key) {
-          this._items = this._items.filter(function (item) { return item[0] !== String(key); });
-        };
-        URLSearchParams.prototype.toString = function () {
-          var out = [];
-          for (var i = 0; i < this._items.length; i++) {
-            out.push(encodeURIComponent(this._items[i][0]) + '=' + encodeURIComponent(this._items[i][1]));
-          }
-          return out.join('&');
-        };
-        URLSearchParams.prototype.forEach = function (fn) {
-          for (var i = 0; i < this._items.length; i++) fn(this._items[i][1], this._items[i][0]);
-        };
-      }
-      if (typeof performance === 'undefined') {
-        globalThis.performance = { now: function () { return Date.now(); } };
-      }
-      if (typeof AbortController === 'undefined') {
-        globalThis.AbortController = function AbortController() {
-          var handlers = [];
-          this.signal = {
-            aborted: false,
-            addEventListener: function (name, fn) { if (name === 'abort' && typeof fn === 'function') handlers.push(fn); },
-            removeEventListener: function () {},
-            onabort: null
-          };
-          this.abort = function () {
-            if (this.signal.aborted) return;
-            this.signal.aborted = true;
-            var event = { type: 'abort', target: this.signal };
-            if (typeof this.signal.onabort === 'function') this.signal.onabort(event);
-            for (var i = 0; i < handlers.length; i++) handlers[i](event);
-          };
-        };
-      }
-
-      var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-
-      function bytesToB64(u8) {
-        var out = '', i;
-        for (i = 0; i < u8.length; i += 3) {
-          var a = u8[i], b = i + 1 < u8.length ? u8[i + 1] : 0, c = i + 2 < u8.length ? u8[i + 2] : 0;
-          out += B64[a >> 2];
-          out += B64[((a & 3) << 4) | (b >> 4)];
-          out += i + 1 < u8.length ? B64[((b & 15) << 2) | (c >> 6)] : '=';
-          out += i + 2 < u8.length ? B64[c & 63] : '=';
-        }
-        return out;
-      }
-
-      function b64ToBytes(text) {
-        var clean = String(text).replace(/[^A-Za-z0-9+/=]/g, '');
-        var len = clean.length, pad = 0;
-        if (len && clean[len - 1] === '=') pad++;
-        if (len > 1 && clean[len - 2] === '=') pad++;
-        var bytes = new Uint8Array(Math.floor(len * 3 / 4) - pad);
-        var p = 0;
-        for (var i = 0; i < len; i += 4) {
-          var n = (B64.indexOf(clean[i]) << 18) |
-                  (B64.indexOf(clean[i + 1]) << 12) |
-                  ((clean[i + 2] === '=' ? 0 : B64.indexOf(clean[i + 2])) << 6) |
-                  (clean[i + 3] === '=' ? 0 : B64.indexOf(clean[i + 3]));
-          if (p < bytes.length) bytes[p++] = (n >> 16) & 255;
-          if (p < bytes.length) bytes[p++] = (n >> 8) & 255;
-          if (p < bytes.length) bytes[p++] = n & 255;
-        }
-        return bytes;
-      }
-
-      function toU8(input) {
-        if (input == null) return new Uint8Array(0);
-        if (input instanceof BufferLike) return input._u8;
-        if (input instanceof Uint8Array) return input;
-        if (input instanceof ArrayBuffer) return new Uint8Array(input);
-        if (Array.isArray(input)) return new Uint8Array(input);
-        if (typeof input === 'string') {
-          var s = unescape(encodeURIComponent(input));
-          var a = new Uint8Array(s.length);
-          for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
-          return a;
-        }
-        if (input && input.buffer instanceof ArrayBuffer) return new Uint8Array(input.buffer);
-        return new Uint8Array(0);
-      }
-
-      function u8ToText(u8) {
-        var s = '';
-        for (var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
-        try { return decodeURIComponent(escape(s)); } catch (e) { return s; }
-      }
-
-      // 请求选项必须变成纯 JSON。Buffer / Uint8Array 直接 JSON.stringify 会变成
-      // {"type":"Buffer","data":[...]}，宿主再当 JSON 发出去，服务器直接拒。
-      // 这里把二进制正文单独编码成 base64；同时补上 LX 默认的 UA / Accept——
-      // 很多接口只看 UA，宿主默认的 CFNetwork UA 会被 403，脚本于是永远
-      // 等不到 token，表现就是「没有上报 inited」。
-      function lxBinaryB64(value) {
-        if (value == null) return null;
-        if (value instanceof BufferLike) return bytesToB64(value._u8);
-        if (value instanceof Uint8Array) return bytesToB64(value);
-        if (value instanceof ArrayBuffer) return bytesToB64(new Uint8Array(value));
-        return null;
-      }
-
-      function serializeRequest(opts) {
-        var headers = {};
-        var sourceHeaders = opts.headers || {};
-        // fetch 风格的 Headers 实例不能直接 for-in。
-        if (typeof sourceHeaders.forEach === 'function' && !Array.isArray(sourceHeaders)) {
-          var collected = {};
-          sourceHeaders.forEach(function (value, key) { collected[key] = value; });
-          sourceHeaders = collected;
-        }
-        for (var key in sourceHeaders) headers[key] = String(sourceHeaders[key]);
-        var hasUA = false, hasAccept = false;
-        for (var name in headers) {
-          var lower = String(name).toLowerCase();
-          if (lower === 'user-agent') hasUA = true;
-          if (lower === 'accept') hasAccept = true;
-        }
-        if (!hasUA) headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/69.0.3497.100 Safari/537.36';
-        if (!hasAccept) headers['Accept'] = 'application/json';
-
-        var payload = {
-          method: String(opts.method || 'get'),
-          headers: headers,
-          binary: opts.binary === true,
-          responseType: opts.responseType ? String(opts.responseType) : ''
-        };
-        if (typeof opts.timeout === 'number' && opts.timeout > 0) payload.timeout = opts.timeout;
-
-        var binaryBody = lxBinaryB64(opts.body);
-        if (binaryBody != null) payload.body = { __lxBinary: binaryBody };
-        else if (opts.body != null) payload.body = opts.body;
-        if (opts.form != null) payload.form = opts.form;
-        if (opts.formData != null) payload.formData = opts.formData;
-        return payload;
-      }
-
-      globalThis.lx = {
-        version: '2.0.0',
-        // LX 移动端里 env 是字符串 'mobile'，不是对象。源脚本会直接
-        // `env === 'mobile'` / `env != 'mobile'` 判断，给对象会让它们走错分支。
-        env: 'mobile',
-        isMobile: true,
-        isDesktop: false,
-        currentScriptInfo: { name: '', description: '', version: '', author: '', homepage: '', rawScript: '' },
-        EVENT_NAMES: { request: 'request', inited: 'inited', updateAlert: 'updateAlert' },
-        on: function (name, fn) {
-          if (typeof fn === 'function') handlers[name] = fn;
-          return Promise.resolve();
-        },
-        send: function (name, data) {
-          try {
-            if (name === 'inited') __lxBridgeEvent('inited', JSON.stringify(data || {}));
-          } catch (e) {}
-          return Promise.resolve();
-        },
-        request: function (url, options, callback) {
-          var opts = options || {};
-          var id = 'r' + (++seq);
-          var hasCallback = typeof callback === 'function';
-          var promise = new Promise(function (resolve, reject) {
-            pending[id] = function (err, resp) {
-              if (hasCallback) {
-                if (err) callback(err, null, null);
-                else callback(null, resp, resp ? resp.body : null);
-              } else if (err) {
-                reject(new Error(String(err)));
-              } else {
-                resolve(resp);
-              }
-            };
-          });
-          try {
-            var payload = serializeRequest(opts);
-            __lxBridgeRequest(String(url), JSON.stringify(payload), id);
-          } catch (e) {
-            var cb = pending[id];
-            delete pending[id];
-            if (cb) cb(String(e), null);
-          }
-          return hasCallback ? function () {} : promise;
-        },
-        utils: {
-          crypto: {
-            md5: function (str) { return __lxBridgeMd5(String(str)); },
-            randomBytes: function (size) {
-              var n = size || 16;
-              var out = new Uint8Array(n);
-              for (var i = 0; i < n; i++) out[i] = Math.floor(Math.random() * 256);
-              return new BufferLike(out);
-            },
-            aesEncrypt: function (buffer, mode, key, iv) {
-              var out = __lxBridgeCrypto('enc', bytesToB64(toU8(buffer)), bytesToB64(toU8(key)), bytesToB64(toU8(iv)), String(mode));
-              return new BufferLike(b64ToBytes(out));
-            },
-            aesDecrypt: function (buffer, mode, key, iv) {
-              var out = __lxBridgeCrypto('dec', bytesToB64(toU8(buffer)), bytesToB64(toU8(key)), bytesToB64(toU8(iv)), String(mode));
-              return new BufferLike(b64ToBytes(out));
-            },
-            rsaEncrypt: function (buffer, key) {
-              var pem = typeof key === 'string' ? key : u8ToText(toU8(key));
-              var out = __lxBridgeRsa(bytesToB64(toU8(buffer)), pem);
-              return new BufferLike(b64ToBytes(out));
-            }
-          },
-          buffer: {
-            from: function () {
-              var args = Array.prototype.slice.call(arguments);
-              var last = args[args.length - 1];
-              if (typeof last === 'string') {
-                var val = args[0];
-                var enc = last.toLowerCase();
-                if (enc === 'base64') return new BufferLike(b64ToBytes(String(val)));
-                if (enc === 'hex') {
-                  var s = String(val), out = new Uint8Array(s.length / 2);
-                  for (var i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16);
-                  return new BufferLike(out);
-                }
-                if (enc === 'binary') {
-                  var b = String(val), bin = new Uint8Array(b.length);
-                  for (var j = 0; j < b.length; j++) bin[j] = b.charCodeAt(j);
-                  return new BufferLike(bin);
-                }
-                return new BufferLike(toU8(String(val)));
-              }
-              return new BufferLike(toU8(args.length > 1 ? args : args[0]));
-            },
-            bufToString: function (buf, format) {
-              var u8 = toU8(buf), f = String(format || 'utf8').toLowerCase();
-              if (f === 'base64') return bytesToB64(u8);
-              if (f === 'hex') {
-                var hex = '';
-                for (var i = 0; i < u8.length; i++) hex += ('0' + u8[i].toString(16)).slice(-2);
-                return hex;
-              }
-              if (f === 'binary') {
-                var s = '';
-                for (var k = 0; k < u8.length; k++) s += String.fromCharCode(u8[k]);
-                return s;
-              }
-              return u8ToText(u8);
-            }
-          }
-        }
-      };
-
-      // ——— Node 风格的 Buffer ———
-      // LX 的运行时里 `Buffer.from(...)` 返回真正的 Buffer，大量源脚本会直接
-      // `buf.toString('base64')`。JSC 没有 Buffer，返回裸 ArrayBuffer 时
-      // 这个调用就会抛错，脚本于是在初始化阶段静默失败。
-      function BufferLike(input) {
-        var u8 = toU8(input);
-        this._u8 = u8;
-        this.length = u8.length;
-        for (var i = 0; i < u8.length; i++) this[i] = u8[i];
-      }
-      // 脚本经常把 buffer 直接丢给 WebCrypto / TextDecoder / 原生桥，
-      // 这些地方读的是 `.buffer`、`.byteLength`，不是下标。
-      Object.defineProperty(BufferLike.prototype, 'buffer', {
-        get: function () { return this._u8.buffer; }
-      });
-      Object.defineProperty(BufferLike.prototype, 'byteLength', {
-        get: function () { return this._u8.length; }
-      });
-      Object.defineProperty(BufferLike.prototype, 'byteOffset', {
-        get: function () { return this._u8.byteOffset; }
-      });
-      BufferLike.prototype.toString = function (encoding, start, end) {
-        var u8 = this._u8;
-        if (start != null || end != null) {
-          u8 = u8.subarray(start || 0, end == null ? u8.length : end);
-        }
-        var enc = String(encoding || 'utf8').toLowerCase();
-        if (enc === 'base64') return bytesToB64(u8);
-        if (enc === 'hex') {
-          var hex = '';
-          for (var i = 0; i < u8.length; i++) hex += ('0' + u8[i].toString(16)).slice(-2);
-          return hex;
-        }
-        if (enc === 'binary' || enc === 'latin1') {
-          var s = '';
-          for (var j = 0; j < u8.length; j++) s += String.fromCharCode(u8[j]);
-          return s;
-        }
-        return u8ToText(u8);
-      };
-      BufferLike.prototype.slice = function (start, end) {
-        return new BufferLike(this._u8.subarray(start == null ? 0 : start, end == null ? this._u8.length : end));
-      };
-      BufferLike.prototype.subarray = BufferLike.prototype.slice;
-      BufferLike.prototype.equals = function (other) {
-        var a = toU8(other);
-        if (a.length !== this._u8.length) return false;
-        for (var i = 0; i < a.length; i++) if (a[i] !== this._u8[i]) return false;
-        return true;
-      };
-      BufferLike.prototype.toJSON = function () {
-        return { type: 'Buffer', data: Array.prototype.slice.call(this._u8) };
-      };
-      BufferLike.isBuffer = function (value) { return value instanceof BufferLike; };
-      BufferLike.from = function () { return globalThis.lx.utils.buffer.from.apply(null, arguments); };
-      BufferLike.alloc = function (size) { return new BufferLike(new Uint8Array(size || 0)); };
-      BufferLike.concat = function (list) {
-        var total = 0, i;
-        for (i = 0; i < list.length; i++) total += toU8(list[i]).length;
-        var out = new Uint8Array(total), offset = 0;
-        for (i = 0; i < list.length; i++) {
-          var part = toU8(list[i]);
-          out.set(part, offset);
-          offset += part.length;
-        }
-        return new BufferLike(out);
-      };
-      globalThis.Buffer = BufferLike;
-
-      // ——— 宿主定时器 ———
-      function runAsync(fn, args) {
-        try {
-          if (typeof fn === 'function') fn.apply(null, args);
-          else if (typeof fn === 'string') (0, eval)(fn);
-        } catch (e) {}
-      }
-      globalThis.setTimeout = function (fn, ms) {
-        var extra = Array.prototype.slice.call(arguments, 2);
-        return __lxBridgeSetTimer(function () { runAsync(fn, extra); }, Number(ms) || 0, 0);
-      };
-      globalThis.setInterval = function (fn, ms) {
-        var extra = Array.prototype.slice.call(arguments, 2);
-        return __lxBridgeSetTimer(function () { runAsync(fn, extra); }, Number(ms) || 0, 1);
-      };
-      globalThis.setImmediate = function (fn) {
-        var extra = Array.prototype.slice.call(arguments, 1);
-        return __lxBridgeSetTimer(function () { runAsync(fn, extra); }, 0, 0);
-      };
-      globalThis.clearTimeout = function (id) { __lxBridgeClearTimer(Number(id) || 0); };
-      globalThis.clearInterval = globalThis.clearTimeout;
-      globalThis.clearImmediate = globalThis.clearTimeout;
-
-      // ——— fetch ———
-      // 少数脚本用 fetch 而不是 lx.request。给一个基于 lx.request 的薄封装。
-      globalThis.fetch = function (url, options) {
-        return globalThis.lx.request(String(url), options || {}).then(function (resp) {
-          var body = resp && typeof resp.body === 'string' ? resp.body : '';
-          return {
-            ok: !!resp && resp.statusCode >= 200 && resp.statusCode < 300,
-            status: resp ? resp.statusCode : 0,
-            headers: (resp && resp.headers) || {},
-            url: String(url),
-            text: function () { return Promise.resolve(body); },
-            json: function () {
-              try { return Promise.resolve(JSON.parse(body)); }
-              catch (e) { return Promise.reject(e); }
-            }
-          };
-        });
-      };
-
-      globalThis.process = { env: {}, platform: 'darwin', versions: {}, argv: [] };
-
-      globalThis.__lxResolveHttp = function (id, statusCode, headersJson, body, isBinary) {
-        var cb = pending[id];
-        if (!cb) return;
-        delete pending[id];
-        var headers = {};
-        try { headers = JSON.parse(headersJson || '{}'); } catch (e) { headers = {}; }
-        // binary（responseType: 'arraybuffer' / binary: true）时宿主传的是
-        // base64，这里还原成 Buffer；脚本拿到后直接按字节处理。
-        if (isBinary) {
-          try {
-            cb(null, { statusCode: statusCode, headers: headers, body: new BufferLike(b64ToBytes(String(body || ''))) });
-          } catch (e) { cb(String(e), null); }
-          return;
-        }
-        // LX 的 resp.body 是「能解析就解析」的：官方示例里脚本直接
-        // `resp.body.url` / `body.code`，不再 JSON.parse。以前这里原样传字符串，
-        // 脚本读 body.code 得到 undefined，初始化 Promise 直接 reject，
-        // 表现就是「脚本没有上报 inited」。
-        var parsed = body;
-        if (typeof body === 'string') {
-          var text = body.replace(/^\uFEFF/, '').trim();
-          var contentType = '';
-          for (var key in headers) {
-            if (String(key).toLowerCase() === 'content-type') {
-              contentType = String(headers[key] || '').toLowerCase();
-              break;
-            }
-          }
-          var looksJSON = text.charAt(0) === '{' || text.charAt(0) === '[' ||
-            contentType.indexOf('json') >= 0;
-          if (looksJSON && text.length > 0) {
-            try { parsed = JSON.parse(text); } catch (e) { parsed = body; }
-          }
-        }
-        try {
-          cb(null, { statusCode: statusCode, headers: headers, body: parsed });
-        } catch (e) { cb(String(e), null); }
-      };
-
-      globalThis.__lxRejectHttp = function (id, message) {
-        var cb = pending[id];
-        if (!cb) return;
-        delete pending[id];
-        cb(new Error(message), null);
-      };
-
-      globalThis.__lxRunRequest = function (source, action, infoJson, requestId) {
-        var handler = handlers['request'];
-        if (!handler) {
-          __lxBridgeResult(requestId, false, '脚本未注册 request 处理器');
-          return;
-        }
-        var info;
-        try { info = JSON.parse(infoJson); } catch (e) { info = {}; }
-        var result;
-        try {
-          result = handler.call(globalThis.lx, { source: source, action: action, info: info });
-        } catch (e) {
-          __lxBridgeResult(requestId, false, String((e && e.message) || e));
-          return;
-        }
-        Promise.resolve(result).then(function (value) {
-          var url = '';
-          if (typeof value === 'string') url = value;
-          else if (value && typeof value.url === 'string') url = value.url;
-          __lxBridgeResult(requestId, url.length > 0, url);
-        }).catch(function (e) {
-          __lxBridgeResult(requestId, false, String((e && e.message) || e));
-        });
-      };
-    })();
-    """#
 }
+
 
 /// LX 的 aes / base64 桥。输入输出都是 base64，避免在 JS 与原生之间传字节数组。
 enum LxCrypto {
@@ -1048,13 +572,13 @@ enum LxCrypto {
         let iv = Data(base64Encoded: ivB64)
 
         let options: CCOptions
-        switch mode.lowercased() {
-        case "aes-128-ecb", "ecb":
-            // LX 移动端 ECB 用的是 NoPadding（AES/ECB/NoPadding），
-            // 脚本自己补零。这里再加 PKCS7 会多出一整块，签名必然对不上。
-            options = CCOptions(kCCOptionECBMode)
-        default:
+        let lower = mode.lowercased()
+        if lower.contains("cbc") {
             options = CCOptions(kCCOptionPKCS7Padding)
+        } else {
+            // 官方 preload 对 aes-128-ecb 传的是 'AES'（ECB / NoPadding），
+            // 脚本自己补零；再加 PKCS7 会多出一整块，签名必然对不上。
+            options = CCOptions(kCCOptionECBMode)
         }
 
         let operation = op == "dec" ? CCOperation(kCCDecrypt) : CCOperation(kCCEncrypt)
@@ -1161,15 +685,5 @@ enum LxCrypto {
         guard readLength() != nil, index < der.endIndex else { return nil }
         index = der.index(after: index)  // unused bits
         return der[index...]
-    }
-}
-
-/// `JSValue` 不是 Sendable，脚本回调要跨进 `Task` 时用它包一层。
-/// 生命周期与 LxEngine 绑定，`shutdown()` 会取消所有挂起的定时器。
-final class JSCallbackBox: @unchecked Sendable {
-    let value: JSValue
-
-    init(_ value: JSValue) {
-        self.value = value
     }
 }
