@@ -333,7 +333,9 @@ enum LyricsParser {
         keyPath: WritableKeyPath<LyricLine, String?>
     ) {
         guard let body, !body.isEmpty else { return }
-        let secondary = parseLRC(body).filter { !$0.text.isEmpty }
+        let secondary = parseLRC(body).filter {
+            !$0.text.isEmpty && !isPlaceholderSecondary($0.text)
+        }
         guard !secondary.isEmpty else { return }
         // A line and a secondary line pair up when each is the other's
         // nearest in time, within 1.5 s. Verbatim (yrc) lines can start a
@@ -357,6 +359,18 @@ enum LyricsParser {
                   abs(secondaryTimes[match] - time) < 1.5 else { continue }
             lines[index][keyPath: keyPath] = secondary[match].text
         }
+    }
+
+    /// QQ 音乐在没有翻译的行上会返回 `//`、`—` 这类占位符，网易云偶尔也会给
+    /// `//`。它们不是歌词，直接丢掉，免得歌词下面多出一行斜杠。
+    private static func isPlaceholderSecondary(_ text: String) -> Bool {
+        let compact = text.filter { !$0.isWhitespace }
+        guard !compact.isEmpty else { return true }
+        let filler: Set<Character> = [
+            "/", "／", "\\", "-", "—", "–", "－", "…", ".", "·", "*", "_",
+        ]
+        if compact.allSatisfy({ filler.contains($0) }) { return true }
+        return ["暂无翻译", "暂无歌词", "无翻译"].contains(compact.lowercased())
     }
 
     private static func annotateJapanese(_ lines: inout [LyricLine]) {

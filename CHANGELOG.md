@@ -7,6 +7,34 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.59 - 2026-12-05
+
+### Added
+
+- Swipe the big artwork on the immersive now-playing page (iOS) left or right to skip to the next or previous track: the artwork follows the finger, a drag past roughly a fifth of its width switches tracks, and a shorter one springs back. Vertical drags are still left to the page.
+
+### Fixed
+
+- QQ Music returns `//` or `—` as the "translation" of lines it has none for; those placeholders are now dropped instead of showing as a stray slash line under the lyrics.
+
+### Improved
+
+- The artwork offset is cleared when the track changes, so switching from the queue or the control bar never leaves the cover nudged sideways.
+
+---
+
+### 新增
+
+- 沉浸页大封面支持左右滑动切歌（iOS）：拖动时封面跟着手指走，滑过约五分之一宽度就切到下一首或上一首，没滑够自动弹回；上下滑仍交给页面本身。
+
+### 修复
+
+- QQ 音乐对没有翻译的行会返回 `//`、`—` 这类占位符，现在直接丢掉，歌词下面不再多出一行斜杠。
+
+### 改进
+
+- 换歌时清零封面位移，从队列或控制栏切歌后封面不会歪在一边。
+
 ## 0.3.58 - 2026-12-05
 
 ### Added

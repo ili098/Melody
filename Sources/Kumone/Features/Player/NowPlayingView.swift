@@ -35,6 +35,8 @@ struct NowPlayingView: View {
     /// Held here rather than by the controls so the panel can sit above the
     /// whole page, with a catcher that closes it on a tap anywhere else.
     @State private var showsVolumeControl = false
+    /// 沉浸页大封面左右拖动时的水平位移，松手回弹。
+    @State private var artworkSwipeOffset: CGFloat = 0
     #endif
 
     var body: some View {
@@ -158,6 +160,7 @@ struct NowPlayingView: View {
             showQueueOnMobile = false
         }
         .onChange(of: player.currentTrack?.id) { _ in
+            artworkSwipeOffset = 0
             if settings.nowPlayingMode == .minimal || settings.nowPlayingMode == .vinyl {
                 showLyricsOnMobile = false
             }
@@ -766,6 +769,7 @@ struct NowPlayingView: View {
                     immersiveArtworkSurface(isExpanded: showsExpandedArtwork)
                         .frame(width: targetFrame.width, height: targetFrame.height)
                         .position(x: targetCenterX, y: targetFrame.midY)
+                        .offset(x: showsExpandedArtwork ? artworkSwipeOffset : 0)
                         .accessibilityIdentifier("immersiveArtwork")
                 }
             }
@@ -895,6 +899,10 @@ struct NowPlayingView: View {
             Spacer(minLength: 8)
             Color.clear
                 .frame(width: artworkDimension, height: artworkDimension)
+                // 封面本体画在上面那层 matched-geometry overlay 里（不接收点击），
+                // 手势只能挂在这块同尺寸的占位上：左右滑切歌，上下滑不受影响。
+                .contentShape(Rectangle())
+                .gesture(artworkSwipeGesture(width: artworkDimension))
                 .anchorPreference(
                     key: ImmersiveArtworkFramePreferenceKey.self,
                     value: .bounds
@@ -910,6 +918,32 @@ struct NowPlayingView: View {
             }
             Spacer(minLength: 0)
         }
+    }
+
+    /// 大封面左右滑动切歌：横向拖动时封面跟着手指走，松手超过阈值就换歌。
+    /// 竖向拖动直接忽略，交给页面本身的手势。
+    private func artworkSwipeGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                let dx = value.translation.width
+                guard abs(dx) > abs(value.translation.height) else { return }
+                artworkSwipeOffset = dx
+            }
+            .onEnded { value in
+                let dx = value.translation.width
+                let isHorizontal = abs(dx) > abs(value.translation.height)
+                let threshold = max(56, width * 0.22)
+                if isHorizontal, abs(dx) > threshold {
+                    if dx < 0 {
+                        player.next()
+                    } else {
+                        player.previous()
+                    }
+                }
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                    artworkSwipeOffset = 0
+                }
+            }
     }
 
     private func immersiveArtworkSurface(isExpanded: Bool) -> some View {
