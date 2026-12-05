@@ -62,6 +62,9 @@ final class MelismaLyricsModel: ObservableObject {
         config.showTranslation = true
         config.showRomanization = true
         config.showRuby = true
+        // 三个点的间奏指示器默认只有正文的 1.15 倍，实机上太小、
+        // 几乎看不出那里是「等一拍」。
+        config.interludeDotScale = 1.9
         config.palette.mainActive = .white
         config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
         config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.45)
