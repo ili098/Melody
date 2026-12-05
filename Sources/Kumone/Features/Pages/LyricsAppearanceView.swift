@@ -24,8 +24,8 @@ struct LyricsAppearanceView: View {
                         lines: previewLines,
                         focus: previewFocus,
                         translation: previewTranslation,
-                        title: player.currentTrack?.name ?? "夜色渐浓",
-                        artist: player.currentTrack?.artists.map(\.name).joined(separator: " / ") ?? "示例歌词",
+                        title: player.currentTrack?.name ?? "未在播放",
+                        artist: player.currentTrack?.artists.map(\.name).joined(separator: " / ") ?? "",
                         artwork: player.currentTrack?.album.picUrl.flatMap(URL.init(string:))
                     )
                     .frame(maxWidth: .infinity)
@@ -95,8 +95,8 @@ struct LyricsAppearanceView: View {
                 lines: previewLines,
                 focus: previewFocus,
                 translation: previewTranslation,
-                title: player.currentTrack?.name ?? "夜色渐浓",
-                artist: player.currentTrack?.artists.map(\.name).joined(separator: " / ") ?? "示例歌词",
+                title: player.currentTrack?.name ?? "未在播放",
+                artist: player.currentTrack?.artists.map(\.name).joined(separator: " / ") ?? "",
                 artwork: player.currentTrack?.album.picUrl.flatMap(URL.init(string:))
             )
             .environmentObject(settings)
@@ -107,8 +107,8 @@ struct LyricsAppearanceView: View {
                 lines: previewLines,
                 focus: previewFocus,
                 translation: previewTranslation,
-                title: player.currentTrack?.name ?? "夜色渐浓",
-                artist: player.currentTrack?.artists.map(\.name).joined(separator: " / ") ?? "示例歌词",
+                title: player.currentTrack?.name ?? "未在播放",
+                artist: player.currentTrack?.artists.map(\.name).joined(separator: " / ") ?? "",
                 artwork: player.currentTrack?.album.picUrl.flatMap(URL.init(string:))
             )
             .environmentObject(settings)
@@ -127,19 +127,13 @@ struct LyricsAppearanceView: View {
             let upper = min(clamped + 3, lyrics.lines.count - 1)
             return lyrics.lines[lower...upper].map { $0.text.isEmpty ? " " : $0.text }
         }
-        return [
-            "夜色渐浓 风穿过街角",
-            "我把心事 写进这首歌",
-            "让每个字 都落在你耳边",
-            "街灯把影子拉得很长",
-            "耳机里的鼓点 刚好合拍",
-            "再唱一遍 就当作告别",
-            "天快亮了 我们都还没睡",
-        ]
+        // 没有正在播放的歌词就留空——预览里不放示例歌词，
+        // 免得把「夜色渐浓」当成真实歌词。
+        return []
     }
 
     private var previewFocus: Int {
-        guard let lyrics = player.lyrics, !lyrics.lines.isEmpty else { return 3 }
+        guard let lyrics = player.lyrics, !lyrics.lines.isEmpty else { return 0 }
         let index = player.lyricsCursor.activeIndex
             ?? lyrics.lines.firstIndex(where: { $0.time > player.progress })
             ?? 0
@@ -464,16 +458,23 @@ private struct LyricsPageCanvas: View {
         let top = focusY - 3 * step - lineHeight / 2
 
         return ZStack(alignment: .top) {
-            VStack(spacing: gap) {
-                ForEach(visible) { item in
-                    lyricLine(item.text)
-                        .frame(width: textWidth)
-                        .opacity(opacity(for: item.offset))
-                        .blur(radius: item.offset == 0 ? 0 : 0.6)
+            if visible.isEmpty {
+                Text("暂无歌词")
+                    .font(.system(size: CGFloat(fontSize) * 0.6))
+                    .foregroundStyle(.white.opacity(0.35))
+                    .frame(width: textWidth, height: available)
+            } else {
+                VStack(spacing: gap) {
+                    ForEach(visible) { item in
+                        lyricLine(item.text)
+                            .frame(width: textWidth)
+                            .opacity(opacity(for: item.offset))
+                            .blur(radius: item.offset == 0 ? 0 : 0.6)
+                    }
                 }
+                .frame(width: textWidth)
+                .offset(x: shiftX, y: top)
             }
-            .frame(width: textWidth)
-            .offset(x: shiftX, y: top)
         }
         .frame(width: width, height: available, alignment: .top)
         .clipped()

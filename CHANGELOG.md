@@ -7,6 +7,42 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.55 - 2026-12-05
+
+### Added
+
+- Smart lyric matching ported from splayer-next: when NetEase only returns line-level `lrc`, the player searches QQ Music and Kugou for the same song, scores every candidate by title, artist, album and duration, verifies the winning lyric line by line against the NetEase version, and only then replaces it (whole-lyric time shifts up to 10 s are corrected automatically).
+- Word-by-word lyrics from all three services are decoded natively: NetEase `yrc`, QQ `qrc` (QQ's bit-reversed 3DES + zlib) and Kugou `krc` (XOR + zlib). Verbatim lyrics win over line-level ones by default.
+- AMLL TTML lyrics: when enabled (default), the player fetches the matching TTML entry by NetEase id (falling back to a title/artist search), parses its per-syllable timing and inline translations, verifies it against the platform version, and prefers it over `yrc`/`qrc`/`krc`.
+- New Settings → 歌词匹配 page: master switch, prefer-verbatim switch, AMLL TTML switch, platform order and a "show lyric source" switch.
+- The current lyric's real platform is shown as a small badge on the lyrics page and as a row in playback info, including whether it is word-timed and how much it was shifted.
+
+### Fixed
+
+- The format row no longer trusts the CDN `Content-Type`: the container is sniffed from the file header, so a FLAC served as `audio/mpeg` is reported as FLAC instead of contradicting a "lossless · FLAC" quality row. A genuinely lossy file labelled lossless is downgraded to its real tier.
+
+### Improved
+
+- The lyrics-page adjustment preview no longer shows made-up sample lyrics; with nothing playing it stays empty instead of displaying placeholder lines.
+
+---
+
+### 新增
+
+- 搬运 splayer-next 的智能匹配歌词：网易云只返回整行 `lrc` 时，自动去 QQ 音乐、酷狗搜同一首，按歌名、歌手、专辑、时长给候选打分，再逐行与网易云版本比对，确认是同一版本才替换（整体时间差 10 秒内自动校正）。
+- 三个平台的逐字歌词都做了原生解码：网易云 `yrc`、QQ `qrc`（QQ 特有的位序 3DES + zlib）、酷狗 `krc`（异或 + zlib）。默认逐字优先。
+- 接入 AMLL TTML 歌词：开启时（默认开）按网易云 id 取对应 TTML（未命中再按歌名搜索），解析逐字时间轴和内嵌翻译，校验版本后优先于 `yrc`/`qrc`/`krc` 使用。
+- 设置新增「歌词匹配」页：总开关、优先逐字、AMLL TTML、平台顺序、显示歌词来源。
+- 歌词页右上角显示当前歌词真实来自哪个平台（以及是否逐字）；播放信息里也增加「歌词来源」一行。
+
+### 修复
+
+- 格式不再相信 CDN 的 `Content-Type`，改为读文件头判断容器：FLAC 被服务器写成 `audio/mpeg` 时仍显示 FLAC，不再和「无损 · FLAC」自相矛盾；真的有损却标无损的文件会按实际档位降回来。
+
+### 改进
+
+- 歌词页调整的预览不再放示例歌词；没有在播放时留空，不再显示「夜色渐浓」这类假歌词。
+
 ## 0.3.54 - 2026-12-05
 
 ### Fixed

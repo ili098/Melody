@@ -178,6 +178,8 @@ final class PlayerService: ObservableObject {
     /// surfaced as "Recently Played" in the Dock menu.
     @Published private(set) var recentContexts: [PlayContext] = []
     @Published private(set) var lyrics: ParsedLyrics?
+    /// 当前歌词来自哪个平台、是不是逐字，歌词页角标和播放信息读它。
+    @Published private(set) var lyricOrigin: LyricOrigin?
     @Published var activePanel: RightPanel?
     @Published var showNowPlaying = false
 
@@ -1036,6 +1038,7 @@ final class PlayerService: ObservableObject {
         unblockSource = nil
         isTrial = false
         lyrics = nil
+        lyricOrigin = nil
         currentLyricLRC = nil
         lxScriptForCurrentItem = nil
         lxFailedScriptIDs.removeAll()
@@ -2773,6 +2776,7 @@ final class PlayerService: ObservableObject {
         progress = engine.position(of: deck)
         duration = engine.duration(of: deck) ?? next.duration
         lyrics = nil
+        lyricOrigin = nil
         currentLyricLRC = nil
         pendingTransitionTrack = nil
         prefetchedNext = nil
@@ -2814,15 +2818,32 @@ final class PlayerService: ObservableObject {
             applyLyrics(saved)
         }
         guard !Task.isCancelled, generation == resolveGeneration, !usesOfflineQueue else { return }
-        let response = try? await MusicAPI.lyric(id: track.id)
-        guard !Task.isCancelled, generation == resolveGeneration, let response else { return }
-        applyLyrics(response)
+        // 智能匹配：网易云只有整行 LRC 时，去 QQ / 酷狗找逐字版本并校验。
+        guard let resolved = await LyricResolver.shared.resolve(
+            track: track, options: SettingsManager.shared.lyricMatchOptions
+        ) else { return }
+        guard !Task.isCancelled, generation == resolveGeneration else { return }
+        applyLyrics(resolved)
         // The engine caches every song it streams, so each one may play offline.
-        if let scope { await OfflineMetadataStore.shared.keepPlaybackData(track: track, lyrics: response, scope: scope) }
+        if let scope, let response = resolved.neteaseResponse {
+            await OfflineMetadataStore.shared.keepPlaybackData(track: track, lyrics: response, scope: scope)
+        }
+    }
+
+    private func applyLyrics(_ resolved: ResolvedLyric) {
+        lyrics = resolved.lyrics
+        lyricOrigin = resolved.origin
+        updateLyricsCursor(at: livePlaybackTime)
+        currentLyricLRC = resolved.rawLRC
+        persistCurrentLyricsSidecar()
     }
 
     private func applyLyrics(_ response: LyricResponse) {
         lyrics = LyricsParser.parse(response)
+        lyricOrigin = LyricOrigin(
+            platform: .netease,
+            format: (response.yrc?.lyric?.isEmpty == false) ? .yrc : .lrc,
+            timeShiftMS: 0)
         updateLyricsCursor(at: livePlaybackTime)
         currentLyricLRC = response.lrc?.lyric
         persistCurrentLyricsSidecar()

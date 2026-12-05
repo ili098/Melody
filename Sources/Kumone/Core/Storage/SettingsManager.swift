@@ -127,6 +127,11 @@ final class SettingsManager: ObservableObject {
         static let showRomaji = "settings.showLyricsRomaji"  // migrated to `annotation`
         static let annotation = "settings.lyricsAnnotation"
         static let verbatimLyrics = "settings.verbatimLyrics"
+        static let smartLyricMatching = "settings.smartLyricMatching"
+        static let preferVerbatimLyrics = "settings.preferVerbatimLyrics"
+        static let lyricSourceOrder = "settings.lyricSourceOrder"
+        static let showsLyricSource = "settings.showsLyricSource"
+        static let usesTTMLLyrics = "settings.usesTTMLLyrics"
         static let lyricsFontSize = "settings.lyricsFontSize"
         static let lyricsFontWeight = "settings.lyricsFontWeight"
         static let lyricsHorizontalInset = "settings.lyricsHorizontalInset"
@@ -254,6 +259,47 @@ final class SettingsManager: ObservableObject {
     /// away from the vocal.
     @Published var verbatimLyrics: Bool {
         didSet { UserDefaults.standard.set(verbatimLyrics, forKey: Keys.verbatimLyrics) }
+    }
+
+    // MARK: - 跨平台歌词匹配
+
+    /// 网易云没有逐字歌词时，去 QQ / 酷狗搜同一首歌并校验版本。
+    @Published var smartLyricMatching: Bool {
+        didSet { UserDefaults.standard.set(smartLyricMatching, forKey: Keys.smartLyricMatching) }
+    }
+
+    /// 有逐字歌词就优先用它，即使它来自来源顺序更靠后的平台。
+    @Published var preferVerbatimLyrics: Bool {
+        didSet { UserDefaults.standard.set(preferVerbatimLyrics, forKey: Keys.preferVerbatimLyrics) }
+    }
+
+    /// 平台优先级，存 rawValue 方便 UserDefaults。
+    @Published var lyricSourceOrder: [String] {
+        didSet { UserDefaults.standard.set(lyricSourceOrder, forKey: Keys.lyricSourceOrder) }
+    }
+
+    /// 歌词页角标显示「当前歌词来自哪个平台」。
+    @Published var showsLyricSource: Bool {
+        didSet { UserDefaults.standard.set(showsLyricSource, forKey: Keys.showsLyricSource) }
+    }
+
+    /// 使用 AMLL TTML DB 的歌词（比平台逐字更细，带翻译/和声）。
+    @Published var usesTTMLLyrics: Bool {
+        didSet { UserDefaults.standard.set(usesTTMLLyrics, forKey: Keys.usesTTMLLyrics) }
+    }
+
+    /// 给歌词解析用的设置快照。
+    var lyricMatchOptions: LyricMatchOptions {
+        var order = lyricSourceOrder.compactMap(LyricPlatform.init(rawValue:))
+        // 缺的平台补在末尾：旧版本存下来的顺序、或将来新增平台都能用。
+        for platform in LyricPlatform.allCases where !order.contains(platform) {
+            order.append(platform)
+        }
+        return LyricMatchOptions(
+            enabled: smartLyricMatching,
+            preferVerbatim: preferVerbatimLyrics,
+            platforms: order,
+            useTTML: usesTTMLLyrics)
     }
 
     // MARK: - 歌词页外观
@@ -530,6 +576,12 @@ final class SettingsManager: ObservableObject {
         lyricsAnnotation = defaults.string(forKey: Keys.annotation).flatMap(LyricsAnnotation.init)
             ?? (defaults.bool(forKey: Keys.showRomaji) ? .romaji : .off)
         verbatimLyrics = defaults.object(forKey: Keys.verbatimLyrics) as? Bool ?? true
+        smartLyricMatching = defaults.object(forKey: Keys.smartLyricMatching) as? Bool ?? true
+        preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
+        showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
+        usesTTMLLyrics = defaults.object(forKey: Keys.usesTTMLLyrics) as? Bool ?? true
+        lyricSourceOrder = defaults.stringArray(forKey: Keys.lyricSourceOrder)
+            ?? LyricPlatform.allCases.map(\.rawValue)
         lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 27
         lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.6
         lyricsHorizontalInset = defaults.object(forKey: Keys.lyricsHorizontalInset) as? Double ?? 0

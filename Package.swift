@@ -83,6 +83,7 @@ let package = Package(
                 .product(name: "Sparkle", package: "Sparkle", condition: .when(platforms: [.macOS])),
                 .target(name: "KumoneObjC", condition: .when(platforms: [.macOS])),
                 "KumoneAudioDSP",
+                "KumoneCrypto",
                 .product(name: "MelismaKit", package: "melismakit-ios",
                          condition: .when(platforms: [.iOS])),
                 .product(name: "MelismaKitSwiftUI", package: "melismakit-ios",
@@ -106,6 +107,14 @@ let package = Package(
             name: "KumoneAudioDSP",
             path: "Sources/KumoneAudioDSP",
             publicHeadersPath: "include"
+        ),
+        // QQ 音乐 QRC 歌词的 3DES 变体 + zlib 解压。QQ 的 DES 位序与标准
+        // DES 不同，CommonCrypto 解不出来，只能自带一份 C 实现。
+        .target(
+            name: "KumoneCrypto",
+            path: "Sources/KumoneCrypto",
+            publicHeadersPath: "include",
+            linkerSettings: [.linkedLibrary("z")]
         ),
         .executableTarget(
             name: "KumoneLauncher",

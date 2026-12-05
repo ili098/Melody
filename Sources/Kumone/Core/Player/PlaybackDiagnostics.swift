@@ -263,10 +263,25 @@ final class PlaybackDiagnostics: ObservableObject {
             guard !Task.isCancelled, let self else { return }
             guard var current = self.report, current.id == reportID else { return }
             if let size = info.size, size > 0 { current.byteSize = size }
-            if let mime = info.mime {
+            // 容器格式以文件头为准。CDN 的 Content-Type 经常把 FLAC 写成
+            // audio/mpeg，只信 mime 会出现「实际音质 无损 · FLAC / 格式 MP3」
+            // 这种自相矛盾的报告。
+            if let magic = info.magic {
+                current.format = magic
+            } else if let mime = info.mime {
                 current.format = Self.formatName(mime: mime, url: url)
             } else if current.format == nil {
                 current.format = Self.formatName(mime: nil, url: url)
+            }
+            // 文件头是 MP3/AAC 这类有损容器，档位却写着无损：以实际文件为准
+            // 把档位降回来，别让「无损」骗人。
+            if let format = current.format,
+               ["MP3", "AAC", "OGG", "OPUS"].contains(format),
+               let served = current.servedQuality,
+               (Report.rank(served) ?? 0) >= 3 {
+                current.servedQuality = Report.qualityKey(fromBitrate: current.bitrate)
+                    ?? AudioQuality.exhigh.rawValue
+                current.explicitDegraded = true
             }
             if current.bitrate == nil, let size = current.byteSize, current.durationMS > 0 {
                 current.bitrate = Int(Double(size) * 8 / (Double(current.durationMS) / 1000) / 1000)
@@ -295,6 +310,8 @@ final class PlaybackDiagnostics: ObservableObject {
     private struct ProbeInfo {
         var size: Int?
         var mime: String?
+        /// 从文件头识别出的真实容器格式，优先于 Content-Type。
+        var magic: String?
     }
 
     private static func fetchInfo(_ url: URL) async -> ProbeInfo {
@@ -306,6 +323,7 @@ final class PlaybackDiagnostics: ObservableObject {
         var info = ProbeInfo()
         info.size = head.size ?? range.size
         info.mime = head.mime ?? range.mime
+        info.magic = head.magic ?? range.magic
         return info
     }
 
@@ -326,25 +344,58 @@ final class PlaybackDiagnostics: ObservableObject {
         return info
     }
 
+    /// 只读开头几十个字节：既拿总长度，也看文件头到底是什么容器。
+    /// 用流式请求，服务器忽略 Range 时读到 64 字节就停，不会把整首歌拖下来。
     private static func rangeProbe(_ url: URL) async -> ProbeInfo {
         var info = ProbeInfo()
         var range = URLRequest(url: url)
-        range.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        range.setValue("bytes=0-63", forHTTPHeaderField: "Range")
         range.timeoutInterval = 3.2
         range.setValue(browserUA, forHTTPHeaderField: "User-Agent")
-        if let (_, response) = try? await URLSession.shared.data(for: range),
-           let http = response as? HTTPURLResponse {
-            let contentRange = http.value(forHTTPHeaderField: "Content-Range")
-            let total = contentRange?.split(separator: "/").last
-            if let total, let bytes = Int(total.trimmingCharacters(in: .whitespaces)), bytes > 0 {
-                info.size = bytes
-            } else if http.expectedContentLength > 0, http.statusCode == 200 {
-                // 服务器忽略了 Range，直接回了整个文件。
-                info.size = Int(http.expectedContentLength)
-            }
-            info.mime = http.mimeType
+        guard let (stream, response) = try? await URLSession.shared.bytes(for: range),
+              let http = response as? HTTPURLResponse else { return info }
+
+        let contentRange = http.value(forHTTPHeaderField: "Content-Range")
+        let total = contentRange?.split(separator: "/").last
+        if let total, let bytes = Int(total.trimmingCharacters(in: .whitespaces)), bytes > 0 {
+            info.size = bytes
+        } else if http.expectedContentLength > 0, http.statusCode == 200 {
+            // 服务器忽略了 Range，这里只读到的前 64 字节随后会被取消。
+            info.size = Int(http.expectedContentLength)
         }
+        info.mime = http.mimeType
+
+        var head = Data()
+        do {
+            for try await byte in stream.prefix(64) {
+                head.append(byte)
+            }
+        } catch {
+            // 流被取消/中断，已有的头字节仍然有效。
+        }
+        info.magic = sniff(head)
         return info
+    }
+
+    /// 按文件魔数识别容器。mime 会撒谎，`fLaC` / `ID3` 不会。
+    private static func sniff(_ data: Data) -> String? {
+        guard data.count >= 2 else { return nil }
+        let bytes = [UInt8](data.prefix(16))
+        func ascii(_ range: Range<Int>) -> String {
+            String(bytes: bytes[range], encoding: .ascii) ?? ""
+        }
+        if bytes.count >= 4, ascii(0..<4) == "fLaC" { return "FLAC" }
+        if bytes.count >= 3, ascii(0..<3) == "ID3" { return "MP3" }
+        if bytes.count >= 2, bytes[0] == 0xFF, bytes[1] & 0xE0 == 0xE0 {
+            // ADTS 的 layer 位是 00，MPEG 音频是 01/10/11。
+            return bytes[1] & 0xF6 == 0xF0 ? "AAC" : "MP3"
+        }
+        if bytes.count >= 12, ascii(4..<8) == "ftyp" { return "M4A" }
+        if bytes.count >= 12, ascii(0..<4) == "RIFF", ascii(8..<12) == "WAVE" { return "WAV" }
+        if bytes.count >= 4, ascii(0..<4) == "OggS" {
+            return data.range(of: Data("OpusHead".utf8)) != nil ? "OPUS" : "OGG"
+        }
+        return nil
     }
 
     /// 网易云 / 部分 CDN 对没有浏览器 UA 的探测直接 403 或不回长度。

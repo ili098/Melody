@@ -7,6 +7,7 @@ import SwiftUI
 struct PlaybackInfoView: View {
     @ObservedObject private var diagnostics = PlaybackDiagnostics.shared
     @ObservedObject private var lxStore = LxScriptStore.shared
+    @ObservedObject private var player = PlayerService.shared
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -202,6 +203,10 @@ struct PlaybackInfoView: View {
             if let host = report.host, !host.isEmpty {
                 Divider().padding(.leading, 34)
                 metricRow("来源主机", host, systemImage: "network")
+            }
+            if let origin = player.lyricOrigin {
+                Divider().padding(.leading, 34)
+                metricRow("歌词来源", origin.displayText, systemImage: "text.quote")
             }
             if report.host != nil {
                 Divider().padding(.leading, 34)

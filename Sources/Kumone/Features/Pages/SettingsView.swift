@@ -43,6 +43,8 @@ struct SettingsSheet: View {
                         LxSourcesView()
                     case .lyricsAppearance:
                         LyricsAppearanceView()
+                    case .lyricMatching:
+                        LyricMatchingSettingsView()
                     }
                 }
         }
@@ -66,6 +68,7 @@ struct SettingsView: View {
         case storage
         case lxSources
         case lyricsAppearance
+        case lyricMatching
         #if os(iOS)
         case soundEffects
         case tabBar
@@ -115,6 +118,14 @@ struct SettingsView: View {
                         Text("歌词页调整")
                         Spacer()
                         Text("\(Int(settings.lyricsFontSize)) pt · \(settings.lyricsHorizontalInset < 0 ? "左移" : "居中")")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                NavigationLink(value: SettingsPage.lyricMatching) {
+                    HStack {
+                        Text("歌词匹配")
+                        Spacer()
+                        Text(settings.smartLyricMatching ? "智能匹配" : "仅网易云")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -334,6 +345,8 @@ struct SettingsView: View {
                     LxSourcesView()
                 case .lyricsAppearance:
                     LyricsAppearanceView()
+                case .lyricMatching:
+                    LyricMatchingSettingsView()
                 }
             }
             .navigationBarBackButtonHidden()
@@ -345,6 +358,7 @@ struct SettingsView: View {
                     case .shortcuts: Text("快捷键").font(.headline)
                     case .lxSources: Text("LX 音源").font(.headline)
                     case .lyricsAppearance: Text("歌词页调整").font(.headline)
+                    case .lyricMatching: Text("歌词匹配").font(.headline)
                     }
                 }
             }

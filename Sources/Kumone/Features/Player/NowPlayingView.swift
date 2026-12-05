@@ -1374,6 +1374,11 @@ struct NowPlayingView: View {
     @ViewBuilder
     private var lyricsColumn: some View {
         lyricsScroll(topInset: 200, bottomInset: 240, horizontalPadding: 24)
+            .overlay(alignment: .topTrailing) {
+                LyricSourceBadge()
+                    .padding(.top, 6)
+                    .padding(.trailing, 8)
+            }
     }
 
     // MARK: - Regular right column
@@ -1684,6 +1689,11 @@ private struct IOSImmersiveLyricsColumn: View {
             if let lyrics = player.lyrics, !lyrics.isEmpty {
                 MelismaLyricsSurface(model: melisma, usesPageStyle: true)
                     .accessibilityIdentifier("syncedLyricsScroll")
+                    .overlay(alignment: .topTrailing) {
+                        LyricSourceBadge()
+                            .padding(.top, 4)
+                            .padding(.trailing, 6)
+                    }
             } else if player.lyrics?.isInstrumental == true {
                 VStack(spacing: 10) {
                     Image(systemName: "music.quarternote.3")

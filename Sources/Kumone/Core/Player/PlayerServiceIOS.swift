@@ -153,6 +153,8 @@ final class PlayerService: ObservableObject {
     /// surfaced as "Recently Played" in the Dock menu.
     @Published private(set) var recentContexts: [PlayContext] = []
     @Published private(set) var lyrics: ParsedLyrics?
+    /// 当前歌词来自哪个平台、是不是逐字，歌词页角标和播放信息读它。
+    @Published private(set) var lyricOrigin: LyricOrigin?
     @Published var activePanel: RightPanel?
     @Published var showNowPlaying = false
 
@@ -752,6 +754,7 @@ final class PlayerService: ObservableObject {
         itemStatusObservation = nil
         isTrial = false
         lyrics = nil
+        lyricOrigin = nil
         scrobbled = false
         startScrobbled = false
         isPlaying = true
@@ -1434,14 +1437,22 @@ final class PlayerService: ObservableObject {
         if let scope, let saved = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope) {
             guard generation == resolveGeneration else { return }
             lyrics = LyricsParser.parse(saved)
+            lyricOrigin = LyricOrigin(
+                platform: .netease,
+                format: (saved.yrc?.lyric?.isEmpty == false) ? .yrc : .lrc,
+                timeShiftMS: 0)
             updateLyricsCursor(at: progress)
         }
         guard !usesOfflineQueue else { return }
-        let response = try? await MusicAPI.lyric(id: track.id)
-        guard generation == resolveGeneration, let response else { return }
-        lyrics = LyricsParser.parse(response)
+        guard let resolved = await LyricResolver.shared.resolve(
+            track: track, options: SettingsManager.shared.lyricMatchOptions
+        ) else { return }
+        guard generation == resolveGeneration else { return }
+        lyrics = resolved.lyrics
+        lyricOrigin = resolved.origin
         updateLyricsCursor(at: progress)
-        if let scope, SettingsManager.shared.enableAudioCache || DownloadManager.shared.isDownloaded(trackID: track.id) {
+        if let scope, let response = resolved.neteaseResponse,
+           SettingsManager.shared.enableAudioCache || DownloadManager.shared.isDownloaded(trackID: track.id) {
             await OfflineMetadataStore.shared.keepPlaybackData(track: track, lyrics: response, scope: scope)
         }
     }
