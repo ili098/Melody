@@ -40,6 +40,10 @@ final class LxPlaybackService {
         }
 
         // 两轮：第二轮针对瞬时故障（接口抖动 / token 过期）再试一次。
+        // 失败的脚本记在这里，用于判断最终是不是「换了源」。
+        var failedScripts: Set<String> = []
+        var attempts = 0
+
         for round in 0..<2 {
             for script in scripts {
                 if Task.isCancelled { return nil }
@@ -49,13 +53,19 @@ final class LxPlaybackService {
                     engine = try await loadEngine(for: script)
                 } catch {
                     lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    failedScripts.insert(script.id)
+                    PlaybackDiagnostics.shared.note(
+                        trackID: track.id, script: script.name, quality: "-", error: lastError
+                    )
                     continue
                 }
 
                 guard engine.supports("wy") else { continue }
 
-                for quality in qualityCandidates(for: engine) {
+                let candidates = qualityCandidates(for: engine)
+                for quality in candidates {
                     if Task.isCancelled { return nil }
+                    attempts += 1
                     do {
                         let raw = try await engine.musicURL(
                             platform: "wy",
@@ -64,15 +74,41 @@ final class LxPlaybackService {
                         )
                         guard let url = normalized(raw) else {
                             lastError = LxError.noURL("地址不合法").localizedDescription
+                            failedScripts.insert(script.id)
+                            PlaybackDiagnostics.shared.note(
+                                trackID: track.id, script: script.name, quality: quality, error: lastError
+                            )
                             continue
                         }
                         lastGoodScriptID = script.id
                         lastUsedScriptName = script.name
                         lastUsedQuality = quality
                         lastError = nil
-                        return LxResolvedURL(url: url, scriptName: script.name, quality: quality)
+                        PlaybackDiagnostics.shared.note(
+                            trackID: track.id, script: script.name, quality: quality
+                        )
+                        let servedRank = PlaybackDiagnostics.Report.rank(quality)
+                        let wantedRank = PlaybackDiagnostics.Report.rank(preferredQuality)
+                        let degraded: Bool
+                        if let servedRank, let wantedRank {
+                            degraded = servedRank < wantedRank
+                        } else {
+                            degraded = candidates.first != quality
+                        }
+                        return LxResolvedURL(
+                            url: url,
+                            scriptName: script.name,
+                            quality: quality,
+                            switched: failedScripts.contains(where: { $0 != script.id }),
+                            degraded: degraded,
+                            attemptCount: attempts
+                        )
                     } catch {
                         lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                        failedScripts.insert(script.id)
+                        PlaybackDiagnostics.shared.note(
+                            trackID: track.id, script: script.name, quality: quality, error: lastError
+                        )
                         continue
                     }
                 }
@@ -100,14 +136,9 @@ final class LxPlaybackService {
     // MARK: - 内部
 
     private func orderedScripts() -> [LxScript] {
-        let all = LxScriptStore.shared.enabledScripts
-        guard let id = lastGoodScriptID,
-              let index = all.firstIndex(where: { $0.id == id })
-        else { return all }
-        var list = all
-        let preferred = list.remove(at: index)
-        list.insert(preferred, at: 0)
-        return list
+        // 严格按用户在音源链里排的顺序试，不做「最近成功优先」的隐式重排：
+        // 界面上标着「第 1 顺位」的脚本就必须是真正第一个被请求的。
+        LxScriptStore.shared.enabledScripts
     }
 
     private func loadEngine(for script: LxScript) async throws -> LxEngine {

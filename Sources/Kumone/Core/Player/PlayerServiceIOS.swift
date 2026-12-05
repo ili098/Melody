@@ -766,9 +766,13 @@ final class PlayerService: ObservableObject {
         let cacheEnabled = SettingsManager.shared.enableAudioCache && !skipsLocalCopies
         lastResolveFailure = nil
         lastRefusalCode = nil
+        PlaybackDiagnostics.shared.begin(track: track, requestedQuality: SettingsManager.shared.audioQuality)
 
         // A downloaded copy beats the network, and is all there is without one.
         if !skipsLocalCopies, let lease = await acquireOfflineLease(for: track, generation: generation, reusing: localLease) {
+            PlaybackDiagnostics.shared.localFile(
+                trackID: track.id, route: .download, quality: quality, size: nil
+            )
             await playOfflineFile(lease, for: track, generation: generation, resumeAt: resumeAt)
             return
         }
@@ -796,6 +800,10 @@ final class PlayerService: ObservableObject {
                     if case .unblock(let source) = cached.metadata.source {
                         unblockSource = source
                     }
+                    PlaybackDiagnostics.shared.localFile(
+                        trackID: track.id, route: .cache,
+                        quality: cached.metadata.servedQuality, size: nil
+                    )
                     _ = await installResolvedAsset(
                         AVURLAsset(url: cached.fileURL),
                         for: track,
@@ -830,6 +838,10 @@ final class PlayerService: ObservableObject {
                     unblockSource = lx.scriptName
                     servedQuality = lx.quality
                     isTrial = false
+                    PlaybackDiagnostics.shared.resolved(
+                        trackID: track.id, route: .lx, script: lx.scriptName,
+                        quality: lx.quality, url: lx.url
+                    )
                     let result = await loadResolvedURL(
                         track,
                         url: lx.url,
@@ -841,6 +853,10 @@ final class PlayerService: ObservableObject {
                 }
                 guard generation == resolveGeneration else { return }
                 lastResolveFailure = LxPlaybackService.shared.lastError
+                PlaybackDiagnostics.shared.failed(
+                    trackID: track.id,
+                    reason: LxPlaybackService.shared.lastError ?? String(localized: "音源没有给出播放地址")
+                )
                 handleUnplayable(track)
                 return
             }
@@ -901,11 +917,26 @@ final class PlayerService: ObservableObject {
 
         // The cache was already searched above, before third-party sources.
         guard let url = resolvedURL else {
+            PlaybackDiagnostics.shared.failed(
+                trackID: track.id,
+                reason: lastResolveFailure
+                    ?? lastRefusalCode.map { String(localized: "网易云未给出播放地址（\($0)）") }
+                    ?? String(localized: "官方接口没有给出播放地址")
+            )
             handleUnplayable(track)
             return
         }
 
         servedQuality = data?.level
+        PlaybackDiagnostics.shared.resolved(
+            trackID: track.id,
+            route: self.source == .cloud ? .cloud : .official,
+            quality: data?.level,
+            size: data?.size,
+            bitrate: data?.br,
+            format: data?.type,
+            url: url
+        )
         if data?.freeTrialInfo != nil {
             isTrial = true
             ToastCenter.shared.show(String(localized: "VIP 歌曲，当前为试听片段"))

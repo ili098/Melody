@@ -1,0 +1,264 @@
+import Foundation
+
+/// 一次播放的「音源解析报告」。
+///
+/// 记录这首歌最终走的哪条链路（官方 / 云盘 / LX 脚本）、实际拿到的音质、
+/// 文件大小、以及换源 / 降质的全过程。播放页的「播放信息」和 LX 音源页
+/// 的状态卡都读它。
+///
+/// 全部在主线程读写：解析链路本身就在 `@MainActor` 上跑，量也很小。
+@MainActor
+final class PlaybackDiagnostics: ObservableObject {
+    static let shared = PlaybackDiagnostics()
+
+    enum Route {
+        /// 网易云官方接口。
+        case official
+        /// 云盘（官方接口，用户自己上传的文件）。
+        case cloud
+        /// LX 脚本。
+        case lx
+        /// 本地缓存。
+        case cache
+        /// 已下载到本机。
+        case download
+
+        var title: String {
+            switch self {
+            case .official: return String(localized: "官方音源")
+            case .cloud: return String(localized: "云盘")
+            case .lx: return "LX"
+            case .cache: return String(localized: "本地缓存")
+            case .download: return String(localized: "已下载")
+            }
+        }
+    }
+
+    /// 一次取流尝试。
+    struct Attempt: Identifiable {
+        let id = UUID()
+        /// nil 表示官方接口。
+        let script: String?
+        let quality: String
+        /// nil 表示成功。
+        let error: String?
+    }
+
+    struct Report: Identifiable {
+        var id: String { "\(trackID)-\(startedAt.timeIntervalSince1970)" }
+        let trackID: Int
+        let title: String
+        let artist: String
+        let album: String
+        let artwork: String?
+        let durationMS: Int
+        let startedAt: Date
+        let requestedQuality: String
+        var route: Route = .official
+        var scriptName: String?
+        var servedQuality: String?
+        var byteSize: Int?
+        var bitrate: Int?
+        var format: String?
+        var host: String?
+        var attempts: [Attempt] = []
+        var failure: String?
+        var isTrial = false
+        var probed = false
+
+        /// 实际档位低于设置里的偏好。
+        var degraded: Bool {
+            guard let served = Self.rank(servedQuality),
+                  let wanted = Self.rank(requestedQuality)
+            else { return false }
+            return served < wanted
+        }
+
+        /// 最终成功之前有过失败——换过脚本或降过档。
+        var hadRetries: Bool {
+            attempts.contains { $0.error != nil }
+        }
+
+        /// 已经从别的脚本换过来的（成功项之前出现过不同脚本的失败）。
+        var switchedSource: Bool {
+            guard let okIndex = attempts.lastIndex(where: { $0.error == nil }) else { return false }
+            let successScript = attempts[okIndex].script
+            return attempts[..<okIndex].contains { $0.script != successScript }
+        }
+
+        /// 把官方的 level 和 LX 的码率标识统一成一个可比较的档位。
+        nonisolated static func rank(_ quality: String?) -> Int? {
+            switch quality?.lowercased() {
+            case "standard", "128k": return 0
+            case "higher", "192k": return 1
+            case "exhigh", "320k": return 2
+            case "lossless", "flac": return 3
+            case "hires", "flac24bit": return 4
+            case "jyeffect", "sky", "jymaster", "master", "atmos", "atmos_plus": return 5
+            default: return nil
+            }
+        }
+    }
+
+    @Published private(set) var report: Report?
+
+    private var probeTask: Task<Void, Never>?
+
+    private init() {}
+
+    // MARK: - 写入
+
+    func begin(track: Track, requestedQuality: AudioQuality) {
+        probeTask?.cancel()
+        report = Report(
+            trackID: track.id,
+            title: track.name,
+            artist: track.artists.map(\.name).joined(separator: " / "),
+            album: track.album.name,
+            artwork: track.album.picUrl,
+            durationMS: track.durationMS,
+            startedAt: Date(),
+            requestedQuality: requestedQuality.rawValue
+        )
+    }
+
+    /// 记录一次尝试。`trackID` 不匹配当前报告时忽略（预取会走到这里）。
+    func note(trackID: Int, script: String?, quality: String, error: String? = nil) {
+        guard var current = report, current.trackID == trackID else { return }
+        current.attempts.append(Attempt(script: script, quality: quality, error: error))
+        report = current
+    }
+
+    func resolved(
+        trackID: Int,
+        route: Route,
+        script: String? = nil,
+        quality: String?,
+        size: Int? = nil,
+        bitrate: Int? = nil,
+        format: String? = nil,
+        url: URL?
+    ) {
+        guard var current = report, current.trackID == trackID else { return }
+        current.route = route
+        current.scriptName = script
+        current.servedQuality = quality
+        if let size, size > 0 { current.byteSize = size }
+        if let bitrate, bitrate > 0 { current.bitrate = bitrate }
+        if let format, !format.isEmpty { current.format = format.uppercased() }
+        current.host = url?.host
+        current.failure = nil
+        report = current
+        if let url { probe(url, for: current.id) }
+    }
+
+    func failed(trackID: Int, reason: String) {
+        guard var current = report, current.trackID == trackID else { return }
+        current.failure = reason
+        report = current
+    }
+
+    /// 本地文件 / 缓存播放，没有 URL 可探测，直接按文件大小填。
+    func localFile(trackID: Int, route: Route, quality: String?, size: Int?) {
+        guard var current = report, current.trackID == trackID else { return }
+        current.route = route
+        current.servedQuality = quality
+        current.byteSize = size
+        current.host = nil
+        current.failure = nil
+        report = current
+    }
+
+    /// 手动重新探测一次（详情页的刷新按钮）。
+    func reprobe() {
+        guard let current = report, let url = lastURL else { return }
+        probe(url, for: current.id)
+    }
+
+    // MARK: - 大小探测
+
+    private var lastURL: URL?
+
+    private func probe(_ url: URL, for reportID: String) {
+        lastURL = url
+        probeTask?.cancel()
+        probeTask = Task { [weak self] in
+            let info = await Self.fetchInfo(url)
+            guard !Task.isCancelled, let self else { return }
+            guard var current = self.report, current.id == reportID else { return }
+            if let size = info.size, size > 0 { current.byteSize = size }
+            if let mime = info.mime {
+                current.format = Self.formatName(mime: mime, url: url)
+            } else if current.format == nil {
+                current.format = Self.formatName(mime: nil, url: url)
+            }
+            if current.bitrate == nil, let size = current.byteSize, current.durationMS > 0 {
+                current.bitrate = Int(Double(size) * 8 / (Double(current.durationMS) / 1000) / 1000)
+            }
+            current.probed = true
+            self.report = current
+        }
+    }
+
+    private struct ProbeInfo {
+        var size: Int?
+        var mime: String?
+    }
+
+    private static func fetchInfo(_ url: URL) async -> ProbeInfo {
+        var info = ProbeInfo()
+        var head = URLRequest(url: url)
+        head.httpMethod = "HEAD"
+        head.timeoutInterval = 8
+        if let (_, response) = try? await URLSession.shared.data(for: head),
+           let http = response as? HTTPURLResponse {
+            if http.expectedContentLength > 0 {
+                info.size = Int(http.expectedContentLength)
+            }
+            info.mime = http.mimeType
+        }
+        // 有的 CDN 不支持 HEAD，退化成 Range: bytes=0-0，从 Content-Range 读总长。
+        if info.size == nil {
+            var range = URLRequest(url: url)
+            range.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+            range.timeoutInterval = 8
+            if let (_, response) = try? await URLSession.shared.data(for: range),
+               let http = response as? HTTPURLResponse {
+                if let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
+                   let total = contentRange.split(separator: "/").last,
+                   let bytes = Int(total.trimmingCharacters(in: .whitespaces)) {
+                    info.size = bytes
+                }
+                if info.mime == nil { info.mime = http.mimeType }
+            }
+        }
+        return info
+    }
+
+    private static func formatName(mime: String?, url: URL) -> String? {
+        if let mime = mime?.lowercased() {
+            if mime.contains("flac") { return "FLAC" }
+            if mime.contains("mpeg") || mime.contains("mp3") { return "MP3" }
+            if mime.contains("mp4") || mime.contains("m4a") || mime.contains("aac") { return "M4A" }
+            if mime.contains("wav") { return "WAV" }
+        }
+        let ext = url.pathExtension.uppercased()
+        return ext.isEmpty ? nil : ext
+    }
+}
+
+extension PlaybackDiagnostics.Report {
+    /// 便于界面直接展示：「8.4 MB」「1.2 GB」。
+    var sizeText: String? {
+        guard let byteSize, byteSize > 0 else { return nil }
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useMB, .useKB]
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: Int64(byteSize))
+    }
+
+    var bitrateText: String? {
+        guard let bitrate, bitrate > 0 else { return nil }
+        return "\(bitrate) kbps"
+    }
+}

@@ -7,6 +7,32 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.44 - 2026-12-05
+
+### Added
+
+- **iOS / macOS**: a Playback Info sheet (More → 播放信息) showing the route actually used, served quality, file size, bitrate, format, CDN host and every resolution attempt, with banners for automatic source switching, quality downgrade and trial clips; it also opens with no LX source imported, where it explains that playback is on the official source.
+- **iOS**: the tab bar can be customised in Settings → 外观 → 底部栏; any tab except 我的 can be hidden, hiding the tab you are on falls back to the first visible one.
+- **iOS / macOS**: the LX source page now shows each script's priority number and a 优先 badge, supports long-press drag reordering, and summarises the last playback at the top.
+
+### Fixed
+
+- **iOS / macOS**: LX playback now follows the user's order literally — the implicit "last successful script first" reorder is gone, so the script labelled #1 is always the first one requested.
+
+---
+
+### 新增
+
+- **iOS / macOS**：新增「播放信息」页（播放页 更多 → 播放信息），显示实际走的音源、实际音质、文件大小、码率、格式、CDN 主机和每一次解析尝试；自动换源、自动降质、试听片段都有单独提示。没有导入 LX 音源时也能打开，会说明当前走的是官方音源。
+- **iOS**：设置 → 外观 → 底部栏，可隐藏不需要的标签；「我的」固定不可隐藏，隐藏当前所在标签会自动切到第一个可见标签。
+- **iOS / macOS**：LX 音源页重做——每个脚本显示优先级序号和「优先」标记，支持长按拖动排序，顶部卡片直接显示最近一次播放的实际音源、音质与文件大小。
+
+### 修复
+
+- **iOS / macOS**：LX 换源严格按用户排序执行，去掉了「上次成功的脚本优先」的隐式重排——界面上标着第 1 顺位的脚本，就是真正第一个被请求的。
+
+---
+
 ## 0.3.43 - 2026-12-05
 
 ### Fixed

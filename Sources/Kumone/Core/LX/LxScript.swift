@@ -64,4 +64,10 @@ struct LxResolvedURL {
     var url: URL
     var scriptName: String
     var quality: String
+    /// 之前有别的脚本失败，最终换到了这个脚本。
+    var switched: Bool = false
+    /// 实际音质低于设置里的偏好（脚本不支持更高档，或高档全部失败）。
+    var degraded: Bool = false
+    /// 本次一共试了几次（含失败）。
+    var attemptCount: Int = 1
 }

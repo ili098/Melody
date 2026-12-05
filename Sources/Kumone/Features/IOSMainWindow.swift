@@ -7,6 +7,7 @@ public struct IOSMainWindow: View {
     @StateObject private var settings = SettingsManager.shared
     @StateObject private var toasts = ToastCenter.shared
     @StateObject private var updater = IOSUpdater.shared
+    @StateObject private var tabBar = TabBarSettings.shared
     @StateObject private var artworkStore = NowPlayingArtworkStore()
     @Namespace private var nowPlayingTransition
     @Environment(\.colorScheme) private var systemColorScheme
@@ -71,6 +72,12 @@ public struct IOSMainWindow: View {
                 Task {
                     await DownloadManager.shared.refreshLibrary()
                     if DownloadManager.shared.network.connected { await account.refreshLibrary() }
+                }
+            }
+            .onChange(of: tabBar.hidden) { _ in
+                guard tabBar.isHidden(selectedTab) else { return }
+                withAnimation(AppAnimation.standard) {
+                    selectedTab = tabBar.visibleTabs.first ?? .library
                 }
             }
             .task(id: settings.showMainWindowAmbientBackground) {
@@ -255,26 +262,36 @@ public struct IOSMainWindow: View {
     @available(iOS 26.0, *)
     private var iOS26TabView: some View {
         TabView(selection: $selectedTab) {
-            Tab("推荐", systemImage: "house", value: .home) {
-                tabStack(.home) { HomeView() }
+            if !tabBar.isHidden(.home) {
+                Tab("推荐", systemImage: "house", value: .home) {
+                    tabStack(.home) { HomeView() }
+                }
             }
 
-            Tab("精选", systemImage: "square.grid.2x2", value: .explore) {
-                tabStack(.explore) { ExploreView() }
+            if !tabBar.isHidden(.explore) {
+                Tab("精选", systemImage: "square.grid.2x2", value: .explore) {
+                    tabStack(.explore) { ExploreView() }
+                }
             }
 
-            Tab("漫游", systemImage: "wave.3.right.circle", value: .fm) {
-                tabStack(.fm) { FMView() }
+            if !tabBar.isHidden(.fm) {
+                Tab("漫游", systemImage: "wave.3.right.circle", value: .fm) {
+                    tabStack(.fm) { FMView() }
+                }
             }
 
-            Tab("我的", systemImage: "person.crop.circle", value: .library) {
-                tabStack(.library) { IOSLibraryView(showLogin: $showLogin) }
+            if !tabBar.isHidden(.library) {
+                Tab("我的", systemImage: "person.crop.circle", value: .library) {
+                    tabStack(.library) { IOSLibraryView(showLogin: $showLogin) }
+                }
             }
 
-            Tab(value: .search, role: .search) {
-                tabStack(.search) { SearchView(query: "") }
-            } label: {
-                Label("搜索", systemImage: "magnifyingglass")
+            if !tabBar.isHidden(.search) {
+                Tab(value: .search, role: .search) {
+                    tabStack(.search) { SearchView(query: "") }
+                } label: {
+                    Label("搜索", systemImage: "magnifyingglass")
+                }
             }
         }
     }
@@ -297,7 +314,8 @@ public struct IOSMainWindow: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
-                GlassTabBar(items: Self.tabItems, selection: $selectedTab) { tab in
+                GlassTabBar(items: Self.tabItems.filter { !tabBar.isHidden($0.tab) },
+                            selection: $selectedTab) { tab in
                     popToRoot(tab)
                 }
             }
@@ -362,7 +380,7 @@ public struct IOSMainWindow: View {
     }
 }
 
-enum IOSTab: Hashable {
+enum IOSTab: String, Hashable, CaseIterable {
     case home, explore, fm, search, library
 }
 

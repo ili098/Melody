@@ -37,6 +37,8 @@ struct SettingsSheet: View {
                         }
                     case .soundEffects:
                         SoundEffectsPage()
+                    case .tabBar:
+                        TabBarSettingsView()
                     case .lxSources:
                         LxSourcesView()
                     }
@@ -50,6 +52,9 @@ struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsManager
     @EnvironmentObject private var account: AccountStore
     @Environment(\.openDestination) private var openDestination
+    #if os(iOS)
+    @ObservedObject private var tabBar = TabBarSettings.shared
+    #endif
     #if os(macOS)
     @AppStorage(SettingsManager.Keys.menuBarPlayer) private var showMenuBarPlayer = false
     @State private var navigationPath: [SettingsPage] = []
@@ -60,6 +65,7 @@ struct SettingsView: View {
         case lxSources
         #if os(iOS)
         case soundEffects
+        case tabBar
         #endif
         #if os(macOS)
         case shortcuts
@@ -212,6 +218,16 @@ struct SettingsView: View {
                 Text("在屏幕上悬浮显示当前歌词，可拖动调整位置")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                #endif
+                #if os(iOS)
+                NavigationLink(value: SettingsPage.tabBar) {
+                    HStack {
+                        Text("底部栏")
+                        Spacer()
+                        Text("\(tabBar.visibleTabs.count) / \(IOSTab.allCases.count) 个显示")
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 #endif
             }
 

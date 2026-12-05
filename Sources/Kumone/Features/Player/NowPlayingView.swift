@@ -1667,6 +1667,7 @@ private struct CompactTrackHeader: View {
     @EnvironmentObject private var account: AccountStore
     @State private var showAddToPlaylist = false
     @State private var commentsTrack: Track?
+    @State private var showPlaybackInfo = false
 
     let showsExpandedArtwork: Bool
     let onOpenDestination: (Destination) -> Void
@@ -1759,6 +1760,14 @@ private struct CompactTrackHeader: View {
                         Divider()
                         #endif
 
+                        Divider()
+
+                        Button {
+                            showPlaybackInfo = true
+                        } label: {
+                            Label("播放信息", systemImage: "waveform.badge.magnifyingglass")
+                        }
+
                         Button {
                             Platform.copyToPasteboard(
                                 string: Upstream.songPageURL(id: track.id)?.absoluteString ?? ""
@@ -1785,6 +1794,9 @@ private struct CompactTrackHeader: View {
             if let track = player.currentTrack {
                 AddToPlaylistSheet(track: track)
             }
+        }
+        .sheet(isPresented: $showPlaybackInfo) {
+            PlaybackInfoView()
         }
         .sheet(item: $commentsTrack) { track in
             SongCommentsView(track: track)
@@ -2477,6 +2489,7 @@ private struct MinimalTrackInfoRow: View {
     @State private var showAddToPlaylist = false
     @State private var commentsTrack: Track?
     @State private var airPlayRequest = 0
+    @State private var showPlaybackInfo = false
     let onOpenDestination: (Destination) -> Void
     let onOpenSoundEffects: () -> Void
     var metadataOnly = false
@@ -2518,6 +2531,9 @@ private struct MinimalTrackInfoRow: View {
                     }
                 }
             }
+        }
+        .sheet(isPresented: $showPlaybackInfo) {
+            PlaybackInfoView()
         }
         .sheet(isPresented: $showAddToPlaylist) {
             if let track = player.currentTrack {
@@ -2605,6 +2621,12 @@ private struct MinimalTrackInfoRow: View {
 
             Divider()
             #endif
+
+            Button {
+                showPlaybackInfo = true
+            } label: {
+                Label("播放信息", systemImage: "waveform.badge.magnifyingglass")
+            }
 
             Button {
                 Platform.copyToPasteboard(

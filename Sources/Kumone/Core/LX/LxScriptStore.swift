@@ -80,6 +80,20 @@ final class LxScriptStore: ObservableObject, @unchecked Sendable {
         persist()
     }
 
+    /// 列表拖拽排序（`ForEach.onMove`）。
+    func move(from source: IndexSet, to destination: Int) {
+        load()
+        scripts.move(fromOffsets: source, toOffset: destination)
+        for i in scripts.indices { scripts[i].order = i }
+        persist()
+    }
+
+    func setAllEnabled(_ enabled: Bool) {
+        load()
+        for i in scripts.indices { scripts[i].enabled = enabled }
+        persist()
+    }
+
     private func persist() {
         do {
             let data = try JSONEncoder().encode(scripts)

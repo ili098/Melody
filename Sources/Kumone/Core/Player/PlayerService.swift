@@ -1074,6 +1074,10 @@ final class PlayerService: ObservableObject {
             if LxPlaybackService.shared.hasEnabledScript,
                let lx = await LxPlaybackService.shared.resolveURL(for: track) {
                 let ext = lx.url.pathExtension.isEmpty ? "mp3" : lx.url.pathExtension.lowercased()
+                PlaybackDiagnostics.shared.resolved(
+                    trackID: track.id, route: .lx, script: lx.scriptName,
+                    quality: lx.quality, url: lx.url
+                )
                 return ResolvedSource(
                     url: lx.url,
                     key: EngineAudioCache.Key(
@@ -1090,6 +1094,10 @@ final class PlayerService: ObservableObject {
             }
             if LxPlaybackService.shared.hasEnabledScript {
                 lastResolveFailure = LxPlaybackService.shared.lastError
+                PlaybackDiagnostics.shared.failed(
+                    trackID: track.id,
+                    reason: LxPlaybackService.shared.lastError ?? String(localized: "音源没有给出播放地址")
+                )
                 return nil
             }
         }
@@ -1119,6 +1127,15 @@ final class PlayerService: ObservableObject {
         // 解灰已下线：非云盘在上面的 LX 分支就返回了，云盘不需要第三方源。
         guard !Task.isCancelled, let url else { return nil }
         let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
+        PlaybackDiagnostics.shared.resolved(
+            trackID: track.id,
+            route: source == .cloud ? .cloud : .official,
+            quality: data?.level,
+            size: data?.size,
+            bitrate: data?.br,
+            format: data?.type,
+            url: url
+        )
         return ResolvedSource(
             url: url,
             key: EngineAudioCache.Key(trackID: track.id, level: data?.level ?? quality,
@@ -1132,8 +1149,15 @@ final class PlayerService: ObservableObject {
 
     private func resolveAndLoad(_ track: Track, generation: Int,
                                 localLease: OfflinePlaybackLease? = nil, resumeAt: TimeInterval = 0) async {
+        PlaybackDiagnostics.shared.begin(track: track, requestedQuality: SettingsManager.shared.audioQuality)
         // A downloaded copy beats the network, and is all there is without one.
         if let lease = await acquireOfflineLease(for: track, generation: generation, reusing: localLease) {
+            PlaybackDiagnostics.shared.localFile(
+                trackID: track.id,
+                route: .download,
+                quality: SettingsManager.shared.audioQuality.rawValue,
+                size: nil
+            )
             playLocalFile(lease.url, lease: lease, for: track, generation: generation, from: resumeAt)
             return
         }
@@ -1142,6 +1166,9 @@ final class PlayerService: ObservableObject {
             // Without a network, the cache is the last place to look.
             if let cached = await EngineAudioCache.shared.cachedFileURL(trackID: track.id) {
                 guard !Task.isCancelled, generation == resolveGeneration else { return }
+                PlaybackDiagnostics.shared.localFile(
+                    trackID: track.id, route: .cache, quality: nil, size: nil
+                )
                 playLocalFile(cached, lease: nil, for: track, generation: generation, from: resumeAt)
                 return
             }
@@ -1157,6 +1184,9 @@ final class PlayerService: ObservableObject {
             let reason = lastResolveFailure ?? track.playability(privilege: nil,
                                                                  isLoggedIn: AccountStore.shared.isLoggedIn,
                                                                  vipType: AccountStore.shared.vipType).reason
+            PlaybackDiagnostics.shared.failed(
+                trackID: track.id, reason: reason ?? String(localized: "没有取到播放地址")
+            )
             ToastCenter.shared.show(String(localized: "《\(track.name)》无法播放\(reason.map { "：\($0)" } ?? "")"))
             guard isPlaying else { return }
             if consecutiveFailures < 5 {
