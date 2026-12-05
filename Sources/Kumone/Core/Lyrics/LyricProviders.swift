@@ -316,8 +316,16 @@ enum LyricProviders {
         search.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
         guard let (searchData, _) = try? await URLSession.shared.data(for: search),
               let searchJSON = (try? JSONSerialization.jsonObject(with: searchData)) as? [String: Any],
-              let candidates = searchJSON["candidates"] as? [[String: Any]],
-              let candidate = candidates.first,
+              let candidates = searchJSON["candidates"] as? [[String: Any]] else { return nil }
+        // 歌词搜索会给一堆同名版本（Live / 翻唱 / 伴奏）。以前直接拿第一条，
+        // 常常拿到时长差一大截的版本，跨平台校验把它判成「不同版本」丢掉，
+        // 最后只剩网易云。这里按时长差挑最接近的，并优先带 KRC 的候选。
+        func score(_ item: [String: Any]) -> Int {
+            let distance = abs((item["duration"] as? Int ?? 0) - max(durationMS, 0))
+            let krc = (item["krctype"] as? Int) == 1 ? 0 : 2_000
+            return distance + krc
+        }
+        guard let candidate = candidates.min(by: { score($0) < score($1) }),
               let lyricID = candidate["id"] as? String,
               let accessKey = candidate["accesskey"] as? String else { return nil }
 

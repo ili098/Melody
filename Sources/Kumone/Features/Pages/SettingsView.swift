@@ -140,6 +140,10 @@ struct SettingsView: View {
                     }
                 }
                 #if os(iOS)
+                Toggle("预加载下一首", isOn: $settings.preloadsNextTrack)
+                Text("播到第 10 秒预取下一首音频，第 15 秒预取下一首歌词，切歌更快。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 NavigationLink(value: SettingsPage.soundEffects) {
                     HStack {
                         Text("音效")

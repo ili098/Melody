@@ -71,10 +71,6 @@ struct StorageSpaceView: View {
                 #else
                 Toggle("歌曲缓存", isOn: $settings.enableAudioCache)
                 if settings.enableAudioCache {
-                    Toggle("预加载下一首", isOn: $settings.preloadsNextTrack)
-                    Text("播到第 10 秒开始缓存下一首，第 15 秒把下一首的歌词也取好，切歌不用等。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                     Picker("上限", selection: cacheLimitSelection) {
                         if let automaticLimitMB {
                             Text("自动（\(format(Int64(automaticLimitMB) * 1_000_000))）").tag(0)

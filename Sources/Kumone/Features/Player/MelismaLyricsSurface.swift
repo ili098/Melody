@@ -23,14 +23,12 @@ final class MelismaLyricsModel: ObservableObject {
     private var installedDuration: TimeInterval = -1
     private var installedVerbatim = true
     private var installedTranslation = true
-    /// 行级歌词用离散高亮（到点整行点亮），逐字歌词用平滑扫光。
+    /// 行级歌词走渲染器的「只有行时间」通道。
     ///
-    /// MelismaKit 默认把「行级 LRC」也当成从左到右的 sweep
-    /// （LayerRenderer 里 `lineTimed` 分支），看起来像慢慢逐字；
-    /// 如果为了消掉 sweep 而把整行压成一个 50 ms 的词，又会变成
-    /// 一瞬间扫过去，同样不像整行高亮。离散模式没有 mask，整行
-    /// 只有一个 atom，到点一次点亮，翻译也不会被当成行级副行染白。
-    private var highlightMode: MelismaKit.HighlightMode = .smooth
+    /// 这条通道按整行算亮度：当前行一次点亮、其余行压暗，既没有逐字
+    /// 扫光，也不会出现短句整行纯白。离散高亮不能用于行级歌词——它对
+    /// 单 atom 的行永远算出 `progress = 1`，会把同一段里的短句全点亮。
+    private var lineTimingOnly = false
     /// 上一次装载的是哪首歌。切歌时 currentTrack 与 lyrics 会各自发布一次，
     /// 两次都走 reload 会让同一份文档装两遍，旧图层叠在新图层下面就是鬼影。
     private var installedTrackKey: String?
@@ -117,19 +115,20 @@ final class MelismaLyricsModel: ObservableObject {
     private func applyAppearance() {
         // 双保险：compact 不接管外观设置。
         guard !compact else { return }
-        lyricsView.configuration = configuration(highlight: highlightMode)
+        lyricsView.configuration = configuration(lineTimingOnly: lineTimingOnly)
     }
 
     /// 当前字号 / 字重 + 指定的高亮模式。外观设置和歌词本体都会重建
     /// 配置，两边必须走同一个入口，否则后写的一方会把高亮模式冲掉。
-    private func configuration(highlight: MelismaKit.HighlightMode) -> LyricsConfiguration {
+    private func configuration(lineTimingOnly: Bool) -> LyricsConfiguration {
         var config = baseConfiguration
         if !compact {
             let settings = SettingsManager.shared
             config.fontSize = settings.lyricsFontSize
             config.fontWeight = settings.lyricsFontWeight
         }
-        config.highlightMode = highlight
+        config.highlightMode = .smooth
+        config.lineTimingOnly = lineTimingOnly
         return config
     }
 
@@ -268,12 +267,12 @@ final class MelismaLyricsModel: ObservableObject {
             return
         }
 
-        // 纯行级歌词切到离散高亮：整行到点一次点亮，不做扫光。
-        // 只要有一行真的带逐字时间，就继续用平滑扫光。
-        let mode: MelismaKit.HighlightMode = lyrics.hasWordTiming ? .smooth : .discrete
-        if mode != highlightMode {
-            highlightMode = mode
-            lyricsView.configuration = configuration(highlight: mode)
+        // 没有逐字时间就切到「只有行时间」通道：整行按行亮度点亮/压暗，
+        // 不做逐字扫光。只要有一行真的带逐字时间，就走平滑逐字。
+        let wantsLineTiming = !lyrics.hasWordTiming
+        if wantsLineTiming != lineTimingOnly {
+            lineTimingOnly = wantsLineTiming
+            lyricsView.configuration = configuration(lineTimingOnly: wantsLineTiming)
         }
 
         // 换歌/换歌词时先清掉旧文档。install 只是换数据源，上一层已经
@@ -328,14 +327,17 @@ final class MelismaLyricsModel: ObservableObject {
                     )
                 }
             } else {
-                // 只有行级时间：整行当作一个词，时间压到行首 50 ms。
-                // 离散高亮下 `layout.isDynamic` 是 false，这一行会
-                // 整块一次点亮，和「按行时长扫光」完全不同。
+                // 只有行级时间：整行当作一个词，但时间必须铺满整行。
+                //
+                // 之前压到行首 50 ms，渲染器认为这一行 50 ms 就唱完了：
+                // 到点亮一下，随后 highlightLifetime 衰减，整行又暗回去。
+                // 铺满 [start, end] 之后，离散高亮会在整行时长里一直保持点亮，
+                // 到下一行才交接；`layout.isDynamic` 仍是 false，不会扫光。
                 words = [
                     MelismaKit.LyricWord(
                         id: "\(index)",
                         text: line.text,
-                        range: MelismaKit.LyricRange(start, start + 0.05))
+                        range: MelismaKit.LyricRange(start, end))
                 ]
             }
 

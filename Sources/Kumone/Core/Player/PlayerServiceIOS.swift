@@ -837,7 +837,7 @@ final class PlayerService: ObservableObject {
                         quality: cached.metadata.servedQuality, size: nil
                     )
                     _ = await installResolvedAsset(
-                        AVURLAsset(url: cached.fileURL),
+                        Self.makeAsset(url: cached.fileURL, quality: cached.metadata.servedQuality),
                         for: track,
                         generation: generation,
                         durationMS: nil,
@@ -1068,7 +1068,7 @@ final class PlayerService: ObservableObject {
         // Skip a CDN host that just failed to connect (see CDNHost).
         let remote = CDNHost.preferred(for: url)
 
-        var asset = AVURLAsset(url: remote)
+        var asset = Self.makeAsset(url: remote, quality: servedQuality)
         var resourceLoader: CachingAudioResourceLoader?
         if SettingsManager.shared.enableAudioCache, !isTrial {
             let cacheLimitMB = await SettingsManager.shared.effectiveAudioCacheSizeMB()
@@ -1087,7 +1087,7 @@ final class PlayerService: ObservableObject {
                     loader.cancel()
                     return .superseded
                 }
-                let cachedAsset = AVURLAsset(url: loader.assetURL)
+                let cachedAsset = Self.makeAsset(url: loader.assetURL, quality: servedQuality)
                 loader.attach(to: cachedAsset)
                 pendingAudioResourceLoader = loader
                 resourceLoader = loader
@@ -1130,7 +1130,7 @@ final class PlayerService: ObservableObject {
                 unblockSource = source
             }
             _ = await installResolvedAsset(
-                AVURLAsset(url: cached.fileURL),
+                Self.makeAsset(url: cached.fileURL, quality: cached.metadata.servedQuality),
                 for: track,
                 generation: generation,
                 durationMS: nil,
@@ -1250,6 +1250,35 @@ final class PlayerService: ObservableObject {
             NowPlayingManager.shared.updateMetadata(for: track, duration: duration)
         }
         return .loaded
+    }
+
+    /// AVFoundation 对 FLAC 流默认只按估算值处理时长：拖动进度条时，它按
+    /// 估算出的码率把「秒」换算成字节偏移去落点，落下去的位置和它回报的
+    /// 秒数能差几十秒，而 `currentTime()` 仍然返回目标时间。歌词跟的是
+    /// `currentTime()`，于是无损/以上的歌一 seek 就和人声错开；恢复上次
+    /// 进度、手动拖动都会触发，错开之后整首都不再对齐。
+    ///
+    /// 打开 `AVURLAssetPreferPreciseDurationAndTimingKey` 后，AVFoundation
+    /// 会按 FLAC 帧索引落点，时间轴与音频一致。代价是起播前要先扫一遍
+    /// 文件，所以只对无损及以上开启；mp3/320k 不付这个代价。
+    private static func needsPreciseTiming(quality: String?, url: URL) -> Bool {
+        if url.pathExtension.lowercased() == "flac" { return true }
+        switch quality?.lowercased() {
+        case "lossless", "flac", "hires", "flac24bit", "master", "jymaster", "sky":
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func makeAsset(url: URL, quality: String?) -> AVURLAsset {
+        guard needsPreciseTiming(quality: quality, url: url) else {
+            return AVURLAsset(url: url)
+        }
+        return AVURLAsset(
+            url: url,
+            options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]
+        )
     }
 
     private func handleUnblockItemFailure(
@@ -1575,7 +1604,7 @@ final class PlayerService: ObservableObject {
     private func playOfflineFile(_ lease: OfflinePlaybackLease, for track: Track, generation: Int,
                                  resumeAt: TimeInterval = 0) async {
         servedQuality = lease.descriptor.identity.quality
-        _ = await installResolvedAsset(AVURLAsset(url: lease.url), for: track, generation: generation,
+        _ = await installResolvedAsset(Self.makeAsset(url: lease.url, quality: lease.descriptor.identity.quality), for: track, generation: generation,
                                        durationMS: Int(lease.descriptor.duration * 1000),
                                        offlineLease: lease, resumeAt: resumeAt)
     }

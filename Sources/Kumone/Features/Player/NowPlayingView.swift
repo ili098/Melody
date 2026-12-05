@@ -889,9 +889,10 @@ struct NowPlayingView: View {
             )
         }
         .padding(.top, 14)
-        // 页面忽略了安全区。留 10pt 正好压住 Home Indicator 上方那点空隙：
+        // 页面忽略了安全区。留 2pt 正好压住 Home Indicator 上方那点空隙：
         // 再多留就会像悬在半空，再少就会被指示条切到。
-        .padding(.bottom, 10)
+        // 这里是从 10 再往下挪 8pt，整排按钮（含最下面五个）一起下移。
+        .padding(.bottom, 2)
         // 只上下平移，高度与字号不变：用户想把控制栏放在哪就放哪。
         .offset(y: CGFloat(settings.immersiveControlsOffset))
         // 控制栏先拿高度：歌词那层再怎么长也不能把它挤出屏幕。
@@ -3005,7 +3006,7 @@ struct NowPlayingScrubber: View {
                 Spacer()
                 Text(Formatters.duration(player.duration))
             }
-            .font(.system(size: 10.5).monospacedDigit())
+            .font(.system(size: 11.5).monospacedDigit())
             .foregroundStyle(.white.opacity(0.55))
         }
     }
