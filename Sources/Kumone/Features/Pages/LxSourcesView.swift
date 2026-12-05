@@ -150,6 +150,11 @@ struct LxSourcesView: View {
         case .cloud:
             return "云盘 · \(qualityLabel(report.servedQuality))"
         case .official:
+            // 非云盘歌本不该走官方。走到这里说明 LX 全挂了在兜底，
+            // 标题要写清楚，否则看起来像「LX 根本没被调用」。
+            if report.fallbackReason != nil {
+                return "官方兜底 · \(qualityLabel(report.servedQuality))"
+            }
             return "官方音源 · \(qualityLabel(report.servedQuality))"
         case .cache:
             return "本地缓存 · \(qualityLabel(report.servedQuality))"
@@ -165,6 +170,9 @@ struct LxSourcesView: View {
                 : "播放一首歌后，这里会显示实际音源、音质和文件大小"
         }
         var parts: [String] = [report.title]
+        if let reason = report.fallbackReason {
+            parts.append("LX 全部失败：\(reason)")
+        }
         if let size = report.sizeText { parts.append(size) }
         if report.switchedSource { parts.append("已换源") }
         if report.degraded { parts.append("已降质") }

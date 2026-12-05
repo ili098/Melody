@@ -1,8 +1,8 @@
 import Foundation
 
-/// One timed word (or short run) inside a lyric line: the service's own verbatim
-/// (`yrc`) timing, or — when the song only has line (`lrc`) timing — a share
-/// of the line spread across its characters, see `LyricsParser.spreadWords`.
+/// One timed word (or short run) inside a lyric line. Only the service's own
+/// verbatim (`yrc`) timing produces these; an `lrc` line has no word timings
+/// at all, so its `words` is nil and the renderer highlights the whole line.
 struct LyricWord: Hashable {
     let text: String
     let start: TimeInterval
@@ -152,8 +152,10 @@ enum LyricsParser {
         main.removeAll { $0.text.range(of: #"^作(词|曲)\s*[:：]\s*无$"#, options: .regularExpression) != nil }
 
         // Prefer verbatim (word-by-word) lines when the song has them — some
-        // ship them without an lrc body. Otherwise each lrc line gets its
-        // time spread across its characters, so the wipe runs there too.
+        // ship them without an lrc body. Plain `lrc` has only line-level
+        // timing: do NOT invent per-character timings by spreading the line
+        // duration. That guess drifts away from the vocal and makes every
+        // song look "word-timed". The renderer highlights the whole line.
         var lines = parseYRC(response.yrc?.lyric ?? "")
         if lines.isEmpty {
             lines = main.indices.map { index in
@@ -162,8 +164,7 @@ enum LyricsParser {
                 // one before a long break, for six seconds.
                 let next = index + 1 < main.count ? main[index + 1].time : .infinity
                 let end = min(max(next, time), time + 6)
-                return LyricLine(id: index, time: time, end: end, text: text,
-                                 words: spreadWords(text, from: time, to: end))
+                return LyricLine(id: index, time: time, end: end, text: text)
             }
         }
         guard !lines.isEmpty else { return out }
@@ -218,69 +219,6 @@ enum LyricsParser {
 
         out.lines = lines
         return out
-    }
-
-    /// Spreads a line's time across its characters for a song without word
-    /// timing of its own, so the karaoke wipe still runs: each Chinese,
-    /// Japanese or Korean character is a word of its own, anything else
-    /// splits on whitespace (the gap rides on the word before it), and 85 %
-    /// of the line — singing takes most of it, not the pause before the next
-    /// line — is shared out by letter count. Nil when there is nothing to
-    /// sing, or no time to sing it in.
-    static func spreadWords(_ text: String, from start: TimeInterval, to end: TimeInterval) -> [LyricWord]? {
-        var units: [String] = []
-        var current = ""
-        func flush() {
-            guard !current.isEmpty else { return }
-            units.append(current)
-            current = ""
-        }
-        for character in text {
-            if character.isWhitespace {
-                if current.isEmpty, let last = units.indices.last {
-                    units[last].append(character)
-                } else {
-                    current.append(character)
-                    if !current.allSatisfy(\.isWhitespace) { flush() }
-                }
-            } else if isCJK(character) {
-                flush()
-                units.append(String(character))
-            } else {
-                current.append(character)
-            }
-        }
-        flush()
-
-        let weights = units.map { $0.filter { $0.isLetter || $0.isNumber }.count }
-        let total = weights.reduce(0, +)
-        guard total > 0, end > start else { return nil }
-        let span = (end - start) * 0.85
-        var at = start
-        var words: [LyricWord] = []
-        for (unit, weight) in zip(units, weights) {
-            let duration = span * Double(weight) / Double(total)
-            words.append(LyricWord(text: unit, start: at, duration: duration))
-            at += duration
-        }
-        return words
-    }
-
-    /// Chinese, Japanese and Korean characters are each sung as a word of
-    /// their own.
-    private static func isCJK(_ character: Character) -> Bool {
-        guard let scalar = character.unicodeScalars.first else { return false }
-        if Kana.isKanji(scalar) || Kana.isKana(scalar) { return true }
-        switch scalar.value {
-        case 0x1100...0x11FF,   // hangul jamo
-             0x3130...0x318F,   // hangul compatibility jamo
-             0xA960...0xA97F,   // hangul jamo extended-A
-             0xAC00...0xD7AF,   // hangul syllables
-             0xD7B0...0xD7FF:   // hangul jamo extended-B
-            return true
-        default:
-            return false
-        }
     }
 
     private static func trimmingTrailingWhitespace(_ text: String) -> String {

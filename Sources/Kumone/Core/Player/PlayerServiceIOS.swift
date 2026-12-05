@@ -854,7 +854,9 @@ final class PlayerService: ObservableObject {
 
         // 除云盘外，所有歌曲都走 LX 音源。官方地址只留给云盘：
         // 云盘文件是用户自己上传的，不受版权限制，官方接口就能给。
-        if self.source != .cloud {
+        // 注意按「这首歌是不是云盘文件」判断，而不是看播放队列从哪进来——
+        // 从歌单里点到一首云盘歌同样要留在官方。
+        if !track.isCloud {
             LxScriptStore.shared.load()
             if LxPlaybackService.shared.hasEnabledScript {
                 if let lx = await LxPlaybackService.shared.resolveURL(
@@ -884,10 +886,21 @@ final class PlayerService: ObservableObject {
                 lastResolveFailure = LxPlaybackService.shared.lastError
                 // 所有脚本都试过还是不行：回退官方，别让用户干听着失败提示。
                 // 官方也没有地址时，下面统一走「无法播放」。
+                PlaybackDiagnostics.shared.fallbackToOfficial(
+                    trackID: track.id,
+                    reason: LxPlaybackService.shared.lastError
+                )
                 if !didFallbackToOfficial {
                     didFallbackToOfficial = true
                     ToastCenter.shared.show(String(localized: "LX 音源不可用，已回退官方音源"))
                 }
+            } else {
+                // 一首非云盘歌既没有脚本、官方又拿不到地址时，用户只会看到
+                // 「无法播放」。先把原因写清楚，别让他以为播放器坏了。
+                PlaybackDiagnostics.shared.fallbackToOfficial(
+                    trackID: track.id,
+                    reason: String(localized: "没有已启用的 LX 音源")
+                )
             }
         }
 
@@ -959,10 +972,11 @@ final class PlayerService: ObservableObject {
         }
 
         servedQuality = data?.level
-            ?? (fellBackToStandard ? AudioQuality.standard.rawValue : quality)
+            ?? PlaybackDiagnostics.Report.qualityKey(fromBitrate: data?.br)
+            ?? (fellBackToStandard ? AudioQuality.standard.rawValue : nil)
         PlaybackDiagnostics.shared.resolved(
             trackID: track.id,
-            route: self.source == .cloud ? .cloud : .official,
+            route: track.isCloud ? .cloud : .official,
             quality: servedQuality,
             size: data?.size,
             bitrate: data?.br,

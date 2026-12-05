@@ -43,7 +43,7 @@ struct PlaybackInfoView: View {
                 if let failure = report.failure {
                     failureCard(failure)
                 }
-                if report.hadRetries || report.degraded || report.isTrial {
+                if report.hadRetries || report.degraded || report.isTrial || report.fallbackReason != nil {
                     noticeCards(report)
                 }
                 metricsCard(report)
@@ -148,6 +148,14 @@ struct PlaybackInfoView: View {
                     title: "已自动降低音质",
                     detail: "设置偏好 \(qualityName(report.requestedQuality))，实际 \(qualityName(report.servedQuality))",
                     color: .blue
+                )
+            }
+            if let reason = report.fallbackReason {
+                noticeRow(
+                    icon: "arrow.uturn.backward.circle",
+                    title: "已回退官方音源",
+                    detail: "LX 脚本都没给出地址：\(reason)",
+                    color: .orange
                 )
             }
             if report.isTrial {
@@ -301,7 +309,8 @@ struct PlaybackInfoView: View {
 
     private func sourceTitle(_ report: PlaybackDiagnostics.Report) -> String {
         switch report.route {
-        case .official: return "官方音源"
+        case .official:
+            return report.fallbackReason == nil ? "官方音源" : "官方音源 · 兜底"
         case .cloud: return "云盘 · 官方地址"
         case .lx: return "LX · \(report.scriptName ?? "未知脚本")"
         case .cache: return "本地缓存"
@@ -312,7 +321,10 @@ struct PlaybackInfoView: View {
     private func sourceSubtitle(_ report: PlaybackDiagnostics.Report, noSource: Bool) -> String {
         if noSource { return "官方接口直接返回播放地址" }
         switch report.route {
-        case .official: return "网易云官方接口直接返回播放地址"
+        case .official:
+            return report.fallbackReason == nil
+                ? "网易云官方接口直接返回播放地址"
+                : "非云盘歌曲本应走 LX，脚本全失败后才回退到这里"
         case .cloud: return "用户上传的云盘文件，不受版权限制"
         case .lx: return "由导入的脚本解析出地址，文件不经过本项目服务器"
         case .cache: return "上次播放留下的缓存，没有重新请求音源"

@@ -192,6 +192,9 @@ struct SettingsView: View {
                 Toggle("显示 VIP 标识", isOn: $settings.showsVipBadge)
                 Toggle("显示歌词翻译", isOn: $settings.showLyricsTranslation)
                 Toggle("逐字歌词（卡拉OK）", isOn: $settings.verbatimLyrics)
+                Text("只对平台提供逐字时间轴的歌曲生效；普通 LRC 歌词整行高亮，不按字数摊时间。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Picker("日文歌词读音", selection: $settings.lyricsAnnotation) {
                     ForEach(LyricsAnnotation.allCases) { annotation in
                         Text(annotation.displayName).tag(annotation)

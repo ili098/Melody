@@ -7,6 +7,32 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.54 - 2026-12-05
+
+### Fixed
+
+- Only songs that actually ship verbatim (`yrc`) lyrics get word-by-word karaoke. Ordinary `lrc` lines are no longer given guessed per-character timings, which made every song look word-timed and drift away from the vocal; they highlight as whole lines.
+- Official-source fallback is no longer silent: non-cloud songs must go through LX, so when every script fails the source card now says "official fallback" with the failure reason, and the quality is inferred from the stream bitrate instead of showing "unknown".
+- Cloud detection now follows the track itself (`isCloud`) instead of the page playback started from, so a cloud file played from a playlist also stays on the official route.
+
+### Improved
+
+- The immersive three-dot menu now moves the control bar up or down (a live slider, 0 = default), instead of scaling its height; the bar keeps its size and only changes position.
+- Hiding the large-artwork lyrics only skips rendering that block. The artwork, the spacing and the control bar stay exactly where they were instead of re-flowing.
+
+---
+
+### 修复
+
+- 只有平台真的给了逐字歌词（`yrc`）的歌才做逐字卡拉OK。普通 `lrc` 不再按字数摊派时间——之前所有歌都像逐字，还会和人声越走越偏；现在整行高亮。
+- 回退官方不再悄悄发生：非云盘歌曲必须走 LX，脚本全失败时「当前播放」会写「官方兜底」并给出失败原因，音质也改用码率反推，不再显示「未知」。
+- 云盘判定改看歌曲本身（`isCloud`），不再看播放队列从哪进来，从歌单里点开的云盘文件也留在官方线路。
+
+### 改进
+
+- 沉浸页三点菜单里的「控制栏高度」改成「控制栏位置」：滑块实时上下移动，0 为默认贴底，高度和字号都不变。
+- 隐藏大封面歌词只跳过那一块的渲染，封面、间距和控制栏位置保持原样，不再重排版面。
+
 ## 0.3.53 - 2026-12-05
 
 ### Fixed

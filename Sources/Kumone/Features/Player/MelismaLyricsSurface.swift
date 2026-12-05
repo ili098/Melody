@@ -8,7 +8,7 @@ import MelismaKitSwiftUI
 /// 沉浸页歌词：把 kumone 已经解析好的歌词直接喂给 MelismaKit 的原生渲染器。
 ///
 /// 不经过 TTML 中转 —— kumone 的 `LyricLine` / `LyricWord` 里本来就带逐字
-/// 时间（网易云 `yrc`，没有时由 `LyricsParser.spreadWords` 按字符摊开），
+/// 时间（只有平台给了 `yrc` 才有；普通 `lrc` 只有行时间，走整行高亮），
 /// 直接映射成 `MelismaKit.LyricsDocument` 即可，省掉一次解析。
 @MainActor
 final class MelismaLyricsModel: ObservableObject {

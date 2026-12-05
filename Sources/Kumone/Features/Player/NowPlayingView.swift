@@ -29,6 +29,9 @@ struct NowPlayingView: View {
     @State private var regularColumnPage = RegularColumnPage.lyrics
     #if os(iOS)
     @State private var showSoundEffects = false
+    /// 控制栏位置调节面板。面板浮在页面上方，拖动滑块时能直接看到
+    /// 底部控制栏跟着上下走。
+    @State private var showsControlsTuner = false
     /// Held here rather than by the controls so the panel can sit above the
     /// whole page, with a catcher that closes it on a tap anywhere else.
     @State private var showsVolumeControl = false
@@ -700,16 +703,11 @@ struct NowPlayingView: View {
 
     #if os(iOS)
     private func immersiveCompactLayout(size: CGSize) -> some View {
-        // 大封面原先最多 330pt、只占屏高 40%，在 6.1/6.3 英寸上显得空。
-        // 藏掉歌词窗后没有 160pt 的歌词要留，页边距也收窄，封面接近满宽。
-        let showsCompactLyrics = settings.showsCompactLyrics
-        let horizontalPadding: CGFloat = showsCompactLyrics ? 32 : 16
+        // 封面尺寸固定，和歌词是否显示无关：藏歌词只是少渲染一块，
+        // 不重排版面，否则控制栏和封面会一起跳。
+        let horizontalPadding: CGFloat = 32
         let contentWidth = max(size.width - horizontalPadding * 2, 0)
-        let artworkDimension = min(
-            contentWidth,
-            size.height * (showsCompactLyrics ? 0.40 : 0.54),
-            showsCompactLyrics ? 330 : 400
-        )
+        let artworkDimension = min(contentWidth, size.height * 0.40, 330)
         let showsExpandedArtwork = !showLyricsOnMobile && !showQueueOnMobile
 
         return VStack(spacing: 0) {
@@ -767,6 +765,14 @@ struct NowPlayingView: View {
             }
             .allowsHitTesting(false)
         }
+        // 调节面板浮在顶部：不遮底下的控制栏，拖动时能直接看到它移动。
+        .overlay(alignment: .top) {
+            if showsControlsTuner {
+                controlsTunerPanel
+                    .padding(.top, 54)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
     }
 
     /// The volume panel, above the button that opened it, over a clear
@@ -806,11 +812,62 @@ struct NowPlayingView: View {
         }
     }
 
+    /// 控制栏位置读数：「默认」「上移 20」「下移 35」。
+    private var controlsOffsetLabel: String {
+        let value = settings.immersiveControlsOffset
+        if abs(value) < 1 { return "默认" }
+        return value < 0 ? "上移 \(Int(-value.rounded()))" : "下移 \(Int(value.rounded()))"
+    }
+
+    /// 控制栏位置调节面板：拖动时底部控制栏实时跟着上下走。
+    private var controlsTunerPanel: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Text("控制栏位置")
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 0)
+                Text(controlsOffsetLabel)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.6))
+                Button("完成") {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        showsControlsTuner = false
+                    }
+                }
+                .font(.caption.weight(.semibold))
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.up")
+                    .font(.caption2.weight(.bold))
+                Slider(
+                    value: $settings.immersiveControlsOffset,
+                    in: SettingsManager.immersiveControlsOffsetRange
+                )
+                .tint(.white)
+                Image(systemName: "arrow.down")
+                    .font(.caption2.weight(.bold))
+            }
+            HStack {
+                Button("复位") {
+                    settings.immersiveControlsOffset = 0
+                }
+                .font(.caption)
+                Spacer(minLength: 0)
+                Text("0 为默认贴底位置")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 20)
+    }
+
     private var immersiveControls: some View {
-        let scale = CGFloat(settings.immersiveControlsHeight)
-        return VStack(spacing: 17 * scale) {
+        VStack(spacing: 17) {
             NowPlayingScrubber()
-            CompactTransportControls(heightScale: scale)
+            CompactTransportControls()
             CompactSecondaryControls(
                 showsVolumeControl: $showsVolumeControl,
                 showsLyrics: showLyricsOnMobile,
@@ -820,8 +877,10 @@ struct NowPlayingView: View {
                 onOpenSoundEffects: { showSoundEffects = true }
             )
         }
-        .padding(.top, 14 * scale)
-        .padding(.bottom, 10 * scale)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+        // 只上下平移，高度与字号不变：用户想把控制栏放在哪就放哪。
+        .offset(y: CGFloat(settings.immersiveControlsOffset))
         .accessibilityIdentifier("immersiveControls")
     }
 
@@ -838,6 +897,10 @@ struct NowPlayingView: View {
                 CompactMelismaLyrics(onOpen: showImmersiveLyrics)
                     .frame(maxWidth: .infinity)
                     .transition(.opacity)
+            } else {
+                // 只把歌词本身藏掉，不重排版面：占位保持原高度，
+                // 封面尺寸、间距和控制栏位置都跟显示时一模一样。
+                Color.clear.frame(height: 160)
             }
             Spacer(minLength: 0)
         }
@@ -1774,22 +1837,16 @@ private struct CompactTrackHeader: View {
                         Divider()
                         #endif
 
-                        Menu {
-                            Picker("控制栏高度", selection: $settings.immersiveControlsHeight) {
-                                Text("特紧凑 · 75%").tag(0.75)
-                                Text("紧凑 · 85%").tag(0.85)
-                                Text("标准 · 100%").tag(1.0)
-                                Text("宽松 · 115%").tag(1.15)
-                                Text("高 · 130%").tag(1.30)
-                                Text("最高 · 145%").tag(1.45)
-                                Text("超大 · 160%").tag(1.60)
-                            }
+                        #if os(iOS)
+                        Button {
+                            showsControlsTuner = true
                         } label: {
                             Label(
-                                "控制栏高度 · \(Int((settings.immersiveControlsHeight * 100).rounded()))%",
-                                systemImage: "rectangle.compress.vertical"
+                                "调整控制栏位置 · \(controlsOffsetLabel)",
+                                systemImage: "arrow.up.and.down"
                             )
                         }
+                        #endif
 
                         Button {
                             withAnimation(.easeInOut(duration: 0.22)) {
@@ -1848,15 +1905,13 @@ private struct CompactTrackHeader: View {
 
 private struct CompactTransportControls: View {
     @EnvironmentObject private var player: PlayerService
-    /// 只拉伸触控高度与上下留白，图标字号不变。
-    var heightScale: CGFloat = 1
 
     var body: some View {
         HStack(spacing: 0) {
             Button(action: player.isFMMode ? player.fmTrash : player.previous) {
                 Image(systemName: player.isFMMode ? "trash" : "backward.fill")
                     .font(.system(size: 25, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 58 * heightScale)
+                    .frame(maxWidth: .infinity, minHeight: 58)
             }
             .accessibilityLabel(player.isFMMode ? "不喜欢" : "上一首")
 
@@ -1871,7 +1926,7 @@ private struct CompactTransportControls: View {
                         .opacity(player.isPlaying ? 0 : 1)
                 }
                 .font(.system(size: 36, weight: .bold))
-                .frame(maxWidth: .infinity, minHeight: 64 * heightScale)
+                .frame(maxWidth: .infinity, minHeight: 64)
                 .contentShape(Rectangle())
                 .animation(nil, value: player.isPlaying)
             }
@@ -1880,7 +1935,7 @@ private struct CompactTransportControls: View {
             Button(action: player.next) {
                 Image(systemName: "forward.fill")
                     .font(.system(size: 25, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 58 * heightScale)
+                    .frame(maxWidth: .infinity, minHeight: 58)
             }
             .accessibilityLabel("下一首")
         }

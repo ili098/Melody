@@ -69,6 +69,9 @@ final class PlaybackDiagnostics: ObservableObject {
         /// 有它就不必靠 `servedQuality` 反推——官方接口经常不回 level，
         /// 反推会得出「没降质」，用户却听得出差别。
         var explicitDegraded: Bool?
+        /// 非云盘歌曲本应走 LX，脚本全挂后才回退官方。这里存原因，
+        /// 免得界面只显示「官方音源」让人以为 LX 根本没有被调用。
+        var fallbackReason: String?
 
         /// 实际档位低于设置里的偏好。
         var degraded: Bool {
@@ -101,6 +104,22 @@ final class PlaybackDiagnostics: ObservableObject {
             case "hires", "flac24bit": return 4
             case "jyeffect", "sky", "jymaster", "master", "atmos", "atmos_plus": return 5
             default: return nil
+            }
+        }
+
+        /// 官方接口有时只回码率不回 `level`。用 br 反推档位，
+        /// 免得界面一直写「未知音质」。
+        ///
+        /// 官方 API 给的是 bps，探测算出的是 kbps，这里统一按量级兼容。
+        static func qualityKey(fromBitrate br: Int?) -> String? {
+            guard var br, br > 0 else { return nil }
+            if br < 10_000 { br *= 1_000 }
+            switch br {
+            case ..<100_000: return AudioQuality.standard.rawValue
+            case ..<200_000: return AudioQuality.higher.rawValue
+            case ..<1_000_000: return AudioQuality.exhigh.rawValue
+            case ..<2_000_000: return AudioQuality.lossless.rawValue
+            default: return AudioQuality.hires.rawValue
             }
         }
     }
@@ -162,6 +181,14 @@ final class PlaybackDiagnostics: ObservableObject {
         if let url, current.byteSize == nil || current.format == nil {
             probe(url, for: current.id)
         }
+    }
+
+    /// 非云盘歌曲：LX 全部失败，转去官方兜底。原因要留住，
+    /// 否则「当前播放」只会说「官方音源」，看起来像压根没走脚本。
+    func fallbackToOfficial(trackID: Int, reason: String?) {
+        guard var current = report, current.trackID == trackID else { return }
+        current.fallbackReason = reason ?? String(localized: "脚本没有返回播放地址")
+        report = current
     }
 
     func failed(trackID: Int, reason: String) {
@@ -243,6 +270,11 @@ final class PlaybackDiagnostics: ObservableObject {
             }
             if current.bitrate == nil, let size = current.byteSize, current.durationMS > 0 {
                 current.bitrate = Int(Double(size) * 8 / (Double(current.durationMS) / 1000) / 1000)
+            }
+            // 接口没给档位时，用探测出的码率补一个，别一直写「未知音质」。
+            if current.servedQuality == nil, let bitrate = current.bitrate,
+               let key = Report.qualityKey(fromBitrate: bitrate) {
+                current.servedQuality = key
             }
             current.probed = true
             self.report = current

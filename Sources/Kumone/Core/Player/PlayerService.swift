@@ -1081,7 +1081,8 @@ final class PlayerService: ObservableObject {
         guard !Task.isCancelled else { return nil }
 
         // 除云盘外，所有歌曲走 LX 音源；官方地址只服务云盘。
-        if source != .cloud {
+        // 按「这首歌是不是云盘文件」判断，不看播放队列从哪进来。
+        if !track.isCloud {
             LxScriptStore.shared.load()
             if LxPlaybackService.shared.hasEnabledScript,
                let lx = await LxPlaybackService.shared.resolveURL(
@@ -1110,10 +1111,20 @@ final class PlayerService: ObservableObject {
             if LxPlaybackService.shared.hasEnabledScript {
                 lastResolveFailure = LxPlaybackService.shared.lastError
                 // 所有脚本都失败就回退官方，不让用户没歌听。
+                // 原因写进诊断，界面上要能看出「回退」而不是裸的「官方音源」。
+                PlaybackDiagnostics.shared.fallbackToOfficial(
+                    trackID: track.id,
+                    reason: LxPlaybackService.shared.lastError
+                )
                 if !didFallbackToOfficial {
                     didFallbackToOfficial = true
                     ToastCenter.shared.show(String(localized: "LX 音源不可用，已回退官方音源"))
                 }
+            } else {
+                PlaybackDiagnostics.shared.fallbackToOfficial(
+                    trackID: track.id,
+                    reason: String(localized: "没有已启用的 LX 音源")
+                )
             }
         }
 
@@ -1147,10 +1158,11 @@ final class PlayerService: ObservableObject {
         guard !Task.isCancelled, let url else { return nil }
         let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
         let served = data?.level
-            ?? (fellBackToStandard ? AudioQuality.standard.rawValue : quality)
+            ?? PlaybackDiagnostics.Report.qualityKey(fromBitrate: data?.br)
+            ?? (fellBackToStandard ? AudioQuality.standard.rawValue : nil)
         PlaybackDiagnostics.shared.resolved(
             trackID: track.id,
-            route: source == .cloud ? .cloud : .official,
+            route: track.isCloud ? .cloud : .official,
             quality: served,
             size: data?.size,
             bitrate: data?.br,

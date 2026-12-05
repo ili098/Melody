@@ -130,7 +130,7 @@ final class SettingsManager: ObservableObject {
         static let lyricsFontSize = "settings.lyricsFontSize"
         static let lyricsFontWeight = "settings.lyricsFontWeight"
         static let lyricsHorizontalInset = "settings.lyricsHorizontalInset"
-        static let immersiveControlsHeight = "settings.immersiveControlsHeight"
+        static let immersiveControlsOffset = "settings.immersiveControlsOffset"
         static let showsCompactLyrics = "settings.showsCompactLyrics"
         static let showsVipBadge = "settings.showsVipBadge"
         static let volume = "settings.volume"
@@ -248,9 +248,10 @@ final class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(lyricsAnnotation.rawValue, forKey: Keys.annotation) }
     }
 
-    /// Karaoke-style word-by-word highlighting: the service's own timing when the
-    /// song has verbatim (yrc) lyrics, else the line's time spread across its
-    /// characters.
+    /// Karaoke-style word-by-word highlighting, using only the service's own
+    /// verbatim (`yrc`) timing. Ordinary `lrc` lines keep whole-line highlighting
+    /// — spreading a line's duration across its characters is a guess and drifts
+    /// away from the vocal.
     @Published var verbatimLyrics: Bool {
         didSet { UserDefaults.standard.set(verbatimLyrics, forKey: Keys.verbatimLyrics) }
     }
@@ -261,9 +262,9 @@ final class SettingsManager: ObservableObject {
     static let lyricsFontWeightRange: ClosedRange<Double> = 0...1
     /// 负值把整页歌词往左推，正值两侧一起收窄。
     static let lyricsHorizontalInsetRange: ClosedRange<Double> = -96...64
-    /// 沉浸页控制栏高度倍率，1 = 标准。只影响纵向间距和播放键的触控高度，
-    /// 图标本身不缩放。
-    static let immersiveControlsHeightRange: ClosedRange<Double> = 0.75...1.6
+    /// 沉浸页控制栏的上下位置，单位 pt。负值往上、正值往下，
+    /// 0 = 默认贴底。只移动控制栏本身，不改变它的高度或字号。
+    static let immersiveControlsOffsetRange: ClosedRange<Double> = -90...110
 
     /// 歌词页字号（pt）。只作用于整页歌词；大封面下的歌词窗固定 17pt。
     @Published var lyricsFontSize: Double {
@@ -312,24 +313,24 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 沉浸页底部控制栏的高度倍率。播放键与上下留白一起伸缩，
-    /// 图标大小保持不变，所以 1.6 也不会显得笨重。
-    @Published var immersiveControlsHeight: Double {
+    /// 沉浸页底部控制栏的上下位置。正数往下、负数往上，
+    /// 拖动时只移动控制栏，不改变它的大小。
+    @Published var immersiveControlsOffset: Double {
         didSet {
             let clamped = min(
-                max(immersiveControlsHeight, Self.immersiveControlsHeightRange.lowerBound),
-                Self.immersiveControlsHeightRange.upperBound
+                max(immersiveControlsOffset, Self.immersiveControlsOffsetRange.lowerBound),
+                Self.immersiveControlsOffsetRange.upperBound
             )
-            guard clamped == immersiveControlsHeight else {
-                immersiveControlsHeight = clamped
+            guard clamped == immersiveControlsOffset else {
+                immersiveControlsOffset = clamped
                 return
             }
-            UserDefaults.standard.set(clamped, forKey: Keys.immersiveControlsHeight)
+            UserDefaults.standard.set(clamped, forKey: Keys.immersiveControlsOffset)
         }
     }
 
-    /// 大封面（竖屏沉浸页）下方那条歌词窗是否显示。关掉后封面会放大，
-    /// 占掉原本留给歌词的高度。
+    /// 大封面（竖屏沉浸页）下方那条歌词窗是否显示。关掉只是不再渲染歌词，
+    /// 封面、间距、控制栏的位置都保持原样，不重新排版。
     @Published var showsCompactLyrics: Bool {
         didSet { UserDefaults.standard.set(showsCompactLyrics, forKey: Keys.showsCompactLyrics) }
     }
@@ -532,7 +533,9 @@ final class SettingsManager: ObservableObject {
         lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 27
         lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.6
         lyricsHorizontalInset = defaults.object(forKey: Keys.lyricsHorizontalInset) as? Double ?? 0
-        immersiveControlsHeight = defaults.object(forKey: Keys.immersiveControlsHeight) as? Double ?? 1
+        immersiveControlsOffset = defaults.object(forKey: Keys.immersiveControlsOffset) as? Double ?? 0
+        // 旧的「高度倍率」已废除，清掉遗留值，免得下次误读。
+        defaults.removeObject(forKey: "settings.immersiveControlsHeight")
         showsCompactLyrics = defaults.object(forKey: Keys.showsCompactLyrics) as? Bool ?? true
         showsVipBadge = defaults.object(forKey: Keys.showsVipBadge) as? Bool ?? true
         autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
