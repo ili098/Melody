@@ -14,6 +14,7 @@
 - Lossless and Hi-Res tracks no longer drift out of sync with their lyrics. AVFoundation treats a streamed FLAC's duration as an estimate, so a time-based seek landed on the wrong byte while `currentTime()` still reported the target second — resuming a song or dragging the progress bar put the whole lyric sheet behind the vocal. FLAC assets now load with precise duration and timing; MP3/AAC keep the fast path.
 - Line-level lyrics no longer flash on and then dim again, and short non-current lines are no longer rendered solid white. A plain `lrc` now goes through the renderer's line-timing channel with its word spanning the whole line, instead of a 50 ms atom plus discrete highlighting.
 - Kugou lyric search picks the candidate whose duration matches the track instead of the first result, and prefers a KRC candidate, so a Live or cover entry no longer displaces the real lyric sheet.
+- Kugou and QQ Music are no longer skipped just because NetEase already had a word-timed sheet: that shortcut now only applies when NetEase is the first source in your priority list. Default order is QQ Music → Kugou → NetEase, so the word-timed sheet actually reaches the screen instead of NetEase's line-level one.
 - "Preload next track" moved from the storage page to Settings → Playback, where the rest of the playback options live.
 - The immersive control bar sits 8 pt lower, and the elapsed/total labels under the scrubber are 1 pt larger.
 
@@ -24,6 +25,7 @@
 - 无损与 Hi-Res 歌曲的歌词不再和人声错开。AVFoundation 对流式 FLAC 只按估算时长处理：按秒 seek 会落到错误的字节位置，`currentTime()` 却仍报目标秒数，于是恢复播放进度或拖动进度条之后整首歌的歌词都落后于人声；FLAC 资源现在以精确时长与时序装载，MP3/AAC 仍走原来的快速路径。
 - 逐行歌词不再「亮一下又暗回去」，几个字的非当前行也不会整行纯白；普通 `lrc` 改走渲染器的行时间通道，整行一个词覆盖到行尾，不再压成 50 ms 的单字再叠离散高亮。
 - 酷狗歌词按歌曲时长挑选候选而不是直接取第一条，并优先 KRC，Live/翻唱条目不会再顶掉真正的歌词。
+- QQ / 酷狗不会再因为「网易云已经有逐字词」被整段跳过：那条捷径现在只在网易云是你优先级第一位时才生效。默认顺序改为 QQ 音乐 → 酷狗 → 网易云，逐字词才真的会上屏，而不是永远卡在网易云的整行词上。
 - 「预加载下一首」从存储页移到「设置 → 播放」，和其余播放选项放在一起。
 - 沉浸页控制栏整体下移 8pt，进度条两侧的时长字号加大 1pt。
 

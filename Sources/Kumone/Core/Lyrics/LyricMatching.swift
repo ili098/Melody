@@ -8,6 +8,10 @@ enum LyricPlatform: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// 默认优先级。QQ / 酷狗的歌词几乎都带逐字时间，排在最前；网易云
+    /// 有大量只有整行时间的旧词，放最后兜底。
+    static let defaultOrder: [LyricPlatform] = [.qqmusic, .kugou, .netease]
+
     var title: String {
         switch self {
         case .netease: return "网易云音乐"

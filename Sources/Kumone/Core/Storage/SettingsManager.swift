@@ -581,8 +581,14 @@ final class SettingsManager: ObservableObject {
         smartLyricMatching = defaults.object(forKey: Keys.smartLyricMatching) as? Bool ?? true
         preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
         showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
-        lyricSourceOrder = defaults.stringArray(forKey: Keys.lyricSourceOrder)
-            ?? LyricPlatform.allCases.map(\.rawValue)
+        // 默认顺序把 QQ、酷狗排在网易云前面：这两家的词基本都带逐字时间，
+        // 网易云大量老歌只有整行 LRC。旧版本存下来的默认顺序等于老默认值
+        // （网易云打头），一并迁到新默认，否则老用户永远轮不到逐字词。
+        let legacyDefaultOrder = [LyricPlatform.netease, .qqmusic, .kugou].map(\.rawValue)
+        let newDefaultOrder = LyricPlatform.defaultOrder.map(\.rawValue)
+        let savedOrder = defaults.stringArray(forKey: Keys.lyricSourceOrder)
+        let usesLegacyOrder = savedOrder == legacyDefaultOrder
+        lyricSourceOrder = usesLegacyOrder ? newDefaultOrder : (savedOrder ?? newDefaultOrder)
         lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 27
         lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.6
         lyricsHorizontalInset = defaults.object(forKey: Keys.lyricsHorizontalInset) as? Double ?? 0

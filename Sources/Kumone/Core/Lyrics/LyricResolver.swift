@@ -40,8 +40,11 @@ actor LyricResolver {
 
         let platforms = options.platforms.isEmpty ? LyricPlatform.allCases : options.platforms
         let base = await LyricProviders.netease(track: track)
-        // 网易云已经给了逐字歌词，就没有更好的来源了。
-        if let base, base.isVerbatim { return wrap(base, track: track) }
+        // 网易云拿到逐字歌词时可以直接收工——但这只在「网易云本来就排在
+        // 第一位」时成立。别的平台排在前面还走这条捷径，等于把用户设的
+        // 优先级和「逐字优先」一起架空：明明 QQ / 酷狗有更好的逐字词，
+        // 上屏的却永远是网易云。
+        if let base, base.isVerbatim, platforms.first == .netease { return wrap(base, track: track) }
 
         var candidates: [ProviderLyric] = []
         if let base { candidates.append(base) }
