@@ -30,9 +30,12 @@ enum LyricProviders {
     static func netease(track: Track) async -> ProviderLyric? {
         guard let response = try? await MusicAPI.lyric(id: track.id) else { return nil }
         let yrc = (response.yrc?.lyric ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let format: LyricTextFormat = yrc.isEmpty ? .lrc : .yrc
         let parsed = LyricsParser.parse(response)
         guard !parsed.lines.isEmpty || parsed.isInstrumental else { return nil }
+        // 只有解析出来真的带逐字时间，才算逐字。`yrc` 字段非空但内容
+        // 只有行时间时，`parse(response:)` 会回退到 `lrc`——此时若仍标
+        // `.yrc`，上层会以为已经拿到逐字，不再去 QQ / 酷狗找。
+        let format: LyricTextFormat = !yrc.isEmpty && parsed.hasWordTiming ? .yrc : .lrc
         return ProviderLyric(
             platform: .netease,
             format: format,
@@ -63,7 +66,7 @@ enum LyricProviders {
         guard !parsed.lines.isEmpty || parsed.isInstrumental else { return nil }
         return ProviderLyric(
             platform: .netease,
-            format: yrc.isEmpty ? .lrc : .yrc,
+            format: !yrc.isEmpty && parsed.hasWordTiming ? .yrc : .lrc,
             lyrics: parsed,
             rawLRC: response.lrc?.lyric ?? LyricsParser.lrcText(from: parsed.lines),
             neteaseResponse: response)
@@ -161,16 +164,19 @@ enum LyricProviders {
               let lyricHex = data["lyric"] as? String,
               let decrypted = qqDecrypt(lyricHex) else { return nil }
 
-        let format: LyricTextFormat = decrypted.contains("<QrcInfos")
+        let declared: LyricTextFormat = decrypted.contains("<QrcInfos")
             || decrypted.range(of: #"\]\(\d+"#, options: .regularExpression) != nil ? .qrc : .lrc
         let translation = (data["trans"] as? String).flatMap(qqDecrypt)
         let romaji = (data["roma"] as? String).flatMap(qqDecrypt)
         let parsed = LyricsParser.parse(
-            format: format,
+            format: declared,
             content: decrypted,
             translation: translation,
             romaji: romaji)
         guard !parsed.lines.isEmpty else { return nil }
+        // QQ 也会对一部分歌只给行级 LRC。按实际解析结果标格式，
+        // 否则排序时会把它当成逐字，压过真正的 QRC。
+        let format: LyricTextFormat = declared == .qrc && parsed.hasWordTiming ? .qrc : .lrc
         return ProviderLyric(
             platform: .qqmusic,
             format: format,
@@ -337,9 +343,10 @@ enum LyricProviders {
         guard let text else { return nil }
         let parsed = LyricsParser.parse(format: actualFormat, content: text)
         guard !parsed.lines.isEmpty else { return nil }
+        let format: LyricTextFormat = actualFormat != .lrc && parsed.hasWordTiming ? actualFormat : .lrc
         return ProviderLyric(
             platform: .kugou,
-            format: actualFormat,
+            format: format,
             lyrics: parsed,
             rawLRC: LyricsParser.lrcText(from: parsed.lines),
             neteaseResponse: nil)

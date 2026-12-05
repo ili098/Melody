@@ -155,6 +155,7 @@ final class SettingsManager: ObservableObject {
         static let mainWindowAmbientBackground = "settings.showMainWindowAmbientBackground"
         static let mainWindowAmbientBackgroundIntensity = "settings.mainWindowAmbientBackgroundIntensity"
         static let enableAudioCache = "settings.enableAudioCache"
+        static let preloadsNextTrack = "settings.preloadsNextTrack"
         static let audioCacheSizeMB = "settings.audioCacheSizeMB"
         static let audioCacheAutomatic = "settings.audioCacheAutomatic"
         #if os(iOS)
@@ -174,6 +175,12 @@ final class SettingsManager: ObservableObject {
     /// retain completed remote playback for future requests.
     @Published var enableAudioCache: Bool {
         didSet { UserDefaults.standard.set(enableAudioCache, forKey: Keys.enableAudioCache) }
+    }
+
+    /// 播到第 10 秒就把下一首的音频抓进缓存，第 15 秒再把下一首的歌词取回来，
+    /// 这样切歌时不用等。关掉之后还是一样会缓存，只是不再提前。
+    @Published var preloadsNextTrack: Bool {
+        didSet { UserDefaults.standard.set(preloadsNextTrack, forKey: Keys.preloadsNextTrack) }
     }
 
     /// Size the song cache from the device's free space instead of
@@ -551,6 +558,7 @@ final class SettingsManager: ObservableObject {
         let defaults = UserDefaults.standard
         audioQuality = defaults.string(forKey: Keys.quality).flatMap(AudioQuality.init) ?? .exhigh
         enableAudioCache = defaults.object(forKey: Keys.enableAudioCache) as? Bool ?? true
+        preloadsNextTrack = defaults.object(forKey: Keys.preloadsNextTrack) as? Bool ?? true
         // A size somebody chose stays chosen; the untouched default becomes automatic.
         audioCacheAutomatic = defaults.object(forKey: Keys.audioCacheAutomatic) as? Bool
             ?? (defaults.object(forKey: Keys.audioCacheSizeMB) as? Int).map { $0 == AudioCache.defaultMaximumSizeMB } ?? true

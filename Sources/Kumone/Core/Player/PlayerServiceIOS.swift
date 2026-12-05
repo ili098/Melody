@@ -250,6 +250,10 @@ final class PlayerService: ObservableObject {
     private let queuePrefetcher = QueuePrefetcher()
     private var prefetchObservations: Set<AnyCancellable> = []
     private var prefetchUpdateScheduled = false
+    /// 当前这首歌的预加载计时器是否已经装上。
+    private var preloadArmTrackID: Int?
+    private var preloadTask: Task<Void, Never>?
+    private var preloadedLyricTrackID: Int?
 
     private enum ResolvedURLLoadResult {
         case loaded
@@ -1505,6 +1509,11 @@ final class PlayerService: ObservableObject {
         guard isPlaying, !isBuffering, SettingsManager.shared.enableAudioCache, let current = currentTrack,
               QueuePrefetcher.permits(network: networkState, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
         else { queuePrefetcher.update(nil); return }
+        if SettingsManager.shared.preloadsNextTrack {
+            // 一开播就抢带宽没必要：先让当前这首把缓冲填满，第 10 秒再抓下一首。
+            armNextTrackPreload(for: current.id)
+            guard progress >= 10 else { return }
+        }
         let upcoming = PrefetchLimits().window(nextCandidates().map(\.track))
         guard !upcoming.isEmpty else { queuePrefetcher.update(nil); return }
         let scope = offlineAccountScope
@@ -1513,6 +1522,34 @@ final class PlayerService: ObservableObject {
                                      quality: SettingsManager.shared.audioQuality.rawValue,
                                      allowsUnblock: SettingsManager.shared.canResolveUnblockedTracks,
                                      pendingDownloadTrackIDs: pending))
+    }
+
+    /// 预加载的计时器：一首歌只装一次，第 10 秒抓下一首的音频，
+    /// 第 15 秒再把下一首的歌词解析好放进缓存。切歌时 `LyricResolver`
+    /// 直接命中缓存，歌词不用再等一次网络往返。
+    private func armNextTrackPreload(for trackID: Int) {
+        guard preloadArmTrackID != trackID else { return }
+        preloadArmTrackID = trackID
+        preloadTask?.cancel()
+        preloadTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let wait = max(0, 10 - self.progress)
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
+            self.updatePrefetch()
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
+            await self.preloadNextLyrics()
+        }
+    }
+
+    private func preloadNextLyrics() async {
+        guard SettingsManager.shared.preloadsNextTrack,
+              let next = nextCandidates().first?.track,
+              preloadedLyricTrackID != next.id else { return }
+        preloadedLyricTrackID = next.id
+        _ = await LyricResolver.shared.resolve(
+            track: next, options: SettingsManager.shared.lyricMatchOptions)
     }
 
     /// A downloaded copy of the track. Online it must match the chosen quality

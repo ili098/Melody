@@ -23,6 +23,14 @@ final class MelismaLyricsModel: ObservableObject {
     private var installedDuration: TimeInterval = -1
     private var installedVerbatim = true
     private var installedTranslation = true
+    /// 行级歌词用离散高亮（到点整行点亮），逐字歌词用平滑扫光。
+    ///
+    /// MelismaKit 默认把「行级 LRC」也当成从左到右的 sweep
+    /// （LayerRenderer 里 `lineTimed` 分支），看起来像慢慢逐字；
+    /// 如果为了消掉 sweep 而把整行压成一个 50 ms 的词，又会变成
+    /// 一瞬间扫过去，同样不像整行高亮。离散模式没有 mask，整行
+    /// 只有一个 atom，到点一次点亮，翻译也不会被当成行级副行染白。
+    private var highlightMode: MelismaKit.HighlightMode = .smooth
     /// 上一次装载的是哪首歌。切歌时 currentTrack 与 lyrics 会各自发布一次，
     /// 两次都走 reload 会让同一份文档装两遍，旧图层叠在新图层下面就是鬼影。
     private var installedTrackKey: String?
@@ -109,11 +117,20 @@ final class MelismaLyricsModel: ObservableObject {
     private func applyAppearance() {
         // 双保险：compact 不接管外观设置。
         guard !compact else { return }
-        let settings = SettingsManager.shared
+        lyricsView.configuration = configuration(highlight: highlightMode)
+    }
+
+    /// 当前字号 / 字重 + 指定的高亮模式。外观设置和歌词本体都会重建
+    /// 配置，两边必须走同一个入口，否则后写的一方会把高亮模式冲掉。
+    private func configuration(highlight: MelismaKit.HighlightMode) -> LyricsConfiguration {
         var config = baseConfiguration
-        config.fontSize = settings.lyricsFontSize
-        config.fontWeight = settings.lyricsFontWeight
-        lyricsView.configuration = config
+        if !compact {
+            let settings = SettingsManager.shared
+            config.fontSize = settings.lyricsFontSize
+            config.fontWeight = settings.lyricsFontWeight
+        }
+        config.highlightMode = highlight
+        return config
     }
 
     /// 让横向拖动穿透给外层分页器（歌词 / 评论）。
@@ -251,6 +268,14 @@ final class MelismaLyricsModel: ObservableObject {
             return
         }
 
+        // 纯行级歌词切到离散高亮：整行到点一次点亮，不做扫光。
+        // 只要有一行真的带逐字时间，就继续用平滑扫光。
+        let mode: MelismaKit.HighlightMode = lyrics.hasWordTiming ? .smooth : .discrete
+        if mode != highlightMode {
+            highlightMode = mode
+            lyricsView.configuration = configuration(highlight: mode)
+        }
+
         // 换歌/换歌词时先清掉旧文档。install 只是换数据源，上一层已经
         // 烘焙好的位图不会自动消失，新旧两套行叠在一起就是换句时的鬼影。
         if documentChanged && installedLyrics != nil {
@@ -303,10 +328,9 @@ final class MelismaLyricsModel: ObservableObject {
                     )
                 }
             } else {
-                // 只有行级时间：整行当作一个词，但把这个词的时间压到行首
-                // 50 ms，让整行在出声的瞬间一次性点亮。若沿用整行时长，
-                // 渲染器会从左到右把整行扫一遍——看起来像逐字，实际上
-                // 只是按行时长平均分配，和人声完全对不上。
+                // 只有行级时间：整行当作一个词，时间压到行首 50 ms。
+                // 离散高亮下 `layout.isDynamic` 是 false，这一行会
+                // 整块一次点亮，和「按行时长扫光」完全不同。
                 words = [
                     MelismaKit.LyricWord(
                         id: "\(index)",
@@ -340,15 +364,20 @@ final class MelismaLyricsModel: ObservableObject {
             groups.append(MelismaKit.LyricGroup(main: main))
         }
 
-        // 只有一行里真的有两个以上带时间的词，才算逐字文档；行级歌词
-        // 永远是 .line，避免渲染器自己按字扫光。
-        let wordTimed = verbatim && parsed.lines.contains { ($0.words?.count ?? 0) > 1 }
+        // 一律按 .word 交给渲染器，哪怕这一行只有一个 50 ms 的词。
+        //
+        // 用 .line 时，渲染器会把「翻译」当成行级副行，写成不透明的纯白
+        // （LayerRenderer 里 `lineTimed ? 1 : darkAlpha`），于是没在唱的那几行
+        // 翻译比正文还亮，整页看起来一片白。走 .word 之后副行按 30% 的白
+        // 合成、非当前行按动态亮度压暗，正文和翻译才分得开。
+        // 行级歌词没有「两个以上带时间的词」，`usesVisualWordTiming`
+        // 会判定为 false，仍然按整行布局，不会拆成逐字。
         return MelismaKit.LyricsDocument(
             groups: groups,
             title: "",
             duration: duration,
             diagnostics: [],
-            timingMode: wordTimed ? .word : .line
+            timingMode: .word
         )
     }
 }

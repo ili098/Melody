@@ -7,6 +7,36 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.62 - 2026-12-05
+
+### Added
+
+- "Preload next track" in storage settings: ten seconds into a song the next track's audio starts caching, fifteen seconds in its lyrics are resolved as well, so switching tracks is instant. On by default.
+
+### Fixed
+
+- Line-level lyrics now light up as a whole line the moment it starts. They were being handed to the renderer as a single 50 ms word, so a plain `lrc` was wiped across in a few frames — looking like fast word-by-word karaoke running ahead of the vocal. Plain `lrc` uses discrete highlighting now; only real `yrc`/`qrc`/`krc` lyrics keep the smooth sweep.
+- A platform `yrc` field that is non-empty but carries only line timings no longer counts as verbatim. It was making the resolver skip QQ Music and Kugou entirely (it believed NetEase already had word timings) while the source badge still claimed "逐字" over a plain line-level sheet.
+- QQ Music replies wrapped in `<QrcInfos>` that only contain line-level LRC are now parsed as LRC instead of being dropped.
+- Soundtrack titles such as "Self Love (Spider-Man: Across the Spider-Verse)" now match their plain album title: a candidate whose name starts with the track name is accepted even when the length ratio is low.
+- Cross-platform verification is less strict again — 45% of lines, 0.42 line similarity, 10 s cap — so more QQ/Kugou verbatim sheets pass, while a genuinely re-edited version is still rejected.
+- QQ Music and Kugou are searched in parallel again; the actor was serialising the two network calls.
+
+---
+
+### 新增
+
+- 存储设置新增「预加载下一首」：播到第 10 秒开始缓存下一首音频，第 15 秒把下一首歌词也取好，切歌不用等；默认开启。
+
+### 修复
+
+- 整行歌词改为到点整行点亮。之前把整行当成一个 50 ms 的词交给渲染器，普通 `lrc` 会在几帧内从左边扫到右边——看起来像飞快逐字，和人声对不上。现在纯行级歌词用离散高亮，只有真正带逐字时间（`yrc`/`qrc`/`krc`）的歌词才保留平滑扫光。
+- 平台返回的 `yrc` 字段非空、但里面只有行时间时，不再算作逐字。之前这种情况会让解析器以为网易云已经有逐字，直接跳过 QQ / 酷狗的逐字搜索，角标却还显示「逐字」。
+- QQ 音乐返回的 `<QrcInfos>` 里若只是行级 LRC，现在会按 LRC 解析，不再整份丢掉。
+- 「Self Love (Spider-Man: Across the Spider-Verse)」这类原声带长标题现在能匹配上：候选歌名以歌曲名开头就算同一首，不再被长度比卡掉。
+- 跨平台版本校验重新放宽到 45% 行命中、单行相似度 0.42、整体平移 10 秒，让更多 QQ / 酷狗逐字歌词能通过，同时仍拒绝真正剪过的版本。
+- QQ 与酷狗恢复并行搜索；之前 actor 把两个网络请求排成了一前一后。
+
 ## 0.3.61 - 2026-12-05
 
 ### Fixed

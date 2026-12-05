@@ -40,6 +40,21 @@ struct ParsedLyrics: Hashable {
 
     var isEmpty: Bool { lines.isEmpty }
 
+    /// 是否真的带逐字时间轴：至少一行被切成两个以上、时间不同的词。
+    ///
+    /// 光看 `format` 不可靠：平台常常返回一个非空的 `yrc` 字段，里面却
+    /// 只有整行时间（甚至是空的 JSON 头），解析时会回退成 `lrc`。这时
+    /// 若还按「逐字」处理，解析器就会跳过 QQ / 酷狗的逐字搜索，渲染器
+    /// 也会把整行当成一个词去扫光。
+    var hasWordTiming: Bool {
+        // 过半的行都带逐字时间才算「逐字歌词」。只有零星一两行带词
+        // （平台偶尔给半份 yrc）不值得当成逐字——那份歌词通常还不如
+        // QQ / 酷狗的完整逐字，应该继续去搜。
+        guard !lines.isEmpty else { return false }
+        let timed = lines.filter { ($0.words?.count ?? 0) > 1 }.count
+        return timed * 2 >= lines.count
+    }
+
     /// Index of the active line for a playback position.
     func activeIndex(at time: TimeInterval) -> Int? {
         guard !lines.isEmpty else { return nil }
@@ -250,6 +265,12 @@ enum LyricsParser {
             lines = parseYRC(content)
         case .qrc:
             lines = parseQRC(content)
+            if lines.isEmpty {
+                // 一部分歌只给行级 LRC，外面仍然套着 `<QrcInfos>` 壳。
+                // 先剥壳再按普通 LRC 读，别把这份歌词丢掉。
+                lines = lineLevelLines(
+                    from: strippingQRCWrapper(content), isInstrumental: &out.isInstrumental)
+            }
         case .krc:
             lines = parseKRC(content)
         case .lrc:

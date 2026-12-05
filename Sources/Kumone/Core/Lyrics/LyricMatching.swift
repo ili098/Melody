@@ -142,7 +142,12 @@ enum LyricMatching {
                 guard bothContains(name, trackName) else { continue }
                 let longer = max(name.count, trackName.count)
                 let shorter = min(name.count, trackName.count)
-                guard longer > 0, Double(shorter) / Double(longer) >= nameContainMinRatio else { continue }
+                // 原声带 / 单曲版常常把歌名当前缀，再加一长串副标题，
+                // 例如「Self Love (Spider-Man: Across the Spider-Verse)」。
+                // 这时长度比会掉到 0.2 以下，但前缀完全一致，仍是同一首。
+                let prefixed = name.hasPrefix(trackName) || trackName.hasPrefix(name)
+                guard longer > 0,
+                      Double(shorter) / Double(longer) >= nameContainMinRatio || prefixed else { continue }
             }
             guard !durationFar(candidate.durationMS, trackDuration) else { continue }
 
@@ -223,21 +228,21 @@ enum LyricMatching {
                 if let current = nearest, abs(current.time - line.time) <= abs(item.time - line.time) { continue }
                 nearest = item
             }
-            guard let nearest, abs(nearest.time - line.time) <= 4 else { continue }
-            guard similarity(line.text, nearest.text) >= 0.55 else { continue }
+            guard let nearest, abs(nearest.time - line.time) <= 5 else { continue }
+            guard similarity(line.text, nearest.text) >= 0.42 else { continue }
             matched += 1
             offsets.append(nearest.time - line.time)
         }
         let ratio = Double(matched) / Double(base.count)
-        guard ratio >= 0.55 else { return nil }
+        guard ratio >= 0.45 else { return nil }
         let shift = median(offsets)
         // 同一首歌换个母带，整体差多少行都对得上，差值也几乎是同一个数；
         // 剪过的版本（前奏变长、多一段 rap）差值会散开，这时按中位数
         // 一平移，只会让后半段更歪。差值不够集中就当两个版本，拒绝。
         let consistent = Double(offsets.filter { abs($0 - shift) <= 0.6 }.count)
             / Double(offsets.count)
-        guard consistent >= 0.7 else { return nil }
-        guard abs(shift) <= 6 else { return nil }
+        guard consistent >= 0.6 else { return nil }
+        guard abs(shift) <= 10 else { return nil }
         guard abs(shift) > 0.7 else { return (candidate, 0) }
         return (shifted(candidate, by: -shift), shift)
     }

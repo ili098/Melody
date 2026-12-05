@@ -94,7 +94,10 @@ actor LyricResolver {
     }
 
     /// 按平台搜索 → 打分挑最佳 → 取歌词。
-    private func match(_ platform: LyricPlatform, track: Track) async -> ProviderLyric? {
+    ///
+    /// `nonisolated`：只是发网络请求、不碰 actor 状态，这样 QQ 和酷狗
+    /// 才会真的并行搜；否则 actor 会把两个请求排成一前一后。
+    private nonisolated func match(_ platform: LyricPlatform, track: Track) async -> ProviderLyric? {
         let keyword = searchKeyword(track)
         guard !keyword.isEmpty else { return nil }
         switch platform {
@@ -118,11 +121,11 @@ actor LyricResolver {
         }
     }
 
-    private func matchWithoutBaseline(_ platform: LyricPlatform, track: Track) async -> ProviderLyric? {
+    private nonisolated func matchWithoutBaseline(_ platform: LyricPlatform, track: Track) async -> ProviderLyric? {
         await match(platform, track: track)
     }
 
-    private func bestCandidate(_ platform: LyricPlatform, keyword: String, track: Track) async -> LyricCandidate? {
+    private nonisolated func bestCandidate(_ platform: LyricPlatform, keyword: String, track: Track) async -> LyricCandidate? {
         let candidates: [LyricCandidate]
         switch platform {
         case .netease:
@@ -135,7 +138,7 @@ actor LyricResolver {
         return LyricMatching.pickBest(candidates, for: track)
     }
 
-    private func searchKeyword(_ track: Track) -> String {
+    private nonisolated func searchKeyword(_ track: Track) -> String {
         ([track.name] + track.artists.map(\.name))
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }

@@ -13,6 +13,7 @@ import Foundation
 enum LyricMetadataStripper {
     /// 强匹配关键词。命中后必须是行尾或紧跟分隔符，否则不算。
     private static let keywords: [String] = [
+        "作人",
         "版权",
         "贝斯",
         "贝斯Bass",
