@@ -187,7 +187,7 @@ struct SettingsView: View {
                             value: $settings.immersiveArtworkOffset,
                             in: SettingsManager.immersiveArtworkOffsetRange
                         )
-                        Text("也可以在播放页上下拖动封面直接调整")
+                        Text("只影响沉浸播放页的大封面，负值上移、正值下移")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

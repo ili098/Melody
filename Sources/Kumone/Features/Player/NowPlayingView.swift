@@ -37,8 +37,6 @@ struct NowPlayingView: View {
     @State private var showsVolumeControl = false
     /// 沉浸页大封面左右拖动时的水平位移，松手回弹。
     @State private var artworkSwipeOffset: CGFloat = 0
-    /// 上下拖动封面时的起手位置，松手后清空。
-    @State private var artworkDragStart: Double?
     #endif
 
     var body: some View {
@@ -942,35 +940,20 @@ struct NowPlayingView: View {
         }
     }
 
-    /// 大封面手势：左右拖动切歌，上下拖动调整封面位置。
+    /// 大封面手势：左右拖动切歌，纵向一概不管。
     ///
-    /// 横向：封面跟着手指走，松手超过阈值就换歌，否则回弹。
-    /// 纵向：直接改 `immersiveArtworkOffset`，松手留在用户放下的位置；
-    /// 上下范围由设置里的闭区间夹住，不会把封面拖出屏幕。
+    /// 封面位置只在设置里用滑杆调，页面上不接纵向拖动——一张封面能被
+    /// 手指推来推去很怪，也和页面本身的上下滑动抢手势。
     private func artworkGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
                 let dx = value.translation.width
-                let dy = value.translation.height
-                if abs(dx) > abs(dy) {
-                    artworkSwipeOffset = dx
-                    return
-                }
-                if artworkDragStart == nil {
-                    artworkDragStart = settings.immersiveArtworkOffset
-                }
-                if let start = artworkDragStart {
-                    let range = SettingsManager.immersiveArtworkOffsetRange
-                    settings.immersiveArtworkOffset = min(
-                        max(start + Double(dy), range.lowerBound),
-                        range.upperBound
-                    )
-                }
+                guard abs(dx) > abs(value.translation.height) else { return }
+                artworkSwipeOffset = dx
             }
             .onEnded { value in
                 let dx = value.translation.width
-                let dy = value.translation.height
-                let isHorizontal = abs(dx) > abs(dy)
+                let isHorizontal = abs(dx) > abs(value.translation.height)
                 if isHorizontal {
                     let threshold = max(56, width * 0.22)
                     if abs(dx) > threshold {
@@ -981,7 +964,6 @@ struct NowPlayingView: View {
                         }
                     }
                 }
-                artworkDragStart = nil
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
                     artworkSwipeOffset = 0
                 }
