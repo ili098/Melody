@@ -7,6 +7,20 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.86 - 2026-12-06
+
+### Fixed
+
+- Switching tracks no longer leaves the lyrics page blank. The Melisma renderer used to be created only when lyrics existed, so it was inserted the instant the new lyrics arrived and installed its document before layout had run — the lines were there but invisible until the player page was closed and reopened. The renderer now stays mounted and is only faded out for the loading/empty states.
+
+---
+
+### 修复
+
+- 切歌后歌词页不再空白。Melisma 渲染器以前只在「有歌词」时才创建，新歌词到达的那一刻才插入视图，`onAppear` 里的文档安装跑在布局完成之前——歌词装进去了却看不见，退出播放页重进才显示。现在渲染器常驻，只在加载中/空态时淡出。
+
+---
+
 ## 0.3.85 - 2026-12-06
 
 ### Added

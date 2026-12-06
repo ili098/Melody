@@ -1755,53 +1755,65 @@ private struct IOSImmersiveLyricsColumn: View {
     }
 
     var body: some View {
-        Group {
-            if let lyrics = player.lyrics, !lyrics.isEmpty {
-                MelismaLyricsSurface(model: melisma, usesPageStyle: true)
-                    .accessibilityIdentifier("syncedLyricsScroll")
-                    .overlay(alignment: .topTrailing) {
-                        LyricSourceBadge()
-                            .padding(.top, 4)
-                            .padding(.trailing, 6)
-                    }
-            } else if player.lyrics?.isInstrumental == true {
-                VStack(spacing: 10) {
-                    Image(systemName: "music.quarternote.3")
-                        .font(.system(size: 36, weight: .light))
-                        .foregroundStyle(.white.opacity(0.4))
-                    Text("纯音乐，请欣赏")
-                        .font(.system(size: 15))
-                        .foregroundStyle(.white.opacity(0.6))
+        ZStack {
+            // 渲染器必须常驻：切歌时 `lyrics` 先变 nil、等解析完再变新歌词。
+            // 以前按 `if let lyrics` 装卸这个视图，新歌词到达那一刻视图才
+            // 插入，`onAppear` 的 install 跑在布局完成之前，歌词装进去却
+            // 看不见——退出播放页重进、布局就绪后才显示出来。
+            MelismaLyricsSurface(model: melisma, usesPageStyle: true)
+                .accessibilityIdentifier("syncedLyricsScroll")
+                .overlay(alignment: .topTrailing) {
+                    LyricSourceBadge()
+                        .padding(.top, 4)
+                        .padding(.trailing, 6)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if player.lyricsPhase == .empty {
-                VStack(spacing: 14) {
-                    Image(systemName: "text.quote")
-                        .font(.system(size: 30, weight: .light))
-                        .foregroundStyle(.white.opacity(0.35))
-                    Text("暂无歌词")
-                        .font(.system(size: 15))
-                        .foregroundStyle(.white.opacity(0.6))
-                    Button {
-                        player.retryLyrics()
-                    } label: {
-                        Text("重试")
-                            .font(.system(size: 14, weight: .semibold))
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 8)
-                            .background(.white.opacity(0.12), in: Capsule())
-                            .foregroundStyle(.white.opacity(0.85))
+                .opacity(hasLyrics ? 1 : 0)
+                .allowsHitTesting(hasLyrics)
+
+            if !hasLyrics {
+                if player.lyrics?.isInstrumental == true {
+                    VStack(spacing: 10) {
+                        Image(systemName: "music.quarternote.3")
+                            .font(.system(size: 36, weight: .light))
+                            .foregroundStyle(.white.opacity(0.4))
+                        Text("纯音乐，请欣赏")
+                            .font(.system(size: 15))
+                            .foregroundStyle(.white.opacity(0.6))
                     }
-                    .buttonStyle(.plain)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if player.lyricsPhase == .empty {
+                    VStack(spacing: 14) {
+                        Image(systemName: "text.quote")
+                            .font(.system(size: 30, weight: .light))
+                            .foregroundStyle(.white.opacity(0.35))
+                        Text("暂无歌词")
+                            .font(.system(size: 15))
+                            .foregroundStyle(.white.opacity(0.6))
+                        Button {
+                            player.retryLyrics()
+                        } label: {
+                            Text("重试")
+                                .font(.system(size: 14, weight: .semibold))
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 8)
+                                .background(.white.opacity(0.12), in: Capsule())
+                                .foregroundStyle(.white.opacity(0.85))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
+    }
+
+    private var hasLyrics: Bool {
+        player.lyrics?.isEmpty == false
     }
 }
 
