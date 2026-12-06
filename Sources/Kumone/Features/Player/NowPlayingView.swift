@@ -1431,6 +1431,14 @@ struct NowPlayingView: View {
     // MARK: - Lyrics column
 
     @ViewBuilder
+    private var regularLyricsColumn: some View {
+        #if os(iOS)
+        IOSImmersiveLyricsColumn(horizontal: true)
+        #else
+        lyricsColumn
+        #endif
+    }
+
     private var lyricsColumn: some View {
         lyricsScroll(topInset: 200, bottomInset: 240, horizontalPadding: 24)
             .overlay(alignment: .topTrailing) {
@@ -1466,7 +1474,8 @@ struct NowPlayingView: View {
                     // 和「沉浸歌词」横屏、以及竖屏播放页用同一块 MelismaKit
                     // 面板：同样的字号曲线、同样的弹簧滚动和逐字扫光。
                     // 以前这里自绘列表，横过来像换了个播放器。
-                    IOSImmersiveLyricsColumn(horizontal: true)
+                    // 那块面板只有 iOS 有，macOS 继续走原来的自绘列表。
+                    regularLyricsColumn
                         .transition(.opacity)
                 } else {
                     Text("暂无歌词")
