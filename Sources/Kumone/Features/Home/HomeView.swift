@@ -92,12 +92,14 @@ final class HomeViewModel: ObservableObject {
 
     private func fetchRecommendPlaylists(loggedIn: Bool) async -> [PlaylistSummary] {
         if loggedIn {
-            async let recommend = try? MusicAPI.recommendResource()
-            async let personalized = try? MusicAPI.personalizedPlaylists(limit: 30)
-            let head = await recommend ?? []
-            let tail = await personalized ?? []
-            var seen = Set<Int>()
-            return (head + tail).filter { seen.insert($0.id).inserted }
+            // 对齐网易云 App 首页：登录态只出 /recommend/resource 的账号级
+            // 个性化歌单（按口味每日轮换）。personalized/playlist 是公开
+            // 缓存接口，所有账号看到的都是同一批、长期不变——拼在后面
+            // 只会让页面看起来「每天都是这些歌单」，也与网易云 App 不同。
+            let recommend = try? await MusicAPI.recommendResource()
+            if let recommend, !recommend.isEmpty {
+                return recommend
+            }
         }
         return (try? await MusicAPI.personalizedPlaylists(limit: 30)) ?? []
     }

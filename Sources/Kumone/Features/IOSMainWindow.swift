@@ -541,7 +541,7 @@ struct IOSMiniPlayerBar: View {
                 Button(action: player.previous) {
                     Image(systemName: "backward.fill")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -552,11 +552,20 @@ struct IOSMiniPlayerBar: View {
             }
 
             Button(action: player.togglePlayPause) {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                // 与沉浸页 CompactTransportControls 同款：两个图标叠着，
+                // 切换只改透明度。SF Symbol 直接换名（pause.fill ↔ play.fill）
+                // 交替的那一帧两套字形同时在场，会叠出一层灰影。
+                ZStack {
+                    Image(systemName: "pause.fill")
+                        .opacity(player.isPlaying ? 1 : 0)
+                    Image(systemName: "play.fill")
+                        .opacity(player.isPlaying ? 0 : 1)
+                }
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .animation(nil, value: player.isPlaying)
             }
             .buttonStyle(.pressable)
             .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
@@ -565,7 +574,7 @@ struct IOSMiniPlayerBar: View {
                 Button(action: player.next) {
                     Image(systemName: "forward.fill")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
