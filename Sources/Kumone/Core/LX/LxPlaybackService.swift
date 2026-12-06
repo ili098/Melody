@@ -51,11 +51,15 @@ final class LxPlaybackService {
         var excluded = excluding
         if scripts.allSatisfy({ excluded.contains($0.id) }) { excluded = [] }
 
-        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+        // 整首歌的总预算。按脚本数放大：以前固定 15 秒，第一个源初始化
+        // 稍慢就把预算吃光，后面三个源一次都没被问到（界面显示「已试 1 次 ·
+        // 音源响应超时」）。这里只兜底防无限等待，正常一两个源就结束。
+        let budget = max(90, Double(scripts.count) * 30)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(budget))
         var failedScripts: Set<String> = []
         var attempts = 0
 
-        // 一个脚本问一次，谁给地址就用谁；不再做音质阶梯、跨平台和第二轮。
+        // 逐个脚本问：每个先试偏好档，不行降一档，再换下一个源。
         for script in scripts {
             if Task.isCancelled { return nil }
             if excluded.contains(script.id) { continue }
@@ -120,7 +124,7 @@ final class LxPlaybackService {
         info: [String: Any], track: Track, wantedQuality: String
     ) async -> QualityAttempt {
         let candidates = qualityCandidates(for: engine, platform: platform, wanted: wantedQuality)
-        guard let quality = candidates.first else {
+        guard !candidates.isEmpty else {
             let declared = engine.qualities(for: platform).joined(separator: "/")
             let message = declared.isEmpty
                 ? String(localized: "脚本没有为\(platformLabel(platform))声明音质")
@@ -130,52 +134,58 @@ final class LxPlaybackService {
                 quality: "\(platformLabel(platform)) -", error: message)
             return QualityAttempt(resolved: nil, attempts: 0, scriptFailed: false, error: message)
         }
-        if Task.isCancelled {
-            return QualityAttempt(resolved: nil, attempts: 0, scriptFailed: false, error: nil)
-        }
-        do {
-            let raw = try await engine.musicURL(
-                platform: platform, info: info, quality: quality)
-            guard let url = normalized(raw) else {
-                let message = LxError.noURL("地址不合法").localizedDescription
+
+        var attempts = 0
+        var last: String?
+        // 同一个源内最多降一档（偏好档 → 下一档），仍不行就换源。
+        for quality in candidates {
+            if Task.isCancelled { break }
+            attempts += 1
+            do {
+                let raw = try await engine.musicURL(
+                    platform: platform, info: info, quality: quality)
+                guard let url = normalized(raw) else {
+                    last = LxError.noURL("地址不合法").localizedDescription
+                    PlaybackDiagnostics.shared.note(
+                        trackID: track.id, script: script.name,
+                        quality: "\(platformLabel(platform)) \(quality)", error: last)
+                    continue
+                }
+                let servedRank = PlaybackDiagnostics.Report.rank(quality)
+                let wantedRank = PlaybackDiagnostics.Report.rank(wantedQuality)
+                let degraded: Bool
+                if let servedRank, let wantedRank {
+                    degraded = servedRank < wantedRank
+                } else {
+                    degraded = quality != wantedQuality
+                }
                 PlaybackDiagnostics.shared.note(
                     trackID: track.id, script: script.name,
-                    quality: "\(platformLabel(platform)) \(quality)", error: message)
+                    quality: "\(platformLabel(platform)) \(quality)")
                 return QualityAttempt(
-                    resolved: nil, attempts: 1, scriptFailed: true, error: message)
+                    resolved: LxResolvedURL(
+                        url: url,
+                        scriptName: script.name,
+                        scriptID: script.id,
+                        platform: platform,
+                        quality: quality,
+                        switched: false,
+                        degraded: degraded,
+                        attemptCount: attempts),
+                    attempts: attempts,
+                    scriptFailed: false,
+                    error: nil)
+            } catch {
+                last = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                PlaybackDiagnostics.shared.note(
+                    trackID: track.id, script: script.name,
+                    quality: "\(platformLabel(platform)) \(quality)", error: last)
+                continue
             }
-            let servedRank = PlaybackDiagnostics.Report.rank(quality)
-            let wantedRank = PlaybackDiagnostics.Report.rank(wantedQuality)
-            let degraded: Bool
-            if let servedRank, let wantedRank {
-                degraded = servedRank < wantedRank
-            } else {
-                degraded = quality != wantedQuality
-            }
-            PlaybackDiagnostics.shared.note(
-                trackID: track.id, script: script.name,
-                quality: "\(platformLabel(platform)) \(quality)")
-            return QualityAttempt(
-                resolved: LxResolvedURL(
-                    url: url,
-                    scriptName: script.name,
-                    scriptID: script.id,
-                    platform: platform,
-                    quality: quality,
-                    switched: false,
-                    degraded: degraded,
-                    attemptCount: 1),
-                attempts: 1,
-                scriptFailed: false,
-                error: nil)
-        } catch {
-            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            PlaybackDiagnostics.shared.note(
-                trackID: track.id, script: script.name,
-                quality: "\(platformLabel(platform)) \(quality)", error: message)
-            return QualityAttempt(
-                resolved: nil, attempts: 1, scriptFailed: true, error: message)
         }
+
+        return QualityAttempt(
+            resolved: nil, attempts: attempts, scriptFailed: true, error: last)
     }
 
     private func commit(_ hit: LxResolvedURL, track: Track) -> LxResolvedURL {
@@ -205,12 +215,14 @@ final class LxPlaybackService {
         LxScriptStore.shared.load()
         let scripts = LxScriptStore.shared.enabledScripts
         guard !scripts.isEmpty else { return }
-        // 串行：多个脚本同时初始化会抢同一个主线程 JSContext，反而把首屏
-        // 交互拖住。按音源链顺序来，用户最可能用到的那一个最先就绪。
+        // 并发初始化：每个脚本有自己的 JSContext 和串行队列，JS 执行本身
+        // 不在主线程，彼此不会互相阻塞。串行时四个源要四十多秒才全部就绪，
+        // 用户一进来点播放就在等第一个，初始化慢一点就直接耗光整首预算。
+        var tasks: [Task<Void, Never>] = []
         for script in scripts {
-            if Task.isCancelled { return }
-            _ = try? await loadEngine(for: script)
+            tasks.append(Task { _ = try? await self.loadEngine(for: script) })
         }
+        for task in tasks { _ = await task.value }
     }
 
     /// 设置页里切换脚本后调用，下一次播放重新加载。
@@ -276,9 +288,13 @@ final class LxPlaybackService {
             let filtered = lower.filter { list.contains($0) }
             if !filtered.isEmpty { list = filtered }
         }
-        // 每个脚本只问一次，取最高的可用档位；声明与名单没有交集时按偏好
-        // 问一次，绝不返回空数组。
-        return list.first.map { [$0] } ?? [preferred]
+        // 偏好档 + 下一档：flac 拿不到时降到 320k 再问一次，仍不行才换源。
+        // 只保留两档——中转源按请求数限流，全阶梯打一遍会把额度吃光。
+        guard let first = list.first else { return [preferred] }
+        if let second = list.dropFirst().first, second != first {
+            return [first, second]
+        }
+        return [first]
     }
 
     /// kumone 的音质档位映射成 LX 的码率标识。

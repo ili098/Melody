@@ -7,6 +7,26 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.91 - 2026-12-06
+
+### Fixed
+
+- The whole source chain now gets a chance: the per-song budget was a fixed 15 seconds, so one slow script init consumed all of it and the remaining scripts were never asked ("已试 1 次 · 音源响应超时"). The budget now scales with the number of enabled scripts (90s minimum) and only guards against a hang.
+- Quality fallback is back within a source: when the preferred quality (e.g. FLAC) returns nothing, the next lower quality is asked once before moving to the next script — at most two requests per source.
+- Engines warm up in parallel instead of one by one; four sources used to take 40+ seconds to be ready, so the first tap always waited on the first one.
+- Playback info no longer falls back to "Official source" on failure in any path: as long as a script is imported, a failed resolve is labelled as an LX failure.
+
+---
+
+### 修复
+
+- 整条音源链都有机会被问到了：单曲预算原来是固定 15 秒，一个脚本初始化慢一点就把它吃光，后面的脚本一次都没被问到（「已试 1 次 · 音源响应超时」）。现在预算按启用脚本数放大（最低 90 秒），只用来兜底防止无限等待。
+- 同一个源内恢复降档：偏好音质（如 FLAC）拿不到时，先降一档再问一次，仍不行才换下一个源——每个源最多两次请求。
+- 引擎改为并发预热：四个源串行要四十多秒才全部就绪，第一次点播放永远在等第一个。
+- 播放信息在任何失败路径下都不再写成「官方音源」：只要导入过脚本，解析失败一律标注为 LX 失败。
+
+---
+
 ## 0.3.90 - 2026-12-06
 
 ### Fixed

@@ -313,7 +313,10 @@ struct PlaybackInfoView: View {
     }
 
     private func sourceTitle(_ report: PlaybackDiagnostics.Report) -> String {
-        if report.route == .official, report.failure != nil, report.attemptedLx {
+        // 失败时不要写「官方音源」：iOS 上非云盘歌根本不会去请求官方接口，
+        // route 停在 .official 只是默认值。只要导入过脚本，就按 LX 失败来写。
+        if report.route == .official, report.failure != nil,
+           !LxScriptStore.shared.enabledScripts.isEmpty {
             return "LX 音源 · 未取到地址"
         }
         switch report.route {
@@ -328,7 +331,8 @@ struct PlaybackInfoView: View {
 
     private func sourceSubtitle(_ report: PlaybackDiagnostics.Report, noSource: Bool) -> String {
         if noSource { return "官方接口直接返回播放地址" }
-        if report.route == .official, report.failure != nil, report.attemptedLx {
+        if report.route == .official, report.failure != nil,
+           !LxScriptStore.shared.enabledScripts.isEmpty {
             return "已询问导入的脚本，没有一个返回可播放的地址"
         }
         switch report.route {
