@@ -33,9 +33,13 @@ final class HomeViewModel: ObservableObject {
     @Published var newAlbums: [AlbumSummary] = []
     @Published var topArtists: [ArtistSummary] = []
     @Published var dailyFirstCover: String?
+    /// 上次成功加载时的登录态。登录恢复（false → true）后要重拉个性化
+    /// 推荐——之前只看 `.loaded` 状态，启动时账号还没恢复完就按未登录
+    /// 拉完并缓存，账号级个性化歌单从此进不来。
+    private var lastLoadedLoggedIn: Bool?
 
     func load(loggedIn: Bool) async {
-        if case .loaded = state { return }
+        if case .loaded = state, lastLoadedLoggedIn == loggedIn { return }
         state = .loading
 
         async let playlistsTask = fetchRecommendPlaylists(loggedIn: loggedIn)
@@ -60,6 +64,7 @@ final class HomeViewModel: ObservableObject {
         }
 
         state = playlists.isEmpty && newAlbums.isEmpty ? .error(String(localized: "网络连接失败")) : .loaded
+        lastLoadedLoggedIn = loggedIn
     }
 
     func reload(loggedIn: Bool) async {
@@ -71,7 +76,9 @@ final class HomeViewModel: ObservableObject {
         let briefs = await withTaskGroup(of: (Int, MusicAPI.PlaylistBrief.Body?).self) { group in
             for id in Self.radarPlaylistIDs {
                 group.addTask {
-                    (id, try? await MusicAPI.playlistBrief(id: id))
+                    // 雷达歌单内容按客户端类型渲染，走网易云 App 的 iphone 端
+                    // 才能拿到与官方一致的账号个性化版本。
+                    (id, try? await MusicAPI.playlistBrief(id: id, clientOS: "iphone"))
                 }
             }
             var byID: [Int: MusicAPI.PlaylistBrief.Body] = [:]
@@ -91,17 +98,23 @@ final class HomeViewModel: ObservableObject {
     }
 
     private func fetchRecommendPlaylists(loggedIn: Bool) async -> [PlaylistSummary] {
+        // 登录态：置顶网易云 App 同源的账号级个性化歌单（/recommend/resource，
+        // 按口味每日轮换）；personalized/playlist 是公开缓存接口，内容池由
+        // 网易云控制、所有账号同一批且长期不变（这就是「每天都是这些歌单」
+        // 的来源），只作为补充垫底。未登录只能用它。
+        var list: [PlaylistSummary] = []
+        var seen = Set<Int>()
         if loggedIn {
-            // 对齐网易云 App 首页：登录态只出 /recommend/resource 的账号级
-            // 个性化歌单（按口味每日轮换）。personalized/playlist 是公开
-            // 缓存接口，所有账号看到的都是同一批、长期不变——拼在后面
-            // 只会让页面看起来「每天都是这些歌单」，也与网易云 App 不同。
             let recommend = try? await MusicAPI.recommendResource()
-            if let recommend, !recommend.isEmpty {
-                return recommend
+            for item in recommend ?? [] {
+                if seen.insert(item.id).inserted { list.append(item) }
             }
         }
-        return (try? await MusicAPI.personalizedPlaylists(limit: 30)) ?? []
+        let tail = (try? await MusicAPI.personalizedPlaylists(limit: 24)) ?? []
+        for item in tail {
+            if seen.insert(item.id).inserted { list.append(item) }
+        }
+        return list
     }
 }
 

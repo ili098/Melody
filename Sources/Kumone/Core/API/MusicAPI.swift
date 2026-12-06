@@ -306,17 +306,23 @@ enum MusicAPI {
     }
 
     static func personalizedPlaylists(limit: Int = 30) async throws -> [PlaylistSummary] {
+        // 个性化内容按客户端类型渲染：走网易云 App 的 iphone 端才能拿到
+        // 与官方一致的推荐池（pc 端是另一套更通用的池子）。
         try await eapi(PersonalizedResponse.self, "/personalized/playlist",
-                       ["limit": limit, "total": true, "n": 1000]).result
+                       ["limit": limit, "total": true, "n": 1000],
+                       clientOS: "iphone").result
     }
 
     struct RecommendResourceResponse: Decodable {
         let recommend: [PlaylistSummary]
     }
 
-    /// Logged-in daily recommended playlists.
+    /// Logged-in daily recommended playlists — the account-level list the
+    /// official app shows; must go out as the iphone client or the server
+    /// serves a different, generic pool.
     static func recommendResource() async throws -> [PlaylistSummary] {
-        try await eapi(RecommendResourceResponse.self, "/v1/discovery/recommend/resource").recommend
+        try await eapi(RecommendResourceResponse.self, "/v1/discovery/recommend/resource",
+                       clientOS: "iphone").recommend
     }
 
     struct RecommendSongsResponse: Decodable {
@@ -329,7 +335,8 @@ enum MusicAPI {
     }
 
     static func dailyRecommendSongs() async throws -> [Track] {
-        let resp = try await eapi(RecommendSongsResponse.self, "/v3/discovery/recommend/songs")
+        let resp = try await eapi(RecommendSongsResponse.self, "/v3/discovery/recommend/songs",
+                                  clientOS: "iphone")
         return resp.data?.dailySongs ?? []
     }
 
@@ -435,8 +442,9 @@ enum MusicAPI {
 
     /// Lightweight name + cover fetch (used for the personalized radar playlists,
     /// whose title/artwork are generated per account).
-    static func playlistBrief(id: Int) async throws -> PlaylistBrief.Body {
-        try await eapi(PlaylistBrief.self, "/v6/playlist/detail", ["id": id, "n": 1, "s": 0]).playlist
+    static func playlistBrief(id: Int, clientOS: String = "pc") async throws -> PlaylistBrief.Body {
+        try await eapi(PlaylistBrief.self, "/v6/playlist/detail", ["id": id, "n": 1, "s": 0],
+                       clientOS: clientOS).playlist
     }
 
     struct SongDetailResponse: Decodable {
@@ -859,7 +867,8 @@ enum MusicAPI {
 
     static func personalizedNewSongs(limit: Int = 10) async throws -> [Track] {
         let resp = try await eapi(PersonalizedNewsongResponse.self, "/personalized/newsong",
-                                  ["type": "recommend", "limit": limit, "areaId": 0])
+                                  ["type": "recommend", "limit": limit, "areaId": 0],
+                                  clientOS: "iphone")
         return resp.result.compactMap(\.song)
     }
 }

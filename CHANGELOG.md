@@ -15,13 +15,15 @@
 - LX sources answered 接口不存在 instead of a link: the request payload only carried `info.type` while LX5 scripts read `info.quality`; both fields are sent now, the requested quality is also written into `musicInfo.types`/`_types` (some scripts filter requests by it), and `musicInfo.id` is the plain song id again (composite ids corrupted the script's API params).
 - A bare-domain URL with no audio path (QQ answers restricted tracks with an empty purl and scripts assemble `https://aqqmusic.tc.qq.com/`) was accepted as success and later hit 音频加载超时; such URLs count as failures now and the chain moves on to the next source.
 - A repeated platform in a script's init report crashed `Dictionary(uniqueKeysWithValues:)`; duplicates now keep the last declared entry.
+- 雷达歌单与个性化推荐请求伪装成了桌面客户端，而网易云按客户端类型下发不同的内容池——these calls now go out disguised as the 网易云 App iphone client (matching the open-source NeteaseCloudMusicApi eapi disguise), so 推荐歌单 / 雷达歌单 match the official app for the same account.
+- The home page cached its first load regardless of login state: the session was still restoring when the page first rendered, so the account-level personalized playlists never came in; a login-state change now reloads the page.
 - The mini player play/pause icon ghosted on toggle; it uses the immersive page's stacked-opacity swap now.
 - 推荐页排行榜 rendered its title without any cards: the shelf sat inside a GeometryReader that collapses to zero height in a vertical ScrollView, so the LazyHStack never appeared; the adaptive card size now comes from a layout-phase geometry callback and is correct on the first frame.
 
 ### Improved
 
 - The mini player's previous/next buttons match the pause button color instead of being dimmed.
-- Logged-in 推荐歌单 now serves the account-level personalized list (the same one 网易云 shows), instead of appending the globally cached personalized playlist that repeats every day.
+- Logged-in 推荐歌单 leads with the account-level personalized list (the same one the 网易云 app shows, refreshed daily) and only pads with the globally cached playlist.
 
 ---
 
@@ -31,13 +33,15 @@
 - LX 音源不返回链接、报「接口不存在」：请求 payload 只传了 `info.type`，LX5 新脚本读的是 `info.quality`——现在两个字段都传，请求的音质同时写进 `musicInfo.types`/`_types`（部分脚本按它过滤可请求音质），`musicInfo.id` 恢复纯歌曲 id（拼上平台前缀的复合 id 会把脚本的接口参数带坏）。
 - 只有域名、没有音频路径的地址（QQ 对受限歌曲返回空 purl，脚本拼出 `https://aqqmusic.tc.qq.com/`）被当成取链成功，播放器随后必然「音频加载超时」——现在按失败处理，继续换源、降级。
 - 脚本初始化上报重复平台时 `Dictionary(uniqueKeysWithValues:)` 会闪退——现在重复平台保留最后一次声明。
+- 雷达歌单和个性化推荐的请求伪装成了 PC 桌面客户端，网易云按客户端类型下发不同内容池——这些请求改为网易云 App 同款 iphone 客户端伪装（对齐开源 NeteaseCloudMusicApi 的 eapi 伪装），推荐歌单、雷达歌单与官方 App 同账号一致。
+- 主页第一次加载就把结果按当时的登录态缓存住：启动时账号还在恢复中，页面按未登录拉完就不再刷新，账号级个性化歌单从此进不来——现在登录态变化会触发重拉。
 - 迷你播放器暂停/播放图标切换有残影——改用沉浸页同款的叠放透明度切换。
 - 推荐页排行榜只剩标题没有卡片：Shelf 挂在垂直 ScrollView 里高度塌缩成 0 的 GeometryReader 中，LazyHStack 视口为 0 不渲染任何内容；卡片尺寸改由布局阶段的几何回调同步提供，首帧即为正确值。
 
 ### 改进
 
 - 迷你播放器的上一首/下一首按钮颜色与暂停按钮一致，不再偏灰。
-- 登录态的推荐歌单改为账号级个性化推荐（与网易云 App 同源），不再拼接每天固定的全局缓存歌单。
+- 登录态的推荐歌单以账号级个性化推荐（网易云 App 同源、每日轮换）置顶，全局缓存歌单只作补充。
 
 ---
 

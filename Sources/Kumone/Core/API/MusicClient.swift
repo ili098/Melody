@@ -44,6 +44,11 @@ final class MusicClient: @unchecked Sendable {
     private static let eapiAppVersion = "3.1.17.204416"
     private static let eapiOSVersion = "Microsoft-Windows-10-Professional-build-19045-64bit"
     private static let eapiChannel = Upstream.tag
+    /// 手机客户端（网易云 App）的伪装参数：个性化推荐类接口的内容池按
+    /// 客户端类型下发——官方 App 是 iphone 端，之前全走 pc，返回的推荐
+    /// 歌单、雷达歌单与官方 App 同账号下不一致。
+    private static let iphoneOSVersion = "16.2"
+    private static let iphoneAppVersion = "9.0.90"
 
     /// The device ID the eapi header carries, made once and kept beside the
     /// cookies: the service trusts a device it has seen before, and a constant
@@ -258,7 +263,8 @@ final class MusicClient: @unchecked Sendable {
     /// refuses some writes from a client it does not recognize, so requests
     /// go this way unless they are refused through it.
     func eapi(_ path: String, _ payload: [String: Any] = [:],
-              cookieOverrides: [String: String] = [:], absorbResponseCookies: Bool = true) async throws -> Data {
+              cookieOverrides: [String: String] = [:], absorbResponseCookies: Bool = true,
+              clientOS: String = "pc") async throws -> Data {
         let authentication = authenticationState
         guard let webHost = Upstream.webHost, let interfaceHost = Upstream.interfaceHost,
               let url = URL(string: "https://\(interfaceHost)/eapi\(path)") else {
@@ -267,19 +273,38 @@ final class MusicClient: @unchecked Sendable {
         let apiPath = "/api" + path
         var body = payload
         let now = Date().timeIntervalSince1970
-        var header: [String: String] = [
-            "osver": Self.eapiOSVersion,
-            "deviceId": Self.deviceID,
-            "os": "pc",
-            "appver": Self.eapiAppVersion,
-            "versioncode": "140",
-            "mobilename": "",
-            "buildver": String(Int(now)),
-            "resolution": "1920x1080",
-            "channel": Self.eapiChannel,
-            "requestId": String(format: "%lld_%04d", Int64(now * 1000), Int(now * 1_000_000) % 1000),
-            "__csrf": cookie(named: "__csrf") ?? "",
-        ]
+        var header: [String: String]
+        if clientOS == "iphone" {
+            // 网易云 App 同款（对齐开源 NeteaseCloudMusicApi 的 eapi 移动端
+            // 伪装）：个性化推荐、雷达歌单按它渲染，与官方 App 内容一致。
+            header = [
+                "osver": Self.iphoneOSVersion,
+                "deviceId": Self.deviceID,
+                "os": "iphone",
+                "appver": Self.iphoneAppVersion,
+                "versioncode": "5038",
+                "mobilename": "",
+                "buildver": String(Int(now)),
+                "resolution": "1170x2532",
+                "channel": "",
+                "requestId": String(format: "%lld_%04d", Int64(now * 1000), Int(now * 1_000_000) % 1000),
+                "__csrf": cookie(named: "__csrf") ?? "",
+            ]
+        } else {
+            header = [
+                "osver": Self.eapiOSVersion,
+                "deviceId": Self.deviceID,
+                "os": "pc",
+                "appver": Self.eapiAppVersion,
+                "versioncode": "140",
+                "mobilename": "",
+                "buildver": String(Int(now)),
+                "resolution": "1920x1080",
+                "channel": Self.eapiChannel,
+                "requestId": String(format: "%lld_%04d", Int64(now * 1000), Int(now * 1_000_000) % 1000),
+                "__csrf": cookie(named: "__csrf") ?? "",
+            ]
+        }
         if let musicU = cookie(named: "MUSIC_U") { header["MUSIC_U"] = musicU }
         if let nmtid = cookie(named: "NMTID") { header["NMTID"] = nmtid }
         body["header"] = header
