@@ -7,6 +7,24 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.81 - 2026-12-06
+
+### Changed
+
+- Resolution follows the 0.3.19 player's model again: each script is asked once, for one quality, and the next script is tried if it fails. The quality ladder, cross-platform search and second round are gone — one song used to fire a dozen requests and exhaust a 50-per-minute source.
+- Direct links keep their original scheme. Rewriting `http://` to `https://` broke CDNs that only listen on http, and the script then got blacklisted for it.
+- The next track's direct link is resolved ahead of time (URL only — no item, no playback state) and reused when the track starts, so switching songs no longer waits for a script round-trip.
+
+---
+
+### 变更
+
+- 取链改回 0.3.19 播放器的模型：每个脚本只问一次、只问一个档位，不行就换下一个脚本。去掉了音质阶梯、跨平台搜索和第二轮——之前一首歌能打十几次请求，把「50 次/60 秒」的源直接打满。
+- 直链保留原始协议。把 `http://` 改写成 `https://` 会让只监听 http 的 CDN 直接连不上，随后脚本还会因此被拉黑。
+- 下一首的直链提前解析好（只存 URL，不建 item、不改播放状态），切歌时直接复用，不再等一次脚本往返。
+
+---
+
 ## 0.3.80 - 2026-12-06
 
 ### Fixed

@@ -60,146 +60,67 @@ final class LxPlaybackService {
         // 上一次的失败文案不能带进这一次：调用方在返回 nil 时用 `lastError`
         // 覆盖界面，陈旧的值会让「已试 0 次」一直挂在播放信息里。
         lastError = nil
-        // 排除集盖住了全部脚本时清空重来。调用方会把「给了地址但播放器
-        // 打不开」的脚本拉黑，单脚本用户第一次直链失败就会把唯一脚本
-        // 排除掉——之后每次解析都在循环里 continue，一次都不问脚本，
-        // 界面显示「所有音源均不可用（已试 0 次）」且没有原因。
+        // 排除集盖住了全部脚本时清空重来：调用方会把「给了地址但播放器
+        // 打不开」的脚本拉黑，单脚本用户第一次直链失败就会排除掉唯一脚本，
+        // 之后再解析一次都不问。
         var excluded = excluding
-        if !scripts.isEmpty, scripts.allSatisfy({ excluded.contains($0.id) }) {
+        if scripts.allSatisfy({ excluded.contains($0.id) }) {
             excluded = []
         }
 
-        // 整首歌的总预算。以前每个脚本 × 每档音质都等满 20 秒，脚本接口
-        // 一挂，用户要盯着转圈一两分钟才看到失败。宁可明确报「音源超时」。
+        // 整首歌的总预算。脚本接口一挂，用户不该盯着转圈几十秒。
         let deadline = ContinuousClock.now.advanced(by: .seconds(15))
         var failedScripts: Set<String> = []
-        /// 已经明确返回限流的脚本：第二轮的「重来一次」对它们没有意义，
-        /// 只会再打一次已经满了的接口。
-        var rateLimitedScripts: Set<String> = []
-        /// 引擎没加载起来（网络抖动 / 初始化超时）的脚本。只有它们值得
-        /// 第二轮再试；脚本明确回了「没有地址」时再问一遍只是白费额度。
-        var unreachableScripts: Set<String> = []
         var attempts = 0
-        var crossRefs: [LxTrackRef]?
-        var crossPlatformSearched = false
 
-        // 两轮：第二轮针对瞬时故障（接口抖动 / token 过期）再试一次。
-        rounds: for round in 0..<2 {
-            for script in scripts {
-                if Task.isCancelled { return nil }
-                if excluded.contains(script.id) { continue }
-                if rateLimitedScripts.contains(script.id) { continue }
-                // 第二轮只重试「连引擎都没起来」的脚本。
-                if round == 1, !unreachableScripts.contains(script.id) { continue }
-                if ContinuousClock.now >= deadline {
-                    lastError = String(localized: "音源响应超时，请检查脚本或网络")
-                    break rounds
-                }
-
-                let engine: LxEngine
-                do {
-                    engine = try await loadEngine(for: script)
-                } catch {
-                    // 初始化失败也要计数：以前这里不计，脚本全部加载超时
-                    // 时界面会报「已试 0 次」，看起来像一次都没试过。
-                    attempts += 1
-                    lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                    failedScripts.insert(script.id)
-                    unreachableScripts.insert(script.id)
-                    PlaybackDiagnostics.shared.note(
-                        trackID: track.id, script: script.name, quality: "-", error: lastError
-                    )
-                    continue
-                }
-                // 加载引擎可能花上十秒。用户切歌后不在这里停手，就会接着
-                // 往脚本里打请求——切得越快，浪费的额度越多。
-                if Task.isCancelled { return nil }
-
-                var scriptFailed = false
-                var scriptRateLimited = false
-
-                // 1. 网易云：歌曲 id 本来就有，不需要先搜。
-                if engine.supports("wy") {
-                    let attempt = await tryQualities(
-                        engine: engine, script: script, platform: "wy",
-                        info: musicInfo(for: track), track: track,
-                        wantedQuality: wantedQuality)
-                    attempts += attempt.attempts
-                    if var hit = attempt.resolved {
-                        hit.switched = !failedScripts.isEmpty
-                        return commit(hit, track: track)
-                    }
-                    if attempt.scriptFailed { scriptFailed = true }
-                    if let error = attempt.error { lastError = error }
-                    if attempt.rateLimited { scriptRateLimited = true }
-                    if Task.isCancelled { return nil }
-                } else {
-                    lastError = String(localized: "\(script.name) 未声明网易云音源")
-                }
-
-                // 这个脚本的来源已经限流：换档位、换平台都救不了，直接换下一个
-                // 脚本；只有一个脚本时立即可报「限流」，而不是再打十几次。
-                if scriptRateLimited {
-                    rateLimitedScripts.insert(script.id)
-                    failedScripts.insert(script.id)
-                    continue
-                }
-
-                // 2. 跨平台：网易云拿不到时，搜 QQ / 酷狗换主键再问脚本。
-                //    脚本得自己声明支持该平台，否则它内部的接口表里没有。
-                if !crossPlatformSearched {
-                    crossPlatformSearched = true
-                    crossRefs = await LxCrossPlatform.search(track)
-                    if Task.isCancelled { return nil }
-                }
-                let refs = (crossRefs ?? []).filter { engine.supports($0.platform) }
-                for ref in refs {
-                    if Task.isCancelled { return nil }
-                    if ContinuousClock.now >= deadline {
-                        lastError = String(localized: "音源响应超时，请检查脚本或网络")
-                        break rounds
-                    }
-                    let attempt = await tryQualities(
-                        engine: engine, script: script, platform: ref.platform,
-                        info: musicInfo(for: track, ref: ref), track: track,
-                        wantedQuality: wantedQuality,
-                        compact: true)
-                    attempts += attempt.attempts
-                    if var hit = attempt.resolved {
-                        hit.switched = !failedScripts.isEmpty
-                        return commit(hit, track: track)
-                    }
-                    if attempt.scriptFailed { scriptFailed = true }
-                    if let error = attempt.error { lastError = error }
-                    if attempt.rateLimited {
-                        scriptRateLimited = true
-                        break
-                    }
-                    if Task.isCancelled { return nil }
-                }
-
-                if scriptRateLimited {
-                    rateLimitedScripts.insert(script.id)
-                    failedScripts.insert(script.id)
-                    continue
-                }
-                if scriptFailed { failedScripts.insert(script.id) }
+        // 对齐旧版播放器：按顺序逐个脚本问一次，谁给地址就用谁；一个都不给
+        // 就报错。没有「降完所有档位再换平台、再套两轮」——中转源按请求数
+        // 限流，那条链路一首歌就能打十几次，几首歌之后整段时间都播不了。
+        for script in scripts {
+            if Task.isCancelled { return nil }
+            if excluded.contains(script.id) { continue }
+            if ContinuousClock.now >= deadline {
+                lastError = String(localized: "音源响应超时，请检查脚本或网络")
+                break
             }
 
-            if round == 0 {
-                // 只有「连引擎都没起来」值得第二轮。脚本正常回答却没有地址
-                // 时，第二轮只是把同样的答案再问一遍，白烧配额。
-                guard !unreachableScripts.isEmpty else { break }
-                // 对齐 LX-Y 的 delayRetry：给网络/初始化抖动一点恢复时间。
-                try? await Task.sleep(for: .seconds(2))
-                if Task.isCancelled { return nil }
-                // 第二轮前把已加载的脚本丢掉，重新执行（有的脚本会缓存 token）。
-                // 必须先 shutdown：只 removeAll 会让旧引擎的微任务泵、定时器
-                // 和 HTTP 任务继续跑，反复失败后越积越多，最后连主线程都被拖住。
-                engines.values.forEach { $0.shutdown() }
-                engines.removeAll()
-                loadingTasks.removeAll()
+            let engine: LxEngine
+            do {
+                engine = try await loadEngine(for: script)
+            } catch {
+                // 初始化失败也要计数：以前这里不计，脚本全部加载超时
+                // 时界面会报「已试 0 次」，看起来像一次都没试过。
+                attempts += 1
+                lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                failedScripts.insert(script.id)
+                PlaybackDiagnostics.shared.note(
+                    trackID: track.id, script: script.name, quality: "-", error: lastError
+                )
+                continue
             }
+            // 加载引擎可能花上十秒。用户切歌后不在这里停手，就会接着
+            // 往脚本里打请求——切得越快，浪费的额度越多。
+            if Task.isCancelled { return nil }
+
+            guard engine.supports("wy") else {
+                lastError = String(localized: "\(script.name) 未声明网易云音源")
+                continue
+            }
+
+            let attempt = await tryQualities(
+                engine: engine, script: script, platform: "wy",
+                info: musicInfo(for: track), track: track,
+                wantedQuality: wantedQuality)
+            attempts += attempt.attempts
+            if var hit = attempt.resolved {
+                hit.switched = !failedScripts.isEmpty
+                return commit(hit, track: track)
+            }
+            if let error = attempt.error { lastError = error }
+            if attempt.scriptFailed { failedScripts.insert(script.id) }
+            // 限流：这个源已经没有额度，换下一个脚本，别再问它。
+            if attempt.rateLimited { continue }
+            if Task.isCancelled { return nil }
         }
 
         if rateLimitedUntil != nil {
@@ -223,7 +144,6 @@ final class LxPlaybackService {
         return nil
     }
 
-    /// 一次平台请求的结果。
     private struct QualityAttempt {
         var resolved: LxResolvedURL?
         var attempts: Int
@@ -244,12 +164,12 @@ final class LxPlaybackService {
         info: [String: Any], track: Track, wantedQuality: String,
         compact: Bool = false
     ) async -> QualityAttempt {
-        var attempts = 0
-        var last: String?
+        // 对齐旧版播放器：每个脚本只问一次，只问一个档位。
+        // 以前一档失败就降下一档、再换平台、再套两轮，一首歌能打十几次，
+        // 中转源「50 次/60 秒」的额度几首歌就见底。
         let candidates = qualityCandidates(
             for: engine, platform: platform, wanted: wantedQuality, compact: compact)
-        if candidates.isEmpty {
-            // 兜底：无论如何都要让「0 次」带上原因，别让界面只剩一个数字。
+        guard let quality = candidates.first else {
             let declared = engine.qualities(for: platform).joined(separator: "/")
             let message = declared.isEmpty
                 ? String(localized: "脚本没有为\(platformLabel(platform))声明音质")
@@ -259,87 +179,57 @@ final class LxPlaybackService {
                 quality: "\(platformLabel(platform)) -", error: message)
             return QualityAttempt(resolved: nil, attempts: 0, scriptFailed: false, error: message)
         }
-
-        for quality in candidates {
-            if Task.isCancelled {
-                return QualityAttempt(resolved: nil, attempts: attempts, scriptFailed: false, error: last)
-            }
-            var retriedRateLimit = false
-            while true {
-                attempts += 1
-                do {
-                    let raw = try await engine.musicURL(
-                        platform: platform, info: info, quality: quality)
-                    guard let url = normalized(raw) else {
-                        last = LxError.noURL("地址不合法").localizedDescription
-                        PlaybackDiagnostics.shared.note(
-                            trackID: track.id, script: script.name,
-                            quality: "\(platformLabel(platform)) \(quality)", error: last)
-                        break
-                    }
-                    let servedRank = PlaybackDiagnostics.Report.rank(quality)
-                    let wantedRank = PlaybackDiagnostics.Report.rank(wantedQuality)
-                    let degraded: Bool
-                    if let servedRank, let wantedRank {
-                        degraded = servedRank < wantedRank
-                    } else {
-                        degraded = candidates.first != quality
-                    }
-                    PlaybackDiagnostics.shared.note(
-                        trackID: track.id, script: script.name,
-                        quality: "\(platformLabel(platform)) \(quality)")
-                    return QualityAttempt(
-                        resolved: LxResolvedURL(
-                            url: url,
-                            scriptName: script.name,
-                            scriptID: script.id,
-                            platform: platform,
-                            quality: quality,
-                            switched: false,
-                            degraded: degraded,
-                            attemptCount: attempts),
-                        attempts: attempts,
-                        scriptFailed: false,
-                        error: nil)
-                } catch {
-                    let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                    last = message
-                    PlaybackDiagnostics.shared.note(
-                        trackID: track.id, script: script.name,
-                        quality: "\(platformLabel(platform)) \(quality)", error: message)
-                    // 来源限流：对齐 LX-Y 的 delayRetry——先等 2~6 秒再问同一档
-                    // 一次。中转源的窗口按秒滑动，等一下多半就过去了；直接判
-                    // 失败会让用户以为整条音源坏了。第二次仍限流才真正收手。
-                    if Self.isRateLimited(message) {
-                        if !retriedRateLimit {
-                            retriedRateLimit = true
-                            let delay = Double.random(in: 2...6)
-                            ToastCenter.shared.show(
-                                String(localized: "音源限流，\(Int(delay)) 秒后自动重试"))
-                            PlaybackDiagnostics.shared.note(
-                                trackID: track.id, script: script.name,
-                                quality: "\(platformLabel(platform)) \(quality)",
-                                error: String(localized: "限流，\(Int(delay)) 秒后重试"))
-                            try? await Task.sleep(for: .seconds(delay))
-                            if Task.isCancelled {
-                                return QualityAttempt(
-                                    resolved: nil, attempts: attempts,
-                                    scriptFailed: false, error: last)
-                            }
-                            continue
-                        }
-                        rateLimitedUntil = Date().addingTimeInterval(Self.rateLimitCooldown)
-                        return QualityAttempt(
-                            resolved: nil, attempts: attempts, scriptFailed: true,
-                            error: message, rateLimited: true)
-                    }
-                    break
-                }
-            }
+        if Task.isCancelled {
+            return QualityAttempt(resolved: nil, attempts: 0, scriptFailed: false, error: nil)
         }
-
-        return QualityAttempt(
-            resolved: nil, attempts: attempts, scriptFailed: true, error: last)
+        do {
+            let raw = try await engine.musicURL(
+                platform: platform, info: info, quality: quality)
+            guard let url = normalized(raw) else {
+                let message = LxError.noURL("地址不合法").localizedDescription
+                PlaybackDiagnostics.shared.note(
+                    trackID: track.id, script: script.name,
+                    quality: "\(platformLabel(platform)) \(quality)", error: message)
+                return QualityAttempt(
+                    resolved: nil, attempts: 1, scriptFailed: true, error: message)
+            }
+            let servedRank = PlaybackDiagnostics.Report.rank(quality)
+            let wantedRank = PlaybackDiagnostics.Report.rank(wantedQuality)
+            let degraded: Bool
+            if let servedRank, let wantedRank {
+                degraded = servedRank < wantedRank
+            } else {
+                degraded = quality != wantedQuality
+            }
+            PlaybackDiagnostics.shared.note(
+                trackID: track.id, script: script.name,
+                quality: "\(platformLabel(platform)) \(quality)")
+            return QualityAttempt(
+                resolved: LxResolvedURL(
+                    url: url,
+                    scriptName: script.name,
+                    scriptID: script.id,
+                    platform: platform,
+                    quality: quality,
+                    switched: false,
+                    degraded: degraded,
+                    attemptCount: 1),
+                attempts: 1,
+                scriptFailed: false,
+                error: nil)
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            PlaybackDiagnostics.shared.note(
+                trackID: track.id, script: script.name,
+                quality: "\(platformLabel(platform)) \(quality)", error: message)
+            let limited = Self.isRateLimited(message)
+            if limited {
+                rateLimitedUntil = Date().addingTimeInterval(Self.rateLimitCooldown)
+            }
+            return QualityAttempt(
+                resolved: nil, attempts: 1, scriptFailed: true,
+                error: message, rateLimited: limited)
+        }
     }
 
     private func commit(_ hit: LxResolvedURL, track: Track) -> LxResolvedURL {
@@ -573,7 +463,11 @@ final class LxPlaybackService {
     private func normalized(_ raw: String) -> URL? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.hasPrefix("http"), text.count <= 4096 else { return nil }
-        let url = URL(string: text.replacingOccurrences(of: "http://", with: "https://"))
+        // 不改写协议：第三方音源的 CDN 很多只监听 http，强行升级成 https
+        // 会让一个本来能播的地址直接连不上（旧版播放器明确这么做过）。
+        // URL 里可能有中文/空格，直接解析失败时做一次百分号编码兜底。
+        let url = URL(string: text)
+            ?? URL(string: text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text)
         // 加密容器（酷狗 kgm、QQ mflac/mgg、网易 ncm…）AVPlayer 解不了。
         // 交给播放器只会失败一次、把脚本记进黑名单，然后整条链路降级；
         // 在取链层就当作无效地址，直接换下一档/下一个脚本。
