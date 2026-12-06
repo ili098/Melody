@@ -7,6 +7,22 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.92 - 2026-12-06
+
+### Fixed
+
+- Concurrent resolution removed. It is back to asking one script at a time: a user can import dozens of scripts, and initialising that many JSContexts and firing that many requests at once freezes the phone. Sequential is slower in the worst case but never melts the device.
+- Engine warm-up is sequential again for the same reason.
+
+---
+
+### 修复
+
+- 撤回并发取链，改回逐个脚本顺序询问：用户可能导入几十上百个脚本，同时起几十个 JSContext、同时发几十个请求会让手机卡死。顺序最坏情况慢一点，但不会把设备拖垮。
+- 引擎预热也改回串行，原因相同。
+
+---
+
 ## 0.3.91 - 2026-12-06
 
 ### Fixed

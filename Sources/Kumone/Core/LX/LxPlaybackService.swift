@@ -43,26 +43,28 @@ final class LxPlaybackService {
             lastError = LxError.noSource.localizedDescription
             return nil
         }
-        // 上一次的失败文案不能带进这一次：调用方在返回 nil 时用 lastError
-        // 覆盖界面，陈旧的值会让「已试 0 次」一直挂在播放信息里。
+        // 上一次的失败文案不能带进这一次。
         lastError = nil
         // 排除集盖住全部脚本时清空：单脚本用户第一次直链播放失败就会被
         // 拉黑，不清空的话之后每次解析一次都不问脚本。
         var excluded = excluding
         if scripts.allSatisfy({ excluded.contains($0.id) }) { excluded = [] }
+        let candidates = scripts.filter { !excluded.contains($0.id) }
+        guard !candidates.isEmpty else {
+            lastError = String(localized: "所有音源均不可用")
+            return nil
+        }
 
-        // 整首歌的总预算。按脚本数放大：以前固定 15 秒，第一个源初始化
-        // 稍慢就把预算吃光，后面三个源一次都没被问到（界面显示「已试 1 次 ·
-        // 音源响应超时」）。这里只兜底防无限等待，正常一两个源就结束。
-        let budget = max(90, Double(scripts.count) * 30)
+        // 顺序逐个源问，绝不并发：用户可能导入几十上百个脚本，同时初始化
+        // 几十个 JSContext、同时发几十个请求，手机会直接卡死。单个源正常
+        // 一两秒就返回，慢的那个排在后面也不会拖累已经成功的。
+        let budget = max(90, Double(candidates.count) * 30)
         let deadline = ContinuousClock.now.advanced(by: .seconds(budget))
         var failedScripts: Set<String> = []
         var attempts = 0
 
-        // 逐个脚本问：每个先试偏好档，不行降一档，再换下一个源。
-        for script in scripts {
+        for script in candidates {
             if Task.isCancelled { return nil }
-            if excluded.contains(script.id) { continue }
             if ContinuousClock.now >= deadline {
                 lastError = String(localized: "音源响应超时，请检查脚本或网络")
                 break
@@ -109,7 +111,6 @@ final class LxPlaybackService {
         return nil
     }
 
-    /// 一次平台请求的结果。
     private struct QualityAttempt {
         var resolved: LxResolvedURL?
         var attempts: Int
@@ -215,14 +216,13 @@ final class LxPlaybackService {
         LxScriptStore.shared.load()
         let scripts = LxScriptStore.shared.enabledScripts
         guard !scripts.isEmpty else { return }
-        // 并发初始化：每个脚本有自己的 JSContext 和串行队列，JS 执行本身
-        // 不在主线程，彼此不会互相阻塞。串行时四个源要四十多秒才全部就绪，
-        // 用户一进来点播放就在等第一个，初始化慢一点就直接耗光整首预算。
-        var tasks: [Task<Void, Never>] = []
+        // 串行，绝不并发：启用几十个脚本时同时起几十个 JSContext，
+        // 内存和 CPU 都会爆。按音源链顺序来，用户最可能用到的先就绪，
+        // 其余的在后台一个接一个加载。
         for script in scripts {
-            tasks.append(Task { _ = try? await self.loadEngine(for: script) })
+            if Task.isCancelled { return }
+            _ = try? await loadEngine(for: script)
         }
-        for task in tasks { _ = await task.value }
     }
 
     /// 设置页里切换脚本后调用，下一次播放重新加载。
