@@ -5,9 +5,10 @@ enum MusicAPI {
     private static var client: MusicClient { .shared }
 
     private static func eapi<T: Decodable>(
-        _ type: T.Type, _ path: String, _ payload: [String: Any] = [:]
+        _ type: T.Type, _ path: String, _ payload: [String: Any] = [:],
+        clientOS: String = "pc"
     ) async throws -> T {
-        let data = try await client.eapi(path, payload)
+        let data = try await client.eapi(path, payload, clientOS: clientOS)
         return try client.decoded(T.self, from: data)
     }
 

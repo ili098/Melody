@@ -598,7 +598,7 @@ final class LxEngine {
             }
         }
         httpTasks[requestKey] = task
-        touch()
+        touchLocked()
         task.resume()
     }
 
@@ -606,7 +606,7 @@ final class LxEngine {
         var payload: [String: Any] = ["requestKey": requestKey]
         payload["error"] = error ?? NSNull()
         payload["response"] = response ?? NSNull()
-        callNative("response", payload: payload)
+        callNativeLocked("response", payload: payload)
     }
 
     private static func formEncode(_ form: [String: Any]) -> String {
