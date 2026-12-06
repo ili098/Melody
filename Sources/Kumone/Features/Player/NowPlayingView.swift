@@ -607,13 +607,6 @@ struct NowPlayingView: View {
                         )
                         .accessibilityIdentifier("vinylTurntable")
 
-                        MiniLyricsView(onOpen: {
-                            withAnimation(AppAnimation.standard) {
-                                showLyricsOnMobile = true
-                            }
-                        })
-                        .frame(maxWidth: .infinity, maxHeight: 70)
-
                         Spacer(minLength: 0)
                     }
                     .transition(.opacity.combined(with: .scale(scale: 0.95)))
