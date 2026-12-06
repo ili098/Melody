@@ -266,9 +266,12 @@ final class LxPlaybackService {
         if let existing = engines[script.id] { return existing }
         if let task = loadingTasks[script.id] { return try await task.value }
 
-        let task = Task<LxEngine, Error> { @MainActor in
+        let task = Task<LxEngine, Error> {
             let engine = try LxEngine(script: script)
-            _ = try await engine.load(timeout: 8)
+            // 10 秒对齐 WellMusic：有的源初始化要连拿两三个 token，8 秒
+            // 在移动网络下容易卡在边界上。引擎的所有 JS 操作都在自有
+            // 串行队列（对齐 WellMusic），不在主线程跑脚本。
+            _ = try await engine.load(timeout: 10)
             return engine
         }
         loadingTasks[script.id] = task
