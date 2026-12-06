@@ -2386,9 +2386,8 @@ private struct CompactQueueRow: View {
 
                 Spacer(minLength: 4)
 
-                Text(Formatters.duration(track.duration))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.36))
+                // 这里不再放时长：列表常驻可重排状态，行尾那段位置
+                // 留给系统 List 的拖动把手，两个挤在一起会很难看。
             }
             .padding(.vertical, 4)
             .contentShape(Rectangle())
