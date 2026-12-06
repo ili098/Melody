@@ -7,6 +7,22 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.93 - 2026-12-06
+
+### Improved
+
+- The now-playing progress bar follows Yingxia's standard player: a 7pt track that thickens to 12pt while dragging, the fill drawn as a rectangle clipped to a capsule (a narrow capsule rendered as a pointed lens), dragging follows the finger's travel instead of jumping to where it landed, and the right side shows the remaining time (-m:ss). Width is unchanged — it still spans the same horizontal margin as before.
+- The immersive control bar moves up 12pt to make room for the taller scrubber.
+
+---
+
+### 改进
+
+- 播放页进度条换成 Yingxia 标准播放器的样式：7pt 细条，拖动时变粗到 12pt；填充用矩形裁成胶囊（以前进度很小时会画成两头尖的透镜）；拖动按手指位移走、不跳到落点；右侧改为显示剩余时间（-m:ss）。左右宽度保持不变。
+- 沉浸页控制栏整体上移 12pt，给变高的进度条让位。
+
+---
+
 ## 0.3.92 - 2026-12-06
 
 ### Fixed

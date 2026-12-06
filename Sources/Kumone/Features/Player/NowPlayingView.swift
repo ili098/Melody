@@ -748,6 +748,9 @@ struct NowPlayingView: View {
             .clipped()
 
             immersiveControls
+                // 进度条换成 22pt 高的拖动区后，整块控制栏比原来高；底部补
+                // 一点留白让控制栏整体上移，不贴着 Home 指示条。
+                .padding(.bottom, 12)
         }
         .frame(width: contentWidth)
         .padding(.horizontal, horizontalPadding)
@@ -3068,70 +3071,82 @@ struct NowPlayingScrubber: View {
     @EnvironmentObject private var player: PlayerService
     @ObservedObject private var clock = PlayerService.shared.clock
 
-    @State private var isHovering = false
-    @State private var isDragging = false
-    @State private var dragProgress: Double = 0
+    /// 拖动中的位置（秒）。松手前不写回播放器，避免每次移动都触发 seek。
+    @State private var dragging: Double?
+    /// 一次拖动的起点：当时的位置比例和手指的 x。拖动按位移算，不跳到手指
+    /// 落点——从远离进度条的地方按下去不会让歌曲瞬间跳走；点击才跳转。
+    @State private var origin: (fraction: Double, x: CGFloat)?
 
-    private var fraction: Double {
-        guard player.duration > 0 else { return 0 }
-        let value = isDragging ? dragProgress : clock.progress
-        return min(max(value / player.duration, 0), 1)
+    private var total: Double { max(player.duration, 0) }
+    private var position: Double {
+        if let dragging { return dragging }
+        // 时长未知（total = 0）时保留原始进度，别把时间显示成 0:00。
+        return total > 0 ? min(clock.progress, total) : clock.progress
     }
+    private var fraction: Double {
+        guard total > 0 else { return 0 }
+        return min(max(position / total, 0), 1)
+    }
+    private var canSeek: Bool { total > 0 }
 
     var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 6) {
             GeometryReader { geo in
                 let width = geo.size.width
                 ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(.white.opacity(0.25))
-                        .frame(height: 4)
-                    Capsule()
-                        .fill(.white)
-                        .frame(width: max(4, width * fraction), height: 4)
-                    Circle()
-                        .fill(.white)
-                        .frame(width: thumbDiameter, height: thumbDiameter)
-                        .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-                        .offset(x: width * fraction - thumbDiameter / 2)
-                        .opacity(isHovering || isDragging ? 1 : 0)
+                    Capsule().fill(.white.opacity(0.22))
+                    // 填充是「矩形再裁成胶囊」，不是单独一条胶囊：进度很小时，
+                    // 一条比高度还窄的胶囊会画成两头尖的透镜，左端圆角也丢了。
+                    Rectangle()
+                        .fill(.white.opacity(dragging == nil ? 0.78 : 1))
+                        .frame(width: max(0, width * fraction))
                 }
+                .frame(height: dragging == nil ? 7 : 12)
+                .clipShape(Capsule())
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
-                            guard player.duration > 0 else { return }
-                            isDragging = true
-                            player.isScrubbing = true
-                            dragProgress = min(max(value.location.x / width, 0), 1) * player.duration
+                            guard canSeek, width > 0 else { return }
+                            if dragging == nil { player.isScrubbing = true }
+                            let start = origin ?? (fraction, value.startLocation.x)
+                            origin = start
+                            let moved = Double((value.location.x - start.x) / width)
+                            dragging = min(max(0, (start.fraction + moved) * total), total)
                         }
-                        .onEnded { _ in
-                            player.seek(to: dragProgress)
-                            isDragging = false
-                            player.isScrubbing = false
+                        .onEnded { value in
+                            defer {
+                                dragging = nil
+                                origin = nil
+                                player.isScrubbing = false
+                            }
+                            guard canSeek, width > 0 else { return }
+                            let tapped = hypot(value.translation.width, value.translation.height) < 6
+                            let target = tapped
+                                ? min(max(0, Double(value.startLocation.x / width)), 1) * total
+                                : (dragging ?? position)
+                            player.seek(to: target)
                         }
                 )
+                // 松手后 7pt、拖动时 12pt，只动画粗细，不改变占位高度。
+                .animation(.easeOut(duration: 0.15), value: dragging == nil)
             }
-            .frame(height: 14)
-            .onHover { hovering in
-                withAnimation(AppAnimation.quick) { isHovering = hovering }
-            }
+            .frame(height: 22)
+            .opacity(canSeek ? 1 : 0.5)
+            .allowsHitTesting(canSeek)
 
             HStack {
-                Text(Formatters.duration(isDragging ? dragProgress : clock.progress))
+                Text(Formatters.duration(position))
                 Spacer()
-                Text(Formatters.duration(player.duration))
+                Text(canSeek ? "-" + Formatters.duration(max(0, total - position)) : "--:--")
             }
             .font(.system(size: 11.5).monospacedDigit())
             .foregroundStyle(.white.opacity(0.55))
         }
     }
-
-    private var thumbDiameter: CGFloat {
-        isDragging ? 13 : (isHovering ? 11 : 9)
-    }
 }
+
 
 // MARK: - Mini lyrics (compact now-playing)
 
