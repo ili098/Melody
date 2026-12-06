@@ -343,7 +343,13 @@ enum LyricsParser {
         var extra: [LyricLine] = []
         for line in full.lines {
             if existing.contains(where: { abs($0.time - line.time) < 0.35 }) { continue }
-            if existing.contains(where: { line.time >= $0.time && line.time < $0.end - 0.1 }) {
+            // 行尾以最后一个字真正唱完的时间为准。QQ 的 yrc 有时把整行的
+            // duration 写成「一直到曲末」，拿 $0.end 判断会把后面所有行
+            // 都当成落在这句里，补完全被跳过——歌词播到一半就没了。
+            if existing.contains(where: {
+                let realEnd = $0.words?.last?.end ?? $0.end
+                return line.time >= $0.time && line.time < min($0.end, realEnd) - 0.1
+            }) {
                 continue
             }
             // 时间差一点、文字一模一样：同一句被两个格式切成了不同起点，
