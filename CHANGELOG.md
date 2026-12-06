@@ -7,6 +7,22 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.78 - 2026-12-06
+
+### Fixed
+
+- Fast track skipping no longer stops the song you land on: a superseded resolution checks the generation before reporting failure, so the previous track's cancelled/timeout path can no longer pause the new one or clear its state.
+- Cancelled resolutions stop at the next await instead of walking the remaining qualities, cross-platform refs and the second round — every skipped track used to keep spending script requests.
+
+---
+
+### 修复
+
+- 连续切歌后停下的那一首不会再被「上一首的失败」停掉：被取代的解析任务在报失败前先核对 generation，不再暂停新歌或清空它的状态。
+- 已取消的解析在下一个 await 就收手，不再继续试剩下的档位、跨平台和第二轮——以前每切一首，旧任务都还在继续消耗脚本请求。
+
+---
+
 ## 0.3.77 - 2026-12-06
 
 ### Fixed

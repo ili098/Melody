@@ -105,6 +105,9 @@ final class LxPlaybackService {
                     )
                     continue
                 }
+                // 加载引擎可能花上十秒。用户切歌后不在这里停手，就会接着
+                // 往脚本里打请求——切得越快，浪费的额度越多。
+                if Task.isCancelled { return nil }
 
                 var scriptFailed = false
                 var scriptRateLimited = false
@@ -123,6 +126,7 @@ final class LxPlaybackService {
                     if attempt.scriptFailed { scriptFailed = true }
                     if let error = attempt.error { lastError = error }
                     if attempt.rateLimited { scriptRateLimited = true }
+                    if Task.isCancelled { return nil }
                 } else {
                     lastError = String(localized: "\(script.name) 未声明网易云音源")
                 }
@@ -140,6 +144,7 @@ final class LxPlaybackService {
                 if !crossPlatformSearched {
                     crossPlatformSearched = true
                     crossRefs = await LxCrossPlatform.search(track)
+                    if Task.isCancelled { return nil }
                 }
                 let refs = (crossRefs ?? []).filter { engine.supports($0.platform) }
                 for ref in refs {
@@ -163,6 +168,7 @@ final class LxPlaybackService {
                         scriptRateLimited = true
                         break
                     }
+                    if Task.isCancelled { return nil }
                 }
 
                 if scriptRateLimited {

@@ -925,6 +925,9 @@ final class PlayerService: ObservableObject {
         // 注意按「这首歌是不是云盘文件」判断，而不是看播放队列从哪进来——
         // 从歌单里点到一首云盘歌同样要留在官方。
         if !track.isCloud {
+            // 上面几步都有 await（下载副本、缓存查询）。用户连点切歌时，
+            // 旧任务可能在这里醒来——它已经属于上一首，不能再去动当前状态。
+            guard generation == resolveGeneration else { return }
             LxScriptStore.shared.load()
             guard LxPlaybackService.shared.hasEnabledScript else {
                 lastResolveFailure = String(
@@ -982,6 +985,9 @@ final class PlayerService: ObservableObject {
 
             // 不回退官方。非云盘歌的官方地址只对会员开放，一旦回退，用户
             // 拿到的就是 30 秒试听或「VIP 歌曲」提示——而他明明导入了音源。
+            // 取链期间用户可能已经切歌：旧任务失败不能把新歌停掉，
+            // 否则「连续切歌再停下」会表现为最后那首突然不播。
+            guard generation == resolveGeneration else { return }
             lastResolveFailure = LxPlaybackService.shared.lastError ?? lastResolveFailure
                 ?? String(localized: "所有音源均不可用")
             PlaybackDiagnostics.shared.failed(
