@@ -321,6 +321,9 @@ final class MelismaLyricsModel: ObservableObject {
     ) -> MelismaKit.LyricsDocument {
         var groups: [MelismaKit.LyricGroup] = []
         groups.reserveCapacity(parsed.lines.count)
+        // 这份歌词里有没有真正的逐字行。只有混着逐字的文档才需要给
+        // 补齐行造逐字时间：纯行级歌词全部走整行分支，颜色本来就一致。
+        let hasAnyWordTiming = parsed.lines.contains { ($0.words?.count ?? 0) > 1 }
 
         for (index, line) in parsed.lines.enumerated() {
             let start = line.time
@@ -343,6 +346,24 @@ final class MelismaLyricsModel: ObservableObject {
                                 word.start,
                                 max(word.end, word.start + 0.04)
                             )
+                        )
+                    )
+                }
+            } else if verbatim, hasAnyWordTiming, end > start,
+                      Array(line.text).count > 1 {
+                // 逐字歌里补进来的整行：按字符均分时间，走和逐字行完全
+                // 同一条渲染路径。否则渲染器把它当「整行歌词」，换用另一
+                // 套墨色（lineTimed 分支），同一屏上比旁边的逐字行深一截，
+                // 换句时一亮一暗，看起来就是闪。
+                let characters = Array(line.text)
+                let step = (end - start) / Double(characters.count)
+                words = characters.enumerated().map { offset, character in
+                    MelismaKit.LyricWord(
+                        id: "\(index)-\(offset)",
+                        text: String(character),
+                        range: MelismaKit.LyricRange(
+                            start + step * Double(offset),
+                            start + step * Double(offset + 1)
                         )
                     )
                 }

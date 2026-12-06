@@ -339,9 +339,23 @@ enum LyricsParser {
         // 绝对时间去补 yrc 的后半段，补进来的整段会和逐字部分错开半拍。
         // 用两边文字相同的行估一个中位偏差，把补的行对齐到 yrc 的基准。
         let shift = lrcShift(full: full.lines, yrc: existing)
+        // 逐字里已经有的句子，lrc 里同名的行不再补。两份歌词对同一句的
+        // 起点能差好几秒，只靠时间窗挡不住；按文字出现次数配对：逐字里
+        // 出现几次，就跳过 lrc 里的前几次，多出来的（真副歌重复）照补。
+        var verbatimCounts: [String: Int] = [:]
+        for line in existing {
+            let key = dedupeKey(line.text)
+            if !key.isEmpty { verbatimCounts[key, default: 0] += 1 }
+        }
+        var occurrences: [String: Int] = [:]
         var nextNegativeID = -1
         var extra: [LyricLine] = []
         for line in full.lines {
+            let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = dedupeKey(text)
+            let occurrence = occurrences[key, default: 0]
+            if !key.isEmpty { occurrences[key] = occurrence + 1 }
+
             if existing.contains(where: { abs($0.time - line.time) < 0.35 }) { continue }
             // 行尾以最后一个字真正唱完的时间为准。QQ 的 yrc 有时把整行的
             // duration 写成「一直到曲末」，拿 $0.end 判断会把后面所有行
@@ -352,15 +366,8 @@ enum LyricsParser {
             }) {
                 continue
             }
-            // 时间差一点、文字一模一样：同一句被两个格式切成了不同起点。
-            // 窗口放到 4 秒——两份歌词对同一句的起点经常差两三秒，1.5 秒
-            // 挡不住，补完就会出现连续两条相同的词，一条逐字一条整行，
-            // 颜色还不一样，换句时来回跳。
-            let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty, existing.contains(where: {
-                abs($0.time - line.time) < 4
-                    && $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text
-            }) { continue }
+            // 同上：这一句逐字里已经有了，跳过 lrc 里的同序出现。
+            if !key.isEmpty, occurrence < (verbatimCounts[key] ?? 0) { continue }
             extra.append(LyricLine(
                 id: nextNegativeID,
                 time: max(0, line.time - shift),
@@ -374,6 +381,12 @@ enum LyricsParser {
         }
         guard !extra.isEmpty else { return }
         partial.lines = (existing + extra).sorted { $0.time < $1.time }
+    }
+
+    /// 比对重复行用的规范化文本：忽略大小写、空白和标点，
+    /// 两份歌词的同一句常常只差一个引号或空格。
+    private static func dedupeKey(_ text: String) -> String {
+        String(text.lowercased().filter { !$0.isWhitespace && !$0.isPunctuation })
     }
 
     /// 用文本相同的行估算 lrc 相对 yrc 的整体偏移。样本太少、或者偏差
