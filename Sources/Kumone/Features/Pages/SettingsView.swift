@@ -193,7 +193,7 @@ struct SettingsView: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("底部控制栏位置")
+                            Text("底部按钮位置")
                             Spacer(minLength: 0)
                             Text(Self.controlsOffsetLabel(settings.immersiveControlsOffset))
                                 .foregroundStyle(.secondary)
@@ -203,6 +203,9 @@ struct SettingsView: View {
                             value: $settings.immersiveControlsOffset,
                             in: SettingsManager.immersiveControlsOffsetRange
                         )
+                        Text("调整最下面那排功能按钮（评论、音效、频谱、音量、队列）的上下位置，进度条和播放键不动")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 Picker("横屏播放页样式", selection: $settings.landscapeNowPlayingStyle) {

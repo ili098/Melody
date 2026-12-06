@@ -13,7 +13,7 @@
 
 - Settings → 播放 → 启动时自动播放: restores the song and queue from the last session on launch, then asks the source for a fresh playback URL. Off by default.
 - Immersive now-playing opens on the large artwork, and Settings → 大封面位置 moves it up or down. The cover no longer accepts vertical drags on the page itself; only horizontal swipes remain (previous / next track).
-- Settings → 底部控制栏位置: adjusts the round button row at the bottom of the immersive page, moved out of the three-dot menu.
+- Settings → 底部按钮位置: adjusts the row of function buttons (comments, sound effects, spectrum, volume, queue) at the bottom of the immersive page. The scrubber and transport buttons stay put.
 
 ### Fixed
 
@@ -35,7 +35,7 @@
 
 - 设置 → 播放 → 启动时自动播放：启动时恢复上次退出前的歌曲与播放列表，并重新向音源获取播放地址；默认关闭。
 - 沉浸播放页改为先显示大封面，位置在设置 → 大封面位置里调；封面本身不再接受上下拖动，只保留左右滑动切歌。
-- 设置 → 底部控制栏位置：调节的是沉浸页最下面那排圆形按钮，入口从三点菜单移到这里。
+- 设置 → 底部按钮位置：调节的是沉浸页最下面那排功能按钮（评论、音效、频谱、音量、队列），进度条与播放键不动。
 
 ### 修复
 

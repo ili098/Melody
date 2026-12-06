@@ -894,7 +894,7 @@ struct NowPlayingView: View {
                 onToggleQueue: toggleImmersiveQueue,
                 onOpenSoundEffects: { showSoundEffects = true }
             )
-            // 设置里的「底部控制栏位置」只针对最下面这排圆形按钮，
+            // 设置里的「底部按钮位置」只针对最下面这排功能按钮，
             // 而且只在沉浸页生效：进度条和播放键保持固定，不然整块
             // 控制区一起飘；黑胶页沿用原来的位置。
             .offset(
