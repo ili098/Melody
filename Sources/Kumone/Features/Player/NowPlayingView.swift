@@ -2242,6 +2242,9 @@ private struct CompactQueueContent: View {
                 Text("\(player.upcomingTracks.count) 首")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.46))
+                    // 系统拖动把手的右缘比行右缘缩进约 8pt，这里同步
+                    // 缩进，让计数和每一行的把手右对齐。
+                    .padding(.trailing, 8)
             }
 
             if player.upcomingTracks.isEmpty {
