@@ -264,6 +264,23 @@ final class PlayerService: ObservableObject {
     private var preloadTask: Task<Void, Never>?
     private var preloadedLyricTrackID: Int?
 
+    /// 预解析好的下一首直链。只存 URL——不创建 item、不下载文件、不碰任何
+    /// 播放状态（旧版播放器的做法）。切歌时直接命中，省掉一次脚本往返。
+    private var preloadedURLs: [Int: PreloadedURL] = [:]
+    private var preloadURLTask: Task<Void, Never>?
+    /// 正在为当前这首歌解析。预加载看到它就让出，别和主播放抢同一个脚本。
+    private var activeResolveCount = 0
+    /// 直链有效期。签名通常几分钟，过期的直接丢掉。
+    private let preloadURLTTL: TimeInterval = 300
+
+    private struct PreloadedURL {
+        let url: URL
+        let timestamp: Date
+        let scriptID: String
+        let scriptName: String
+        let quality: String
+    }
+
     private enum ResolvedURLLoadResult {
         case loaded
         case superseded
@@ -832,6 +849,7 @@ final class PlayerService: ObservableObject {
         persistState()
 
         resolveTask?.cancel()
+        preloadURLTask?.cancel()
         resolveTask = Task { [weak self] in
             guard let self else { return }
             await self.resolveAndLoad(track, generation: generation, localLease: localLease, resumeAt: resumeAt)
@@ -852,6 +870,8 @@ final class PlayerService: ObservableObject {
         // 过期或已被取消的解析任务什么都不该改：下面的状态都是共享的，
         // 旧任务晚一步醒来会把新歌的失败原因、音质、诊断一起覆盖掉。
         guard !Task.isCancelled, generation == resolveGeneration else { return }
+        activeResolveCount += 1
+        defer { activeResolveCount -= 1 }
         let quality = SettingsManager.shared.audioQuality.rawValue
         // 云盘歌只走官方：那是用户自己上传的文件，脚本本来也拿不到，
         // 更不该在官方失败后去命中带「第三方源」标记的缓存。
@@ -936,6 +956,27 @@ final class PlayerService: ObservableObject {
                     trackID: track.id, reason: lastResolveFailure ?? "")
                 handleUnplayable(track)
                 return
+            }
+
+            // 预解析命中：切歌时直接用存好的直链，省掉一次脚本往返。
+            if let cached = preloadedURLs[track.id],
+               Date().timeIntervalSince(cached.timestamp) < preloadURLTTL {
+                preloadedURLs[track.id] = nil
+                servedQuality = cached.quality
+                isTrial = false
+                lxScriptForCurrentItem = cached.scriptID
+                unblockSource = nil
+                PlaybackDiagnostics.shared.resolved(
+                    trackID: track.id, route: .lx, script: cached.scriptName,
+                    quality: cached.quality, degraded: nil, url: cached.url)
+                let result = await loadResolvedURL(
+                    track, url: cached.url, durationMS: nil,
+                    generation: generation, resumeAt: resumeAt)
+                if case .loaded = result { return }
+                guard generation == resolveGeneration else { return }
+                // 存下来的地址失效（签名过期 / CDN 换节点）：记进黑名单，
+                // 继续走正常解析，别在同一首上反复用同一个死链。
+                lxFailedScriptIDs.insert(cached.scriptID)
             }
 
             var triedScripts = lxFailedScriptIDs
@@ -1672,27 +1713,18 @@ final class PlayerService: ObservableObject {
     }
 
     private func updatePrefetch() {
-        guard isPlaying, !isBuffering, SettingsManager.shared.enableAudioCache, let current = currentTrack,
-              QueuePrefetcher.permits(network: networkState, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
-        else { queuePrefetcher.update(nil); return }
-        if SettingsManager.shared.preloadsNextTrack {
-            // 一开播就抢带宽没必要：先让当前这首把缓冲填满，第 6 秒再抓下一首。
-            armNextTrackPreload(for: current.id)
-            guard progress >= 6 else { return }
-        }
-        let upcoming = PrefetchLimits().window(nextCandidates().map(\.track))
-        guard !upcoming.isEmpty else { queuePrefetcher.update(nil); return }
-        let scope = offlineAccountScope
-        let pending = Set(DownloadManager.shared.pendingJobs.filter { $0.accountScope == scope }.map(\.track.id))
-        queuePrefetcher.update(.init(scope: scope, currentTrackID: current.id, tracks: upcoming,
-                                     quality: SettingsManager.shared.audioQuality.rawValue,
-                                     allowsUnblock: SettingsManager.shared.canResolveUnblockedTracks,
-                                     pendingDownloadTrackIDs: pending))
+        // 预加载只做两件事：提前解析下一首直链、提前解析歌词。
+        // 不再后台下载音频文件——下载会占带宽、拖慢正在播放的这首，切歌
+        // 收益反而不如一次 URL 解析；离线缓存仍由播放时的缓存代理按需写入。
+        queuePrefetcher.update(nil)
+        guard isPlaying, !isBuffering,
+              SettingsManager.shared.preloadsNextTrack,
+              let current = currentTrack else { return }
+        armNextTrackPreload(for: current.id)
     }
 
-    /// 预加载的计时器：一首歌只装一次，第 6 秒抓下一首的音频，
-    /// 第 11 秒再把下一首的歌词解析好放进缓存。切歌时 `LyricResolver`
-    /// 直接命中缓存，歌词不用再等一次网络往返。
+    /// 预加载的计时器：一首歌只装一次。第 6 秒提前向 LX 解析下一首直链，
+    /// 第 11 秒再把下一首歌词解析好放进缓存——切歌时两者都直接命中。
     private func armNextTrackPreload(for trackID: Int) {
         guard preloadArmTrackID != trackID else { return }
         preloadArmTrackID = trackID
@@ -1702,11 +1734,42 @@ final class PlayerService: ObservableObject {
             let wait = max(0, 6 - self.progress)
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
-            self.updatePrefetch()
+            await self.preloadNextTrackURL()
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
             await self.preloadNextLyrics()
         }
+    }
+
+    /// 提前向 LX 要下一首的直链，只存 URL：不下载、不创建 item、不改任何
+    /// 播放状态（旧版播放器的做法）。失败完全静默，绝不影响当前播放。
+    private func preloadNextTrackURL() async {
+        guard SettingsManager.shared.preloadsNextTrack else { return }
+        // 当前这首歌还在解析：让出，别和主播放抢同一个脚本。
+        guard activeResolveCount == 0 else { return }
+        guard let next = nextCandidates().first?.track else { return }
+        guard next.id != currentTrack?.id, !next.isCloud else { return }
+        if let cached = preloadedURLs[next.id],
+           Date().timeIntervalSince(cached.timestamp) < preloadURLTTL { return }
+        guard LxPlaybackService.shared.hasEnabledScript else { return }
+
+        preloadURLTask?.cancel()
+        let task = Task { [weak self] in
+            guard let lx = await LxPlaybackService.shared.resolveURL(for: next) else { return }
+            guard let self, !Task.isCancelled else { return }
+            // 已经切到这首了：让它走正常播放路径，别再塞缓存。
+            guard self.currentTrack?.id != next.id else { return }
+            self.preloadedURLs[next.id] = PreloadedURL(
+                url: lx.url, timestamp: Date(),
+                scriptID: lx.scriptID, scriptName: lx.scriptName, quality: lx.quality)
+            // 最多留三首，避免无限增长。
+            if self.preloadedURLs.count > 3,
+               let oldest = self.preloadedURLs.min(by: { $0.value.timestamp < $1.value.timestamp })?.key {
+                self.preloadedURLs[oldest] = nil
+            }
+        }
+        preloadURLTask = task
+        await task.value
     }
 
     private func preloadNextLyrics() async {

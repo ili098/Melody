@@ -7,6 +7,30 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.85 - 2026-12-06
+
+### Added
+
+- The next track's playback URL is resolved ahead of time at the 6-second mark and kept in memory: URL only, no `AVPlayerItem`, no file. When that track starts, the cached link is used directly, so switching no longer waits for a script round-trip.
+- A stale cached link falls back to a normal resolve; the preload yields while the current track is still resolving.
+
+### Removed
+
+- Background audio prefetch: the player no longer downloads upcoming tracks ahead of time. Preload now only resolves the next track's URL and lyrics, so it cannot compete with the song that is playing. Offline caching still fills in while a song actually plays.
+
+---
+
+### 新增
+
+- 第 6 秒提前向 LX 解析下一首的播放直链，只存内存（不建 item、不写文件）。切到那首时直接命中，不再等一次脚本往返。
+- 缓存的链接失效会自动回落到正常解析；当前歌正在解析时预加载会让出。
+
+### 移除
+
+- 后台音频预取：不再提前下载后续歌曲。预加载只解析下一首直链和歌词，不会和正在播放的歌抢带宽；离线缓存仍在歌曲实际播放时写入。
+
+---
+
 ## 0.3.84 - 2026-12-06
 
 ### Fixed
