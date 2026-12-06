@@ -7,6 +7,24 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.79 - 2026-12-06
+
+### Fixed
+
+- A rate-limited source is retried automatically after 2–6 seconds (jittered, like LX-Y's delay-retry) instead of failing the song outright; only a second rate-limit response puts it on cooldown, and the status is shown while waiting.
+- The second resolution round only revisits scripts whose engine failed to load, and waits 2 seconds first. Scripts that already answered "no URL" are not asked again, so one song can no longer burn a dozen requests.
+- Cross-platform fallback (QQ / Kugou) only asks the lowest quality, since the goal there is playback, not fidelity.
+
+---
+
+### 修复
+
+- 被限流的源会在 2–6 秒（带随机抖动，对齐 LX-Y 的 delay-retry）后自动重试，不再直接判这首歌失败；只有第二次仍限流才进入冷却，等待期间会显示提示。
+- 第二轮只重试「引擎没加载起来」的脚本，并且先等 2 秒；已经明确回答「没有地址」的脚本不再重复询问，一首歌不会再烧掉十几次请求。
+- 跨平台换源（QQ / 酷狗）只问最低档——那里的目标是能播，不是音质。
+
+---
+
 ## 0.3.78 - 2026-12-06
 
 ### Fixed

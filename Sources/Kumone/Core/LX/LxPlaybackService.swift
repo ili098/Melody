@@ -76,6 +76,9 @@ final class LxPlaybackService {
         /// 已经明确返回限流的脚本：第二轮的「重来一次」对它们没有意义，
         /// 只会再打一次已经满了的接口。
         var rateLimitedScripts: Set<String> = []
+        /// 引擎没加载起来（网络抖动 / 初始化超时）的脚本。只有它们值得
+        /// 第二轮再试；脚本明确回了「没有地址」时再问一遍只是白费额度。
+        var unreachableScripts: Set<String> = []
         var attempts = 0
         var crossRefs: [LxTrackRef]?
         var crossPlatformSearched = false
@@ -86,6 +89,8 @@ final class LxPlaybackService {
                 if Task.isCancelled { return nil }
                 if excluded.contains(script.id) { continue }
                 if rateLimitedScripts.contains(script.id) { continue }
+                // 第二轮只重试「连引擎都没起来」的脚本。
+                if round == 1, !unreachableScripts.contains(script.id) { continue }
                 if ContinuousClock.now >= deadline {
                     lastError = String(localized: "音源响应超时，请检查脚本或网络")
                     break rounds
@@ -100,6 +105,7 @@ final class LxPlaybackService {
                     attempts += 1
                     lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                     failedScripts.insert(script.id)
+                    unreachableScripts.insert(script.id)
                     PlaybackDiagnostics.shared.note(
                         trackID: track.id, script: script.name, quality: "-", error: lastError
                     )
@@ -156,7 +162,8 @@ final class LxPlaybackService {
                     let attempt = await tryQualities(
                         engine: engine, script: script, platform: ref.platform,
                         info: musicInfo(for: track, ref: ref), track: track,
-                        wantedQuality: wantedQuality)
+                        wantedQuality: wantedQuality,
+                        compact: true)
                     attempts += attempt.attempts
                     if var hit = attempt.resolved {
                         hit.switched = !failedScripts.isEmpty
@@ -180,6 +187,12 @@ final class LxPlaybackService {
             }
 
             if round == 0 {
+                // 只有「连引擎都没起来」值得第二轮。脚本正常回答却没有地址
+                // 时，第二轮只是把同样的答案再问一遍，白烧配额。
+                guard !unreachableScripts.isEmpty else { break }
+                // 对齐 LX-Y 的 delayRetry：给网络/初始化抖动一点恢复时间。
+                try? await Task.sleep(for: .seconds(2))
+                if Task.isCancelled { return nil }
                 // 第二轮前把已加载的脚本丢掉，重新执行（有的脚本会缓存 token）。
                 // 必须先 shutdown：只 removeAll 会让旧引擎的微任务泵、定时器
                 // 和 HTTP 任务继续跑，反复失败后越积越多，最后连主线程都被拖住。
@@ -223,13 +236,18 @@ final class LxPlaybackService {
 
     /// 在某个平台上按音质从高到低逐档试。脚本对每一档的拒绝都记进诊断，
     /// 这样「为什么这首歌只有 128k」能直接翻到是哪一档报了什么错。
+    ///
+    /// - Parameter compact: 跨平台换源时只问最低档一次。那时目标是「换到
+    ///   能播的」而不是音质，失败路径本来就长，逐档问只会把限流额度吃光。
     private func tryQualities(
         engine: LxEngine, script: LxScript, platform: String,
-        info: [String: Any], track: Track, wantedQuality: String
+        info: [String: Any], track: Track, wantedQuality: String,
+        compact: Bool = false
     ) async -> QualityAttempt {
         var attempts = 0
         var last: String?
-        let candidates = qualityCandidates(for: engine, platform: platform, wanted: wantedQuality)
+        let candidates = qualityCandidates(
+            for: engine, platform: platform, wanted: wantedQuality, compact: compact)
         if candidates.isEmpty {
             // 兜底：无论如何都要让「0 次」带上原因，别让界面只剩一个数字。
             let declared = engine.qualities(for: platform).joined(separator: "/")
@@ -246,56 +264,77 @@ final class LxPlaybackService {
             if Task.isCancelled {
                 return QualityAttempt(resolved: nil, attempts: attempts, scriptFailed: false, error: last)
             }
-            attempts += 1
-            do {
-                let raw = try await engine.musicURL(
-                    platform: platform, info: info, quality: quality)
-                guard let url = normalized(raw) else {
-                    last = LxError.noURL("地址不合法").localizedDescription
+            var retriedRateLimit = false
+            while true {
+                attempts += 1
+                do {
+                    let raw = try await engine.musicURL(
+                        platform: platform, info: info, quality: quality)
+                    guard let url = normalized(raw) else {
+                        last = LxError.noURL("地址不合法").localizedDescription
+                        PlaybackDiagnostics.shared.note(
+                            trackID: track.id, script: script.name,
+                            quality: "\(platformLabel(platform)) \(quality)", error: last)
+                        break
+                    }
+                    let servedRank = PlaybackDiagnostics.Report.rank(quality)
+                    let wantedRank = PlaybackDiagnostics.Report.rank(wantedQuality)
+                    let degraded: Bool
+                    if let servedRank, let wantedRank {
+                        degraded = servedRank < wantedRank
+                    } else {
+                        degraded = candidates.first != quality
+                    }
                     PlaybackDiagnostics.shared.note(
                         trackID: track.id, script: script.name,
-                        quality: "\(platformLabel(platform)) \(quality)", error: last)
-                    continue
-                }
-                let servedRank = PlaybackDiagnostics.Report.rank(quality)
-                let wantedRank = PlaybackDiagnostics.Report.rank(wantedQuality)
-                let degraded: Bool
-                if let servedRank, let wantedRank {
-                    degraded = servedRank < wantedRank
-                } else {
-                    degraded = candidates.first != quality
-                }
-                PlaybackDiagnostics.shared.note(
-                    trackID: track.id, script: script.name,
-                    quality: "\(platformLabel(platform)) \(quality)")
-                return QualityAttempt(
-                    resolved: LxResolvedURL(
-                        url: url,
-                        scriptName: script.name,
-                        scriptID: script.id,
-                        platform: platform,
-                        quality: quality,
-                        switched: false,
-                        degraded: degraded,
-                        attemptCount: attempts),
-                    attempts: attempts,
-                    scriptFailed: false,
-                    error: nil)
-            } catch {
-                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                last = message
-                PlaybackDiagnostics.shared.note(
-                    trackID: track.id, script: script.name,
-                    quality: "\(platformLabel(platform)) \(quality)", error: message)
-                // 来源限流：继续试下一档只会继续吃闭门羹，还会把限流窗口
-                // 顶得更满。立刻收手，冷却几秒再说。
-                if Self.isRateLimited(message) {
-                    rateLimitedUntil = Date().addingTimeInterval(Self.rateLimitCooldown)
+                        quality: "\(platformLabel(platform)) \(quality)")
                     return QualityAttempt(
-                        resolved: nil, attempts: attempts, scriptFailed: true,
-                        error: message, rateLimited: true)
+                        resolved: LxResolvedURL(
+                            url: url,
+                            scriptName: script.name,
+                            scriptID: script.id,
+                            platform: platform,
+                            quality: quality,
+                            switched: false,
+                            degraded: degraded,
+                            attemptCount: attempts),
+                        attempts: attempts,
+                        scriptFailed: false,
+                        error: nil)
+                } catch {
+                    let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    last = message
+                    PlaybackDiagnostics.shared.note(
+                        trackID: track.id, script: script.name,
+                        quality: "\(platformLabel(platform)) \(quality)", error: message)
+                    // 来源限流：对齐 LX-Y 的 delayRetry——先等 2~6 秒再问同一档
+                    // 一次。中转源的窗口按秒滑动，等一下多半就过去了；直接判
+                    // 失败会让用户以为整条音源坏了。第二次仍限流才真正收手。
+                    if Self.isRateLimited(message) {
+                        if !retriedRateLimit {
+                            retriedRateLimit = true
+                            let delay = Double.random(in: 2...6)
+                            ToastCenter.shared.show(
+                                String(localized: "音源限流，\(Int(delay)) 秒后自动重试"))
+                            PlaybackDiagnostics.shared.note(
+                                trackID: track.id, script: script.name,
+                                quality: "\(platformLabel(platform)) \(quality)",
+                                error: String(localized: "限流，\(Int(delay)) 秒后重试"))
+                            try? await Task.sleep(for: .seconds(delay))
+                            if Task.isCancelled {
+                                return QualityAttempt(
+                                    resolved: nil, attempts: attempts,
+                                    scriptFailed: false, error: last)
+                            }
+                            continue
+                        }
+                        rateLimitedUntil = Date().addingTimeInterval(Self.rateLimitCooldown)
+                        return QualityAttempt(
+                            resolved: nil, attempts: attempts, scriptFailed: true,
+                            error: message, rateLimited: true)
+                    }
+                    break
                 }
-                continue
             }
         }
 
@@ -385,7 +424,7 @@ final class LxPlaybackService {
     /// 平台各自的音质声明不一样：QQ 源常见 128k/320k/flac，酷狗还有
     /// 192k。按脚本对当前平台上报的档位过滤，别拿网易云的档位去问酷狗。
     private func qualityCandidates(
-        for engine: LxEngine, platform: String, wanted: String
+        for engine: LxEngine, platform: String, wanted: String, compact: Bool = false
     ) -> [String] {
         // 脚本上报的档位大小写并不统一（`FLAC` / `320K` 都见过），先归一化。
         // 以前严格按小写比对：声明写成大写时 `declared` 与 qualityRank
@@ -406,6 +445,8 @@ final class LxPlaybackService {
         // 档位名）：宁可按偏好问一次，让脚本自己决定给不给，也不能返回
         // 空数组把整条取链短路。
         guard let first = list.first else { return [preferred] }
+        // 跨平台只是「换到能播的」，直接问最低档，少打一次是一次。
+        if compact, let lowest = list.last { return [lowest] }
         // 每轮只打两档：偏好档 + 最低档兜底。
         // 中转源普遍按请求数限流（这个源是 50 次/60 秒）。以前一首歌会把
         // flac/320k/192k/128k 四档全试一遍，再乘上跨平台和两轮，十二次
