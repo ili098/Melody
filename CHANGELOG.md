@@ -7,6 +7,22 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.90 - 2026-12-06
+
+### Fixed
+
+- Lyrics now follow a track change reliably: the renderer is driven from the always-mounted lyrics column via `@Published` subscriptions (`currentTrack` / `lyrics`) instead of relying on a child view's `onChange`, which SwiftUI could skip while the page was re-laying out. The previous track's lines are cleared the moment the track changes.
+- The spring scroll no longer stops working intermittently: clearing a document used to call `releaseRenderingResources()`, which also invalidated the display link; repeated track switches could leave it off. `clear()` already drops groups, caches and layout state, so the extra teardown is gone.
+
+---
+
+### 修复
+
+- 歌词现在稳定跟随切歌：驱动放在常驻的歌词列上，直接订阅 `currentTrack` / `lyrics`，不再依赖子视图的 `onChange`（页面重排时 SwiftUI 可能跳过它）。切歌瞬间清掉上一首的图层。
+- 弹簧滚动不再偶发失效：清理文档时原本会调 `releaseRenderingResources()`，它连 displayLink 一起 invalidate，连续切歌可能让它停在关闭状态。`clear()` 本身已经清掉图形组、缓存和布局状态，多余的 teardown 去掉。
+
+---
+
 ## 0.3.89 - 2026-12-06
 
 ### Fixed

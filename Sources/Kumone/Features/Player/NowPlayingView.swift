@@ -1753,6 +1753,8 @@ private struct IOSImmersiveLyricsColumn: View {
     // MelismaKit 的原生逐字歌词：解析、排版、弹簧滚动、模糊与扫光都由它负责，
     // 这里只把 kumone 已解析好的歌词映射过去（见 MelismaLyricsSurface.swift）。
     @StateObject private var melisma: MelismaLyricsModel
+    /// 当前已经喂给渲染器的歌。切歌时用它做一次即时清理。
+    @State private var lyricTrackID: Int?
 
     init(horizontal: Bool = false) {
         // LyricsView 是 UIKit 视图，必须在主线程构造；SwiftUI 的 View init
@@ -1817,6 +1819,18 @@ private struct IOSImmersiveLyricsColumn: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+        }
+        // 驱动放在这一层（常驻），不依赖子视图的 onChange：歌词页在切歌时
+        // 会经历 opacity/布局变化，SwiftUI 可能跳过子视图的 diff，表现就是
+        // 「新歌词不出现、上一首的还在」。
+        .onReceive(player.$currentTrack) { track in
+            guard track?.id != lyricTrackID else { return }
+            lyricTrackID = track?.id
+            // 切歌瞬间先把上一首的图层清掉，别等到新歌词到达。
+            melisma.hardReset()
+        }
+        .onReceive(player.$lyrics) { lyrics in
+            melisma.reload(lyrics, duration: player.duration)
         }
     }
 

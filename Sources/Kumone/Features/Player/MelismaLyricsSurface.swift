@@ -253,7 +253,9 @@ final class MelismaLyricsModel: ObservableObject {
         lastPushedTime = -1
         lastAdvanceAt = .now
         lyricsView.clear(time: 0, playing: false)
-        lyricsView.releaseRenderingResources()
+        // 不再调 releaseRenderingResources()：它会把 displayLink 一起
+        // invalidate，切歌频繁时弹簧滚动偶尔不再推进。clear 内部已经清了
+        // 图形组、位图缓存和布局缓存，足够避免残留。
         // clear 不会立即重绘：这里排一次版，换歌瞬间旧歌词才会真的消失。
         lyricsView.setNeedsLayout()
         lyricsView.layoutIfNeeded()
