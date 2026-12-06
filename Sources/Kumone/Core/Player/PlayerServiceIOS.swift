@@ -208,6 +208,9 @@ final class PlayerService: ObservableObject {
     /// 那些请求不会自己停。连着切四首就是四份解析同时在跑，共享的 JS
     /// 引擎把它们排队，新歌反而排在最后，界面卡在 0:00 不动。
     private var resolveTask: Task<Void, Never>?
+    /// 歌词解析任务。切歌和重试都要能把上一次取消掉，否则旧歌的结果
+    /// 晚一步回来，会盖掉新歌的歌词。
+    private var lyricsTask: Task<Void, Never>?
     private var consecutiveFailures = 0
     /// Why the last playback URL request failed, when it failed in transit
     /// or the service refused it, rather than answering with no URL. Named
@@ -785,7 +788,8 @@ final class PlayerService: ObservableObject {
             guard let self else { return }
             await self.resolveAndLoad(track, generation: generation, localLease: localLease, resumeAt: resumeAt)
         }
-        Task {
+        lyricsTask?.cancel()
+        lyricsTask = Task {
             await loadLyrics(for: track, generation: generation)
         }
     }
@@ -1976,7 +1980,8 @@ final class PlayerService: ObservableObject {
                 // Nothing plays until the user resumes, so load the lyrics
                 // now or the now-playing page waits on them until then.
                 let generation = resolveGeneration
-                Task {
+                lyricsTask?.cancel()
+                lyricsTask = Task {
                     await loadLyrics(for: session.currentTrack, generation: generation)
                 }
             } catch { ToastCenter.shared.show(error.localizedDescription) }
@@ -1994,7 +1999,8 @@ final class PlayerService: ObservableObject {
             currentTrack = activeQueue[idx]
             duration = activeQueue[idx].duration
             NowPlayingManager.shared.updateMetadata(for: activeQueue[idx], duration: duration)
-            Task {
+            lyricsTask?.cancel()
+            lyricsTask = Task {
                 await loadLyrics(for: activeQueue[idx], generation: resolveGeneration)
             }
         }

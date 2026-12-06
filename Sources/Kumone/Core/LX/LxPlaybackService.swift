@@ -316,7 +316,7 @@ final class LxPlaybackService {
 
     /// 把 kumone 的音质档位（standard / higher / …）换成 LX 的码率标识。
     /// 下载队列传进来的是 `AudioQuality.rawValue`，不是 320k 这种写法。
-    static func lxQuality(from level: String) -> String {
+    nonisolated static func lxQuality(from level: String) -> String {
         switch level.lowercased() {
         case "standard": return "128k"
         case "higher": return "192k"
@@ -331,7 +331,7 @@ final class LxPlaybackService {
     ///
     /// 离线库按 `AudioQuality` 排序、按它决定「能不能用这一档播放」，
     /// 直接把 `flac`/`320k` 存进去会排在所有档位之外，下载完也读不到。
-    static func audioQuality(from lxQuality: String) -> AudioQuality {
+    nonisolated static func audioQuality(from lxQuality: String) -> AudioQuality {
         switch lxQuality.lowercased() {
         case "master", "atmos_plus", "atmos", "hires", "flac24bit": return .hires
         case "flac": return .lossless
