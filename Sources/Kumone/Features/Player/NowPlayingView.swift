@@ -734,10 +734,10 @@ struct NowPlayingView: View {
                     }
                         .opacity(showLyricsOnMobile ? 1 : 0)
                         // 封面缩小是 0.42s 的 frame 动画，歌词如果同一帧淡入，
-                        // 两套重活叠在一起会明显卡。等封面快缩完再让歌词出来
-                        // （退出时立刻淡出，不拖延回到封面的手感）。
+                        // 两套重活叠在一起会明显卡、还会互相透出重影。等封面
+                        // 完全缩完再让歌词出来（退出时立刻淡出，不拖延）。
                         .animation(
-                            .easeOut(duration: 0.20).delay(showLyricsOnMobile ? 0.34 : 0),
+                            .easeOut(duration: 0.20).delay(showLyricsOnMobile ? 0.42 : 0),
                             value: showLyricsOnMobile
                         )
                         .allowsHitTesting(showLyricsOnMobile)
@@ -991,11 +991,12 @@ struct NowPlayingView: View {
                 style: .continuous
             )
         )
-        .shadow(
-            color: .black.opacity(isExpanded ? 0.45 : 0.22),
-            radius: isExpanded ? 36 : 10,
-            y: isExpanded ? 18 : 4
-        )
+        // 阴影参数不参与动画：radius 在 36↔10 之间变化时，Core Animation
+        // 每一帧都要重算高斯模糊，是这次缩放里最贵的一笔。固定在中间值，
+        // 只让颜色深浅随尺寸走。
+        .shadow(color: .black.opacity(isExpanded ? 0.38 : 0.24), radius: 18, y: 8)
+        // 让圆角 + 阴影先在离屏合成好，缩放时只搬运纹理，不重绘封面本身。
+        .compositingGroup()
     }
 
     private func toggleImmersiveLyrics() {
@@ -1913,6 +1914,9 @@ private struct CompactTrackHeader: View {
                     ? ImmersiveArtworkTransition.expandedMetadataOffset
                     : 0
             )
+            // 让位是纯位移，先把标题/歌手整块合成到一张层上：动画期间只搬
+            // 纹理，不再每帧重新测量、重绘两行文字（歌名长的尤其明显）。
+            .compositingGroup()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("immersiveTrackMetadata")
 

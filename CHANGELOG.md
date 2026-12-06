@@ -7,6 +7,32 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.88 - 2026-12-06
+
+### Fixed
+
+- Lyrics now appear right after a track change, without swiping to comments and back. The renderer stays mounted, and installing a new document no longer triggers its own layout pass — the new lines were in place but never drawn. A layout pass is now forced whenever the document changes.
+- The artwork shrink no longer leaves a ghost: the lyrics fade in only after the 0.42s artwork animation has finished, instead of overlapping it.
+
+### Improved
+
+- The artwork's shadow no longer animates its blur radius (36↔10), which forced a gaussian recompute every frame; radius stays fixed and only the colour changes. Artwork is composited off-screen so scaling moves a texture.
+- The title/artist block is composited into one layer before it slides aside, so the move no longer re-measures and re-renders both text lines every frame.
+
+---
+
+### 修复
+
+- 切歌后歌词立即出现，不用先滑到评论区再滑回来。渲染器常驻之后，install 不会自己触发布局，新歌词装进去了却没画出来；现在文档一变就强制排一次版。
+- 封面缩小不再拖鬼影：歌词等 0.42 秒的封面动画完全结束再淡入，不再和它重叠。
+
+### 改进
+
+- 封面阴影不再动画模糊半径（36↔10 每帧都要重算高斯模糊），半径固定、只改颜色；封面先在离屏合成，缩放时只搬纹理。
+- 标题/歌手让位前先合成到一层，滑动时不再每帧重新测量、重绘两行文字。
+
+---
+
 ## 0.3.87 - 2026-12-06
 
 ### Improved
