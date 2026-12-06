@@ -130,6 +130,54 @@ enum LyricProviders {
 
     static func qqLyric(identifier: String, title: String, artist: String, album: String, durationMS: Int) async -> ProviderLyric? {
         guard let id = Int(identifier) else { return nil }
+        guard let raw = await qqLyricPayload(
+            songID: id, title: title, artist: artist, album: album,
+            durationMS: durationMS, qrc: true) else { return nil }
+
+        let declared: LyricTextFormat = raw.text.contains("<QrcInfos")
+            || raw.text.range(of: #"\]\(\d+"#, options: .regularExpression) != nil ? .qrc : .lrc
+        var parsed = LyricsParser.parse(
+            format: declared,
+            content: raw.text,
+            translation: raw.translation,
+            romaji: raw.romaji)
+
+        // QRC 偶尔只覆盖前半首（副歌段落、版权段落不给逐字，甚至整段没有
+        // 行）。这时再要一份行级 LRC，把缺的行补到逐字歌词后面，别让
+        // 歌词唱到一半就断。QRC 完整时不发这次请求。
+        if declared == .qrc {
+            let total = Double(durationMS) / 1000
+            let lastTime = parsed.lines.last?.time ?? 0
+            if total > 30, lastTime < total * 0.9,
+               let fallback = await qqLyricPayload(
+                   songID: id, title: title, artist: artist, album: album,
+                   durationMS: durationMS, qrc: false) {
+                let full = LyricsParser.parse(
+                    format: .lrc,
+                    content: fallback.text,
+                    translation: fallback.translation,
+                    romaji: fallback.romaji)
+                LyricsParser.appendMissingLines(full, into: &parsed)
+            }
+        }
+
+        guard !parsed.lines.isEmpty else { return nil }
+        // QQ 也会对一部分歌只给行级 LRC。按实际解析结果标格式，
+        // 否则排序时会把它当成逐字，压过真正的 QRC。
+        let format: LyricTextFormat = declared == .qrc && parsed.hasWordTiming ? .qrc : .lrc
+        return ProviderLyric(
+            platform: .qqmusic,
+            format: format,
+            lyrics: parsed,
+            rawLRC: LyricsParser.lrcText(from: parsed.lines),
+            neteaseResponse: nil)
+    }
+
+    /// 取一份 QQ 歌词并解密。`qrc: true` 要逐字，`false` 要行级 LRC。
+    private static func qqLyricPayload(
+        songID: Int, title: String, artist: String, album: String,
+        durationMS: Int, qrc: Bool
+    ) async -> (text: String, translation: String?, romaji: String?)? {
         let param: [String: Any] = [
             "albumName": base64(album),
             "crypt": 1,
@@ -137,12 +185,12 @@ enum LyricProviders {
             "cv": 2111,
             "interval": durationMS / 1000,
             "lrc_t": 0,
-            "qrc": 1,
+            "qrc": qrc ? 1 : 0,
             "qrc_t": 0,
             "roma": 1,
             "roma_t": 0,
             "singerName": base64(artist),
-            "songID": id,
+            "songID": songID,
             "songName": base64(title),
             "trans": 1,
             "trans_t": 0,
@@ -162,27 +210,11 @@ enum LyricProviders {
               (request["code"] as? Int) == 0,
               let data = request["data"] as? [String: Any],
               let lyricHex = data["lyric"] as? String,
-              let decrypted = qqDecrypt(lyricHex) else { return nil }
-
-        let declared: LyricTextFormat = decrypted.contains("<QrcInfos")
-            || decrypted.range(of: #"\]\(\d+"#, options: .regularExpression) != nil ? .qrc : .lrc
-        let translation = (data["trans"] as? String).flatMap(qqDecrypt)
-        let romaji = (data["roma"] as? String).flatMap(qqDecrypt)
-        let parsed = LyricsParser.parse(
-            format: declared,
-            content: decrypted,
-            translation: translation,
-            romaji: romaji)
-        guard !parsed.lines.isEmpty else { return nil }
-        // QQ 也会对一部分歌只给行级 LRC。按实际解析结果标格式，
-        // 否则排序时会把它当成逐字，压过真正的 QRC。
-        let format: LyricTextFormat = declared == .qrc && parsed.hasWordTiming ? .qrc : .lrc
-        return ProviderLyric(
-            platform: .qqmusic,
-            format: format,
-            lyrics: parsed,
-            rawLRC: LyricsParser.lrcText(from: parsed.lines),
-            neteaseResponse: nil)
+              let text = qqDecrypt(lyricHex) else { return nil }
+        return (
+            text,
+            (data["trans"] as? String).flatMap(qqDecrypt),
+            (data["roma"] as? String).flatMap(qqDecrypt))
     }
 
     static func qqPost(_ payload: Data, signed: Bool) async -> [String: Any]? {

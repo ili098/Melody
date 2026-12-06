@@ -156,6 +156,17 @@ enum LyricsParser {
                     trimmingTrailingWhitespace(words[last].text))
             }
             words.removeAll { $0.text.isEmpty }
+            if words.isEmpty {
+                // 这一行有行级时间、却没有逐字元组：之前直接 continue，
+                // 整行被丢掉，歌词唱到后半段就一片空白。按整行保留。
+                let plain = String(line[head.range.upperBound...])
+                    .trimmingCharacters(in: .whitespaces)
+                guard !plain.isEmpty else { continue }
+                let end = lineDuration > 0 ? lineStart + lineDuration : lineStart + 4
+                lines.append(
+                    LyricLine(id: lines.count, time: lineStart, end: end, text: plain, words: nil))
+                continue
+            }
             let text = words.map(\.text).joined()
             guard !text.isEmpty else { continue }
             let end = lineDuration > 0 ? lineStart + lineDuration : (words.last?.end ?? lineStart)
@@ -167,7 +178,34 @@ enum LyricsParser {
     /// QQ 音乐的 QRC：行首 `[start,dur]`，行内 `(start,dur[,?])字`，时间轴是
     /// 全曲绝对毫秒。云端返回的是包在 XML 里的转义文本，先剥壳再按字切。
     static func parseQRC(_ qrc: String) -> [LyricLine] {
-        parseTimedWords(strippingQRCWrapper(qrc), relative: false)
+        let body = strippingQRCWrapper(qrc)
+        let timed = parseTimedWords(body, relative: false)
+        // QRC 有时后半段退回成普通的 `[00:12.34]词`：`[起始,时长]` 解析器
+        // 一行都认不出来，歌词就断在半路。把这类行按 LRC 读出来补进去，
+        // 逐字部分保持原样。
+        let plain = parseLRC(body)
+        guard !plain.isEmpty else { return timed }
+        if timed.isEmpty {
+            return plain.enumerated().map { index, entry in
+                LyricLine(
+                    id: index,
+                    time: entry.time,
+                    end: entry.time + 4,
+                    text: entry.text)
+            }
+        }
+        var base = ParsedLyrics()
+        base.lines = timed
+        let full = ParsedLyrics(lines: plain.enumerated().map { index, entry in
+            LyricLine(
+                id: -1 - index,
+                time: entry.time,
+                end: entry.time + 4,
+                text: entry.text)
+        })
+        appendMissingLines(full, into: &base)
+        base.lines.sort { $0.time < $1.time }
+        return base.lines
     }
 
     /// 酷狗的 KRC：行首 `[start,dur]`，行内 `<offset,dur,0>字`，offset 相对
@@ -232,6 +270,17 @@ enum LyricsParser {
                     trimmingTrailingWhitespace(words[last].text))
             }
             words.removeAll { $0.text.isEmpty }
+            if words.isEmpty {
+                // 同 parseYRC：只有行级时间、没有逐字元组的行（QRC 的
+                // 副歌/尾声段落很常见）以前会被整行丢掉，听感上就是
+                // 「后半段没有歌词」。按整行保留，至少能正常显示。
+                let plain = content.trimmingCharacters(in: .whitespaces)
+                guard !plain.isEmpty else { continue }
+                let end = lineDuration > 0 ? lineStart + lineDuration : lineStart + 4
+                lines.append(
+                    LyricLine(id: lines.count, time: lineStart, end: end, text: plain, words: nil))
+                continue
+            }
             let text = words.map(\.text).joined()
             guard !text.isEmpty else { continue }
             let end = lineDuration > 0 ? lineStart + lineDuration : (words.last?.end ?? lineStart)
@@ -245,7 +294,12 @@ enum LyricsParser {
     private static func strippingQRCWrapper(_ body: String) -> String {
         guard let marker = body.range(of: "LyricContent=\"") else { return body }
         let rest = body[marker.upperBound...]
-        let content = rest.range(of: "\"").map { String(rest[..<$0.lowerBound]) } ?? String(rest)
+        // 结束位置要认真正的 `" />`，不能只找第一个引号：歌词里出现一个
+        // 没转义的英文引号（`"Gotta"` 之类），按第一个引号截断就会把
+        // 那一句之后的整段歌词切掉，表现就是后半段全没了。
+        let end = rest.range(of: #""\s*/>"#, options: .regularExpression)
+            ?? rest.range(of: "\"", options: .backwards)
+        let content = end.map { String(rest[..<$0.lowerBound]) } ?? String(rest)
         var text = content
             .replacingOccurrences(of: "&#10;", with: "\n")
             .replacingOccurrences(of: "&#13;", with: "\r")
@@ -332,7 +386,7 @@ enum LyricsParser {
     /// 只补「时间上确实空着」的行：同一句在 yrc 里已经存在（时间差 0.35 秒
     /// 以内），或者落在某条逐字行的演唱区间里，都不重复添加。补进来的行
     /// 没有逐字时间，渲染器会按整行点亮，听感上仍然对得上。
-    private static func appendMissingLines(_ full: ParsedLyrics, into partial: inout ParsedLyrics) {
+    static func appendMissingLines(_ full: ParsedLyrics, into partial: inout ParsedLyrics) {
         let existing = partial.lines
         guard !existing.isEmpty, !full.lines.isEmpty else { return }
         // 两个格式的时间轴未必同源：不少歌的 lrc 带自己的 offset，拿它的
