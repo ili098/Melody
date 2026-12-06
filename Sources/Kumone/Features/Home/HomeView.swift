@@ -11,12 +11,17 @@ final class HomeViewModel: ObservableObject {
     }
 
     /// The personalized radar family — global playlist IDs whose content is
-    /// generated per logged-in account (same list YesPlayMusic special-cases).
+    /// generated per logged-in account. SPlayer 同款（GitHub imsyy/SPlayer）：
+    /// 私人 / 会员 / 时光 / 乐迷 / 宝藏 / 新歌 / 神秘雷达；旧的
+    /// 华语/欧美/日系雷达 ID 已失效，内容与官方 App 对不上。
     static let radarPlaylistIDs = [
         3_136_952_023, // 私人雷达
-        2_829_883_282, // 华语私人雷达
-        2_829_816_518, // 欧美私人雷达
-        2_829_896_389, // 日系私人雷达
+        8_402_996_200, // 会员雷达
+        5_320_167_908, // 时光雷达
+        5_327_906_368, // 乐迷雷达
+        5_362_359_247, // 宝藏雷达
+        5_300_458_264, // 新歌雷达
+        5_341_776_086, // 神秘雷达
     ]
 
     struct RadarPlaylist: Identifiable, Hashable {
@@ -105,8 +110,10 @@ final class HomeViewModel: ObservableObject {
         var list: [PlaylistSummary] = []
         var seen = Set<Int>()
         if loggedIn {
+            // SPlayer 同款：recommend_resource 的个性化列表里会混入「雷达」
+            // 类歌单，推荐区单独有一栏，这里过滤掉避免重复。
             let recommend = try? await MusicAPI.recommendResource()
-            for item in recommend ?? [] {
+            for item in recommend ?? [] where !item.name.contains("雷达") {
                 if seen.insert(item.id).inserted { list.append(item) }
             }
         }

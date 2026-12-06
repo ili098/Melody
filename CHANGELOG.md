@@ -7,6 +7,36 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.71 - 2026-12-06
+
+### Fixed
+
+- The LX engine returns to the proven 0.3.68 actor model (the serial-queue rewrite did not fix the LiveContainer crash and risked regressions on macOS), keeping every parameter fix: `info.quality` dual field, the requested quality written into `musicInfo.types`/`_types`, plain song ids, and last-wins handling of duplicate platforms in script init reports.
+
+### Changed
+
+- 雷达歌单 now uses SPlayer's seven current radar playlist ids (私人/会员/时光/乐迷/宝藏/新歌/神秘雷达); the old 华语/欧美/日系 ids are dead and no longer match the official app.
+
+### Improved
+
+- 登录态推荐歌单 filters out 雷达-family playlists the same way SPlayer does, so the personalized row no longer duplicates the radar section.
+
+---
+
+### 修复
+
+- LX 引擎恢复 0.3.68 已验证的 actor 模型（串行队列重写没有修好 LiveContainer 闪退，还可能给 macOS 带回归风险），同时保留全部取参修复：`info.quality` 双传、请求音质写入 `musicInfo.types`/`_types`、纯歌曲 id、脚本初始化上报重复平台时保留最后一次声明。
+
+### 变更
+
+- 雷达歌单换成 SPlayer 的七个现行雷达 ID（私人/会员/时光/乐迷/宝藏/新歌/神秘雷达）；旧的华语/欧美/日系 ID 已失效，内容与官方 App 对不上。
+
+### 改进
+
+- 登录态推荐歌单按 SPlayer 的做法过滤「雷达」类歌单，个性化推荐不再和雷达栏重复。
+
+---
+
 ## 0.3.70 - 2026-12-06
 
 ### Fixed
