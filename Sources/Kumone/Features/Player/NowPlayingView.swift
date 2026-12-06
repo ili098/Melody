@@ -918,6 +918,11 @@ struct NowPlayingView: View {
                 // anchor 取到的仍是布局 frame，加了也不会让封面动。
                 // 手势只能挂在这块同尺寸的占位上：左右滑切歌，上下拖调位置。
                 .contentShape(Rectangle())
+                // 大封面状态下点一下封面 → 直接进歌词页；拖动（≥12pt）
+                // 仍走切歌手势，两者不冲突。
+                .onTapGesture { showImmersiveLyrics() }
+                .accessibilityLabel("显示歌词")
+                .accessibilityAddTraits(.isButton)
                 .gesture(artworkGesture(width: artworkDimension))
                 .anchorPreference(
                     key: ImmersiveArtworkFramePreferenceKey.self,
@@ -2242,9 +2247,9 @@ private struct CompactQueueContent: View {
                 Text("\(player.upcomingTracks.count) 首")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.46))
-                    // 系统拖动把手的右缘比行右缘缩进约 8pt，这里同步
-                    // 缩进，让计数和每一行的把手右对齐。
-                    .padding(.trailing, 8)
+                    // 系统编辑模式下把手区域约 44pt 宽、三横杠图形居中，
+                    // 图形右缘距行右缘约 13pt，计数按这个值缩进才真对齐。
+                    .padding(.trailing, 13)
             }
 
             if player.upcomingTracks.isEmpty {

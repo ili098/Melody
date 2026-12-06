@@ -15,6 +15,11 @@ struct LxSourcesView: View {
     @State private var errorMessage: String?
     @State private var toast: String?
     @State private var showPlaybackInfo = false
+    /// 「从 URL 导入」弹窗：很多音源以链接分享（gist / 网盘直链），
+    /// 粘一个地址就能装，不必先下载成文件再走文件选择器。
+    @State private var showURLImport = false
+    @State private var urlText = ""
+    @State private var isFetchingURL = false
     #if os(iOS)
     // EditMode 在 macOS 上不可用；macOS 的 List 行本来就能直接拖动，
     // 只有 iOS 需要显式进入编辑模式才出现拖动把手。
@@ -89,6 +94,15 @@ struct LxSourcesView: View {
         }
         .sheet(isPresented: $showPlaybackInfo) {
             PlaybackInfoView()
+        }
+        .alert("从 URL 导入音源", isPresented: $showURLImport) {
+            TextField("https://example.com/source.js", text: $urlText)
+            Button("导入") {
+                Task { await importFromURL() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("粘贴音源脚本的下载链接（.js 直链）")
         }
         .onAppear { store.load() }
         #if os(iOS)
@@ -351,6 +365,14 @@ struct LxSourcesView: View {
                 Label("导入音源文件", systemImage: "square.and.arrow.down")
             }
 
+            Button {
+                urlText = ""
+                showURLImport = true
+            } label: {
+                Label("从 URL 导入", systemImage: "link")
+            }
+            .disabled(isFetchingURL)
+
             if !store.scripts.isEmpty {
                 let allEnabled = store.scripts.allSatisfy(\.enabled)
                 Button {
@@ -361,6 +383,38 @@ struct LxSourcesView: View {
                           systemImage: allEnabled ? "pause.circle" : "play.circle")
                 }
             }
+        }
+    }
+
+    /// 粘贴音源链接直接导入：下载正文按 `.js` 存档，名字取自链接末段。
+    private func importFromURL() async {
+        let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), url.scheme == "http" || url.scheme == "https" else {
+            errorMessage = "链接格式不正确，需要 http(s) 地址"
+            return
+        }
+        isFetchingURL = true
+        defer { isFetchingURL = false }
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 20
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                errorMessage = "下载失败（HTTP \(http.statusCode)）"
+                return
+            }
+            guard let text = String(data: data, encoding: .utf8) else {
+                errorMessage = "链接内容不是 UTF-8 文本"
+                return
+            }
+            let fileName = url.lastPathComponent.isEmpty ? nil : url.lastPathComponent
+            let script = try store.add(raw: text, fileName: fileName)
+            LxPlaybackService.shared.invalidateEngines()
+            let isFirst = store.enabledScripts.first?.id == script.id
+            showToast(isFirst ? "已导入并启用：\(script.name)" : "已导入：\(script.name)")
+            errorMessage = nil
+        } catch {
+            errorMessage = "导入失败：\(error.localizedDescription)"
         }
     }
 

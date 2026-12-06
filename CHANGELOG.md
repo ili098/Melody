@@ -7,6 +7,50 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.68 - 2026-12-06
+
+### Added
+
+- LX 音源 scripts can be imported straight from a link: LX 音源 → 从 URL 导入 pastes a direct `.js` URL and downloads it in place.
+- Immersive mode: tapping the large cover opens the lyrics page; tapping the small cover while lyrics or the queue are up returns to the large cover.
+
+### Fixed
+
+- LX custom sources almost never resolved a URL: JavaScriptCore does not run Promise continuations by itself, so every async script handler — init reporting, musicUrl resolving — hung until the timeout, showing 上次播放失败 · 所有音源均不可用（已试 0 次）. The engine now pumps the microtask queue while requests are in flight.
+- `lx.utils.zlib` was missing entirely (commented out in the preload), so encrypted sources crashed on their first call. Native inflate/deflate are wired up (sync, Promise, gunzip/gzip aliases).
+- RSA signing ignored the padding parameter; `RSA/ECB/OAEPWithSHA1AndMGF1Padding` is honoured now.
+- `lx.request` hardened: timeout strings parse instead of falling through, array and base64-binary request bodies are sent, canceled requests deliver a "canceled" response instead of hanging the await, and GBK response bodies decode.
+- Quality fallback order is source-first: each script tries the preferred quality once, switching scripts before degrading; only after every script failed does a second round walk the full quality ladder (320k → 128k), and scripts from the first round keep participating.
+- The attempt counter now includes script load failures, so a total failure no longer reports 已试 0 次; timeouts relaxed to init 10s, per-request 20s, overall budget 30s.
+- The three-dot interlude now plays as the current line: the previous line dims, focus moves beneath the dots, and the dots light up in the active color.
+
+### Improved
+
+- The queue count (N 首) right edge aligns with the system reorder handles.
+- 推荐页排行榜卡片 uses the same adaptive size as 新碟上架 instead of a fixed 160pt.
+
+---
+
+### 新增
+
+- 音源支持从链接导入：LX 音源 → 从 URL 导入，粘贴 `.js` 直链即可下载安装，不必先存成文件。
+- 沉浸模式：大封面状态下点封面直接进歌词页；歌词 / 队列开着时点左上角小封面回到大封面。
+
+### 修复
+
+- LX 音源几乎都取不到播放地址：JavaScriptCore 的 Promise 回调不会自动执行，脚本所有异步环节（初始化上报、取链）全部挂到超时，界面显示「上次播放失败 · 所有音源均不可用（已试 0 次）」。引擎现在会在请求在途期间持续驱动微任务队列。
+- `lx.utils.zlib` 此前整节缺失（preload 里被注释），加密音源一调用就抛错。现已原生实现 inflate/deflate（含同步、Promise、gunzip/gzip 别名）。
+- RSA 签名此前忽略 padding 参数；`RSA/ECB/OAEPWithSHA1AndMGF1Padding` 现已支持。
+- `lx.request` 加固：timeout 传字符串也能解析、数组与 base64 二进制请求体能发送、取消请求会回投 canceled 而不是让脚本挂死、GBK 响应可解码。
+- 取链改为先换源、后降级：每个脚本先只试偏好音质，失败先换下一个脚本；全部脚本的偏好音质都失败后，第二轮才按完整音质阶梯（320k → 128k）降级，第一轮的脚本继续参与。
+- 尝试计数把脚本加载失败也算进去，全部失败不再显示「已试 0 次」；超时放宽为初始化 10 秒、单次取链 20 秒、总预算 30 秒。
+- 间奏三个点按「正在播放的行」处理：上一句退暗，焦点挪到三个点下方，三个点以激活色亮起。
+
+### 改进
+
+- 播放列表计数（N 首）右缘与系统拖动把手对齐。
+- 推荐页排行榜卡片改为与新碟上架同款的自适应尺寸，不再固定 160pt。
+
 ## 0.3.67 - 2026-12-06
 
 ### Added

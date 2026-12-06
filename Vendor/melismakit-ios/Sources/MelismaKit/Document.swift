@@ -306,6 +306,9 @@ public struct LyricsConfiguration: Equatable, Sendable {
     /// Slightly larger than the original native size so the marker remains
     /// legible in the compact window and fullscreen density settings.
     public var interludeDotScale: Double = 1.15
+    /// 间奏（三个点）按「正在播放的行」处理：间奏期间上一句退暗、
+    /// 焦点挪到间奏下方，三个点以激活色亮着。
+    public var interludeTakesFocus = false
     public var emphasis = true
     public var glow = true
     public var glowRadiusScale: Double = 1

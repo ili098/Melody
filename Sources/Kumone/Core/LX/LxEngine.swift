@@ -44,6 +44,19 @@ final class LxEngine {
     private var timers: [Double: Task<Void, Never>] = [:]
     private var requestSeq = 0
 
+    // MARK: 微任务泵（决定性修复）
+    //
+    // JavaScriptCore 的 Promise 回调（微任务）在原生调用返回后**不会自动
+    // 执行**——必须由宿主周期性 evaluate 一个空表达式把微任务队列抽干。
+    // LX 音源脚本的所有 handler（inited 上报、取链）都是 async 函数，
+    // preload 里 `handler(...).then(...)` 的回调全挂在微任务队列里：
+    // 没有这个泵，`inited` 和取链 `response` 永远不会回来，表现就是
+    // 「初始化超时」「已试 0 次」——与 WellMusic 的 pump 同源实现。
+    private var pumping = false
+    /// 最近一次 JS 侧有活动的时间。链路中间可能有纯 JS await 的间隙
+    /// （此时没有在途 HTTP/定时器），靠它避免泵提前停摆。
+    private var lastActivity = Date()
+
     init(script: LxScript) throws {
         guard let context = JSContext() else { throw LxError.runtimeUnavailable }
         self.script = script
@@ -97,6 +110,10 @@ final class LxEngine {
         )
         try throwIfFailed("脚本执行失败")
 
+        // 脚本 inited 上报是 async 链（拿 token、探测接口），必须有人驱动
+        // 微任务，否则永远等不到。
+        startPumpingIfNeeded()
+
         let list = try await waitInited(timeout: timeout)
         guard !list.isEmpty else { throw LxError.noSource }
         sources = Dictionary(uniqueKeysWithValues: list.map { ($0.platform, $0) })
@@ -149,17 +166,57 @@ final class LxEngine {
 
         return try await withCheckedThrowingContinuation { continuation in
             pending[requestKey] = continuation
+            // 取链 handler 是 async：脚本内部还要 lx.request 拿接口、解密、
+            // 再回 response。第三方中转源两跳常见 5~10 秒，给足 20 秒
+            // （对齐官方 lx-music-mobile），8 秒必超时。
+            startPumpingIfNeeded()
             callNative("request", payload: [
                 "requestKey": requestKey,
                 "data": data,
             ])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
                 Task { @MainActor in
                     guard let self, let cont = self.pending.removeValue(forKey: requestKey) else { return }
                     cont.resume(throwing: LxError.noURL("请求超时"))
                 }
             }
         }
+    }
+
+    // MARK: - 微任务泵
+
+    private func startPumpingIfNeeded() {
+        touch()
+        guard !pumping else { return }
+        pumping = true
+        pumpTick()
+    }
+
+    private func pumpTick() {
+        guard pumping else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) { [weak self] in
+            Task { @MainActor in self?.pumpOnce() }
+        }
+    }
+
+    private func pumpOnce() {
+        guard pumping else { return }
+        let busy = initContinuation != nil || !pending.isEmpty
+            || !httpTasks.isEmpty || !timers.isEmpty
+        // 没有在途任务也再兜 2 秒：脚本链路中段可能只有纯 JS await，
+        // 期间不出现 HTTP/定时器，过早停泵会把整条链冻在半路。
+        if !busy && Date().timeIntervalSince(lastActivity) > 2 {
+            pumping = false
+            return
+        }
+        // evaluate 一个空表达式，JSC 在执行完同步代码后会把挂着的微任务
+        // 全部排干——Promise.then 的回调就在这一拍里跑起来。
+        _ = context.evaluateScript("void 0")
+        pumpTick()
+    }
+
+    private func touch() {
+        lastActivity = Date()
     }
 
     // MARK: - 运行时
@@ -259,10 +316,24 @@ final class LxEngine {
         }
         context.setObject(aes, forKeyedSubscript: "__lx_native_call__utils_aes_encrypt" as NSString)
 
-        let rsa: @convention(block) (String, String, String) -> String = { text, key, _ in
-            LxCrypto.rsaEncrypt(dataB64: text, publicKeyPEM: key)
+        let rsa: @convention(block) (String, String, String) -> String = { text, key, padding in
+            LxCrypto.rsaEncrypt(dataB64: text, publicKeyPEM: key, padding: padding)
         }
         context.setObject(rsa, forKeyedSubscript: "__lx_native_call__utils_rsa_encrypt" as NSString)
+
+        // zlib 解压：preload 传字节数组 JSON，返回解压后字节数组 JSON。
+        // 加密音源用它解压接口响应，缺了脚本一调用就抛错。
+        let inflate: @convention(block) (String, String) -> String = { payload, _ in
+            guard let data = LxJSONBytes.decode(payload) else { return "[]" }
+            return LxJSONBytes.encode(LxZlib.inflate(data) ?? Data())
+        }
+        context.setObject(inflate, forKeyedSubscript: "__lx_native_call__utils_inflate" as NSString)
+
+        let deflate: @convention(block) (String, String) -> String = { payload, _ in
+            guard let data = LxJSONBytes.decode(payload) else { return "[]" }
+            return LxJSONBytes.encode(LxZlib.deflate(data) ?? Data())
+        }
+        context.setObject(deflate, forKeyedSubscript: "__lx_native_call__utils_deflate" as NSString)
     }
 
     /// 调 preload 暴露的反向入口。
@@ -280,10 +351,14 @@ final class LxEngine {
             }
         }
         fn.call(withArguments: arguments)
+        // 同步 resolve 的 Promise（handler 不做任何异步操作）会在这次
+        // evaluate 后立即排水，不用等 50ms 的泵。
+        _ = context.evaluateScript("void 0")
     }
 
     private func handleNativeCall(key: String, action: String, data: String?) {
         guard key == scriptKey else { return }
+        touch()
         let object = data.flatMap(Self.jsonObject) ?? [:]
 
         switch action {
@@ -296,8 +371,12 @@ final class LxEngine {
             let options = object["options"] as? [String: Any] ?? [:]
             startHTTP(requestKey: requestKey, url: url, options: options)
         case "cancelRequest":
-            if let requestKey = object["requestKey"] as? String {
+            if let requestKey = (object["requestKey"] as? String) ?? data {
                 httpTasks.removeValue(forKey: requestKey)?.cancel()
+                httpTasks.removeValue(forKey: requestKey)
+                // 对齐官方：取消后也回投一次，脚本 abort() 之后的 await
+                // 能立刻收到错误继续走，而不是挂到超时。
+                deliverResponse(requestKey: requestKey, error: "canceled", response: nil)
             }
         case "response":
             handleScriptResponse(object)
@@ -378,8 +457,9 @@ final class LxEngine {
         var request = URLRequest(url: target)
         let method = (options["method"] as? String ?? "get").uppercased()
         request.httpMethod = method
-        let timeoutMS = (options["timeout"] as? NSNumber)?.doubleValue ?? 15000
-        request.timeoutInterval = min(max(timeoutMS / 1000, 1), 60)
+        // 宽容解析：脚本常把 timeout 传成字符串 "5000"，或直接缺失。
+        // 解析不到就用 60 秒上限兜底，而不是秒失败。
+        request.timeoutInterval = Self.parseHTTPTimeout(options["timeout"], cap: 60)
 
         var headers: [String: String] = [:]
         if let raw = options["headers"] as? [String: Any] {
@@ -396,6 +476,7 @@ final class LxEngine {
         }
 
         let form = options["form"] as? [String: Any]
+        let formData = options["formData"] as? [String: Any]
         let body = options["body"]
         let binary = options["binary"] as? Bool ?? false
 
@@ -410,11 +491,22 @@ final class LxEngine {
                 if !hasHeader("content-type") {
                     headers["Content-Type"] = "application/json"
                 }
+            } else if let bodyArray = body as? [Any], JSONSerialization.isValidJSONObject(bodyArray) {
+                // 有的源用数组 body 发 POST，漏了它请求体就是空的。
+                request.httpBody = try? JSONSerialization.data(withJSONObject: bodyArray)
+                if !hasHeader("content-type") {
+                    headers["Content-Type"] = "application/json"
+                }
             } else if let body, JSONSerialization.isValidJSONObject(body) {
                 request.httpBody = try? JSONSerialization.data(withJSONObject: body)
                 if !hasHeader("content-type") {
                     headers["Content-Type"] = "application/json"
                 }
+            } else if let encoded = (formData?["binary"] as? String) ?? (options["binary"] as? String),
+                      let raw = Data(base64Encoded: encoded, options: .ignoreUnknownCharacters) {
+                // formData.binary / binary 传 base64 时按二进制请求体发送
+                // （官方 request.js 的二进制上传路径）。
+                request.httpBody = raw
             }
         }
 
@@ -457,7 +549,7 @@ final class LxEngine {
                           let json = try? JSONSerialization.jsonObject(with: data) {
                     payload = json
                 } else {
-                    payload = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                    payload = data.map(Self.decodeText) ?? ""
                 }
 
                 self.deliverResponse(
@@ -473,6 +565,7 @@ final class LxEngine {
             }
         }
         httpTasks[requestKey] = task
+        touch()
         task.resume()
     }
 
@@ -494,6 +587,31 @@ final class LxEngine {
             return "\(encodedKey)=\(encodedValue)"
         }
         .joined(separator: "&")
+    }
+
+    /// `lx.request` 的 timeout 宽容解析：NSNumber / Double / String（"5000"）
+    /// 都收，毫秒；非法或缺省给上限 60 秒，下限 1 秒兜底——脚本传 0 时
+    /// 以前会变成「立即超时」，全部档位秒失败。
+    static func parseHTTPTimeout(_ value: Any?, cap: TimeInterval) -> TimeInterval {
+        var ms: Double?
+        switch value {
+        case let n as NSNumber: ms = n.doubleValue
+        case let d as Double: ms = d
+        case let s as String: ms = Double(s)
+        default: ms = nil
+        }
+        guard let ms, ms.isFinite, ms > 0 else { return cap }
+        return min(max(ms / 1000, 1), cap)
+    }
+
+    /// 响应文本解码：优先 UTF-8，失败退 GBK（部分老接口是 GBK 编码）。
+    private static func decodeText(_ data: Data) -> String {
+        if let text = String(data: data, encoding: .utf8) { return text }
+        let gbk = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(0x0631)))
+        if let text = String(data: data, encoding: gbk) {
+            return text
+        }
+        return String(decoding: data, as: UTF8.self)
     }
 
     private static func jsonObject(_ text: String) -> [String: Any]? {
@@ -546,6 +664,7 @@ final class LxEngine {
 
     /// 脚本被卸载 / 引擎被丢弃时调用，否则定时器与请求会一直挂着。
     func shutdown() {
+        pumping = false
         timers.values.forEach { $0.cancel() }
         timers.removeAll()
         httpTasks.values.forEach { $0.cancel() }
@@ -610,17 +729,20 @@ enum LxCrypto {
     /// RSA 公钥加密。部分源脚本在请求签名里用 `lx.utils.crypto.rsaEncrypt`，
     /// 之前直接抛「不支持」，初始化就会失败。
     ///
-    /// LX 移动端用的是 RSA/ECB/NoPadding：脚本自己把明文补到密钥长度，
+    /// LX 移动端默认 RSA/ECB/NoPadding：脚本自己把明文补到密钥长度，
     /// 再加 PKCS#1 v1.5 padding 会让密文长度和内容都变掉，服务器验签失败。
-    /// 先按 NoPadding 来，只有密钥/长度不允许时才退回 PKCS#1。
-    static func rsaEncrypt(dataB64: String, publicKeyPEM: String) -> String {
+    /// 个别源会显式要 OAEP（RSA/ECB/OAEPWithSHA1AndMGF1Padding），按参数选；
+    /// Raw 失败时退 PKCS#1 再试一次。
+    static func rsaEncrypt(dataB64: String, publicKeyPEM: String, padding: String = "RSA/ECB/NoPadding") -> String {
         guard let data = Data(base64Encoded: dataB64),
               let key = publicKey(fromPEM: publicKeyPEM)
         else { return "" }
-        if let cipher = SecKeyCreateEncryptedData(key, .rsaEncryptionRaw, data as CFData, nil) {
+        let algorithm: SecKeyAlgorithm = padding.contains("OAEP") ? .rsaEncryptionOAEPSHA1 : .rsaEncryptionRaw
+        if let cipher = SecKeyCreateEncryptedData(key, algorithm, data as CFData, nil) {
             return (cipher as Data).base64EncodedString()
         }
-        if let cipher = SecKeyCreateEncryptedData(key, .rsaEncryptionPKCS1, data as CFData, nil) {
+        if algorithm != .rsaEncryptionPKCS1,
+           let cipher = SecKeyCreateEncryptedData(key, .rsaEncryptionPKCS1, data as CFData, nil) {
             return (cipher as Data).base64EncodedString()
         }
         return ""

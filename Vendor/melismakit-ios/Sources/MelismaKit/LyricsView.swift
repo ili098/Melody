@@ -334,7 +334,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     public func clear(time: Double = 0, playing: Bool = false, hostTime: Double = CACurrentMediaTime()) {
         document = nil
         prepared.removeAll()
-        timeline = LyricsTimeline(bounds:[],profile:configuration.profile,preserveParallelHighlight:configuration.preserveCompletedHighlight)
+        timeline = LyricsTimeline(bounds:[],profile:configuration.profile,preserveParallelHighlight:configuration.preserveCompletedHighlight,interludeTakesFocus:configuration.interludeTakesFocus)
         groups.forEach { $0.teardown() }; groups.removeAll()
         cache.removeAll()
         layoutEngine.clear()
@@ -422,7 +422,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     private func rebuildTimeline() {
         guard let document else { return }
         prepared = TimingPolicy.prepare(document,configuration)
-        timeline = LyricsTimeline(bounds:prepared.map(\.range),profile:configuration.profile,preserveParallelHighlight:configuration.preserveCompletedHighlight)
+        timeline = LyricsTimeline(bounds:prepared.map(\.range),profile:configuration.profile,preserveParallelHighlight:configuration.preserveCompletedHighlight,interludeTakesFocus:configuration.interludeTakesFocus)
         seekPending = true; layoutDirty = true
     }
     public override func layoutSubviews() { super.layoutSubviews(); if bounds.size != lastSize { layoutDirty = true; wake() } }

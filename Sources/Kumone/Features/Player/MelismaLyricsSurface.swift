@@ -72,6 +72,9 @@ final class MelismaLyricsModel: ObservableObject {
         // 三个点的间奏指示器默认只有正文的 1.15 倍，实机上太小、
         // 几乎看不出那里是「等一拍」。
         config.interludeDotScale = 1.9
+        // 间奏按「正在播放的行」处理：间奏期间上一句退暗、焦点挪到
+        // 三个点下方，三个点以激活色逐个亮起——它们就是当前的歌词。
+        config.interludeTakesFocus = true
         config.palette.mainActive = .white
         config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
         config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.45)

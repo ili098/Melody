@@ -44,15 +44,22 @@ final class LxPlaybackService {
             return nil
         }
 
-        // 整首歌的总预算。以前每个脚本 × 每档音质都等满 20 秒，脚本接口
-        // 一挂，用户要盯着转圈一两分钟才看到失败。宁可明确报「音源超时」。
-        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+        // 策略：先换源、后降级。
+        //
+        // 第一轮：每个脚本只试偏好音质，失败直接换下一个脚本——脚本失败
+        // 通常是它的接口挂了而不是这首歌缺音质，先换个源比在同一个脚本里
+        // 一路降到 128k 更符合预期。
+        // 第二轮：全部脚本的偏好音质都失败后，回头按完整降级链
+        // （320k → 128k…）重试；第一轮试过的脚本没有降过级，继续参与。
+        // 30 秒总预算：装得下两轮（初始化最长 10 秒 + 取链 20 秒），
+        // 以前 15 秒连第一个脚本的初始化加第二个脚本的开头都装不下，
+        // 第二个脚本永远没机会——表现就是「已试 0 次」。
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
         var failedScripts: Set<String> = []
         var attempts = 0
         var crossRefs: [LxTrackRef]?
         var crossPlatformSearched = false
 
-        // 两轮：第二轮针对瞬时故障（接口抖动 / token 过期）再试一次。
         rounds: for round in 0..<2 {
             for script in scripts {
                 if Task.isCancelled { return nil }
@@ -68,6 +75,9 @@ final class LxPlaybackService {
                 } catch {
                     lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                     failedScripts.insert(script.id)
+                    // 加载失败也算一次尝试：以前这里不计数，脚本全部初始化
+                    // 失败时界面会显示「已试 0 次」，把真实原因藏起来了。
+                    attempts += 1
                     PlaybackDiagnostics.shared.note(
                         trackID: track.id, script: script.name, quality: "-", error: lastError
                     )
@@ -81,7 +91,8 @@ final class LxPlaybackService {
                     let attempt = await tryQualities(
                         engine: engine, script: script, platform: "wy",
                         info: musicInfo(for: track), track: track,
-                        wantedQuality: wantedQuality)
+                        wantedQuality: wantedQuality,
+                        degradedChain: round > 0)
                     attempts += attempt.attempts
                     if var hit = attempt.resolved {
                         hit.switched = !failedScripts.isEmpty
@@ -109,7 +120,8 @@ final class LxPlaybackService {
                     let attempt = await tryQualities(
                         engine: engine, script: script, platform: ref.platform,
                         info: musicInfo(for: track, ref: ref), track: track,
-                        wantedQuality: wantedQuality)
+                        wantedQuality: wantedQuality,
+                        degradedChain: round > 0)
                     attempts += attempt.attempts
                     if var hit = attempt.resolved {
                         hit.switched = !failedScripts.isEmpty
@@ -122,10 +134,8 @@ final class LxPlaybackService {
                 if scriptFailed { failedScripts.insert(script.id) }
             }
 
-            if round == 0 {
-                // 第二轮前把已加载的脚本丢掉，重新执行（有的脚本会缓存 token）。
-                engines.removeAll()
-            }
+            // 第二轮不再清空引擎：脚本刚在第一轮初始化成功，重执行一遍
+            // 白等 10 秒还会把 30 秒预算烧光。
         }
 
         if let lastError {
@@ -145,15 +155,19 @@ final class LxPlaybackService {
         var error: String?
     }
 
-    /// 在某个平台上按音质从高到低逐档试。脚本对每一档的拒绝都记进诊断，
-    /// 这样「为什么这首歌只有 128k」能直接翻到是哪一档报了什么错。
+    /// 在某个平台上逐档试音质。
+    ///
+    /// - Parameter degradedChain: `false`（第一轮）只试偏好音质这一档；
+    ///   `true`（第二轮）按完整降级链从高到低试。先换源、后降级。
     private func tryQualities(
         engine: LxEngine, script: LxScript, platform: String,
-        info: [String: Any], track: Track, wantedQuality: String
+        info: [String: Any], track: Track, wantedQuality: String,
+        degradedChain: Bool
     ) async -> QualityAttempt {
         var attempts = 0
         var last: String?
-        let candidates = qualityCandidates(for: engine, platform: platform, wanted: wantedQuality)
+        let chain = qualityCandidates(for: engine, platform: platform, wanted: wantedQuality)
+        let candidates = degradedChain ? chain : Array(chain.prefix(1))
 
         for quality in candidates {
             if Task.isCancelled {
@@ -268,7 +282,9 @@ final class LxPlaybackService {
 
         let task = Task<LxEngine, Error> { @MainActor in
             let engine = try LxEngine(script: script)
-            _ = try await engine.load(timeout: 8)
+            // 10 秒对齐 WellMusic：有的源初始化要连拿两三个 token，8 秒
+            // 在移动网络下容易卡在边界上。
+            _ = try await engine.load(timeout: 10)
             return engine
         }
         loadingTasks[script.id] = task

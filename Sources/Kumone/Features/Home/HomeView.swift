@@ -182,12 +182,17 @@ struct HomeView: View {
             }
 
             if !model.toplists.isEmpty {
-                Shelf(title: "排行榜", seeAll: nil, rowHeight: Theme.Layout.coverShelfHeight) {
-                    ForEach(model.toplists) { toplist in
-                        NavigationLink(value: Destination.playlist(toplist.id)) {
-                            toplistCard(toplist)
+                // 卡片尺寸与新碟上架同款：按屏宽自适应（fittedShelfCardSize），
+                // 不再固定 160pt。其余样式不动。
+                GeometryReader { geometry in
+                    let size = Theme.Layout.fittedShelfCardSize(availableWidth: geometry.size.width, leadingInset: Theme.Layout.contentInset)
+                    Shelf(title: "排行榜", seeAll: nil, rowHeight: size + 36) {
+                        ForEach(model.toplists) { toplist in
+                            NavigationLink(value: Destination.playlist(toplist.id)) {
+                                toplistCard(toplist, size: size)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -356,11 +361,11 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    private func toplistCard(_ toplist: ToplistItem) -> some View {
+    private func toplistCard(_ toplist: ToplistItem, size: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomLeading) {
                 CachedAsyncImage(url: toplist.coverImgUrl?.resizedImageURL(384))
-                    .frame(width: Theme.Layout.cardSize, height: Theme.Layout.cardSize)
+                    .frame(width: size, height: size)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous))
                 LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous))
@@ -369,13 +374,13 @@ struct HomeView: View {
                     .foregroundStyle(.white.opacity(0.9))
                     .padding(8)
             }
-            .frame(width: Theme.Layout.cardSize, height: Theme.Layout.cardSize)
+            .frame(width: size, height: size)
             Text(toplist.name)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
         }
-        .frame(width: Theme.Layout.cardSize, alignment: .leading)
+        .frame(width: size, alignment: .leading)
         .contentShape(Rectangle())
     }
 

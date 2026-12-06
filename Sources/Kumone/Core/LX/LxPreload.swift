@@ -31,6 +31,8 @@ globalThis.lx_setup = (key, id, name, description, version, author, homepage, ra
     '__lx_native_call__utils_str2md5',
     '__lx_native_call__utils_aes_encrypt',
     '__lx_native_call__utils_rsa_encrypt',
+    '__lx_native_call__utils_inflate',
+    '__lx_native_call__utils_deflate',
   ]
   const nativeFuncs = {}
   for (const name of nativeFuncNames) {
@@ -439,24 +441,43 @@ globalThis.lx_setup = (key, id, name, description, version, author, homepage, ra
         }
       },
     },
-    // zlib: {
-    //   inflate(buf) {
-    //     return new Promise((resolve, reject) => {
-    //       zlib.inflate(buf, (err, data) => {
-    //         if (err) reject(new Error(err.message))
-    //         else resolve(data)
-    //       })
-    //     })
-    //   },
-    //   deflate(data) {
-    //     return new Promise((resolve, reject) => {
-    //       zlib.deflate(data, (err, buf) => {
-    //         if (err) reject(new Error(err.message))
-    //         else resolve(buf)
-    //       })
-    //     })
-    //   },
-    // }),
+    // lx.utils.zlib：加密音源（聆澜、玉宁熙这类）常用它压缩/解压接口响应
+    // 与请求体。此前整节缺失，脚本一调用就 TypeError，表现为「音源用不了」。
+    // 同步走原生块，另给 Promise 形态与 gunzip/gzip 别名，兼容各种写法。
+    zlib: {
+      inflate(buf) {
+        return new Promise((resolve, reject) => {
+          try { resolve(zlibInflateSync(buf)) } catch (e) { reject(e) }
+        })
+      },
+      deflate(data) {
+        return new Promise((resolve, reject) => {
+          try { resolve(zlibDeflateSync(data)) } catch (e) { reject(e) }
+        })
+      },
+      inflateSync(buf) { return zlibInflateSync(buf) },
+      deflateSync(data) { return zlibDeflateSync(data) },
+      gunzip(buf) { return zlibInflateSync(buf) },
+      gzip(data) { return zlibDeflateSync(data) },
+    },
+  }
+
+  // zlib 输入宽容转换：Uint8Array / ArrayBuffer 视图 / 数组 / 字符串都收。
+  function toU8(value) {
+    if (value instanceof Uint8Array) return value
+    if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+    if (Array.isArray(value)) return new Uint8Array(value)
+    if (typeof value === 'string') return new Uint8Array(stringToBytes(value))
+    return new Uint8Array()
+  }
+
+  // 与原生块传字节只能走 JSON 数组：含 >127 字节的数据经 UTF-8 转 base64
+  // 会变形，这里直接序列化字节数组，原生侧 JSON.parse 回来。
+  function zlibInflateSync(buf) {
+    return new Uint8Array(JSON.parse(nativeFuncs.utils_inflate(JSON.stringify(Array.from(toU8(buf))))))
+  }
+  function zlibDeflateSync(data) {
+    return new Uint8Array(JSON.parse(nativeFuncs.utils_deflate(JSON.stringify(Array.from(toU8(data))))))
   }
 
   globalThis.lx = {
