@@ -936,10 +936,13 @@ final class GroupLayers {
                 self.blurBakeWorkItem = nil
                 self.pendingBlurBakeKey = nil
                 guard self.root.bounds == bounds, let image else { return }
-                // There is no live blur ramp; cross-fade into the new bitmap.
+                // No cross-fade. A row is usually moving when it switches
+                // between the live tree and the baked bitmap (line changes,
+                // scale-up), and a 0.2s fade leaves the previous bitmap on
+                // screen while the text keeps moving — that is the ghost.
+                // Swap in place instead; the pixels are already equivalent.
                 CATransaction.begin(); CATransaction.setDisableActions(true)
                 defer { CATransaction.commit() }
-                self.root.add(Self.bakeTransition(), forKey: "melismakit.blurBake")
                 self.bakedBlurHidden = [self.main.root, self.backgroundWrapper]
                 self.bakedBlurHidden.forEach { $0.isHidden = true }
                 self.root.contents = image
@@ -1044,20 +1047,11 @@ final class GroupLayers {
 
     /// The cross-fade between blur states, standing in for the live filter
     /// ramp the macOS MelismaKit animates over `blurTransition`.
-    private static func bakeTransition() -> CATransition {
-        let transition = CATransition()
-        transition.type = .fade
-        transition.duration = 0.2
-        transition.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        return transition
-    }
 
     func unbakeBlur() {
         cancelPendingBlurBake()
         guard isBlurBaked else { return }
-        if root.superlayer != nil {
-            root.add(Self.bakeTransition(), forKey: "melismakit.blurBake")
-        }
+        // Same reason as the bake path: no fade while the row may be moving.
         bakedBlurHidden.forEach { $0.isHidden = false }
         bakedBlurHidden.removeAll(keepingCapacity: false)
         root.contents = nil

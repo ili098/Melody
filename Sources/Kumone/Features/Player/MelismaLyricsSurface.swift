@@ -105,6 +105,9 @@ final class MelismaLyricsModel: ObservableObject {
         // 默认值，烘焙是一次一行的同步操作，缩小预渲染范围等于把更多
         // 行堆到换句那一刻集中烘。
         config.fpsCap = 0
+        // 只放宽位图缓存，不动预渲染范围。缓存命中率低时每帧都要在主线程
+        // 重新快照一行再送去模糊，换句瞬间多行同时需要重烘就会顶到帧预算。
+        config.cacheBudgetBytes = 16 * 1024 * 1024
         baseConfiguration = config
         lyricsView.configuration = config
         lyricsView.automaticDisplayUpdates = true

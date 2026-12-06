@@ -7,6 +7,30 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.65 - 2026-12-06
+
+### Fixed
+
+- Translations are back on every line and use the same white ink as the lyric text; brightness follows the line and is capped at 0.3, so an unplayed line's translation can no longer be brighter than its own line, and the blue-grey tint from the previous build is gone.
+- The ghost during line changes is gone: a row switching between the live layer tree and its baked blur bitmap no longer cross-fades over 0.2 seconds, which left the old bitmap sliding along with the moving text.
+- Line-change frame drops: the display link follows the screen refresh rate again instead of being pinned to 60, which set a minimum of 1 and let the system throttle the motion into visible steps.
+
+### Improved
+
+- The blur bitmap cache keeps a larger budget, so a long lyric sheet re-bakes fewer rows while scrolling and line changes stay smooth.
+
+---
+
+### 修复
+
+- 翻译恢复为每行都显示，颜色回到与正文一致的白色；亮度跟随所在行并封顶 0.3，未播放行的翻译不会再比它自己的原文更亮，上一版的蓝灰色调也一并去掉。
+- 换句时的鬼影已修掉：行在实时图层和烘焙模糊位图之间切换时不再做 0.2 秒交叉淡化，那正是旧位图跟着移动文字一起滑动的来源。
+- 换句掉帧：显示链路重新跟随屏幕刷新率，不再锁 60 帧（锁帧会把最低帧率写成 1，系统反而把位移压成一段一段）。
+
+### 改进
+
+- 模糊位图缓存预算调大，长歌词滚动时重烘的行数更少，换句更顺。
+
 ## 0.3.64 - 2026-12-06
 
 ### Fixed
