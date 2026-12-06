@@ -240,18 +240,12 @@ final class GlyphLayers {
                 highlightOpacity = highlightVisible ? lifetime : 0
             } else {
                 // Dynamic rows retain the composited alpha model used by the
-                // native window surface. Translations use the configured
-                // translation ink at the row's own alpha. The fixed 0.3 (and
-                // the full-white line-timed case) made an unplayed line's
-                // translation brighter than the line it belongs to.
-                let ink = subline
-                    ? LyricsColor(
-                        config.palette.translation.red,
-                        config.palette.translation.green,
-                        config.palette.translation.blue,
-                        alpha: 1,
-                        displayP3: config.palette.translation.displayP3)
-                    : config.palette.mainActive
+                // native window surface. Translations keep the same ink as
+                // the lyric they belong to; only the alpha is capped so an
+                // unplayed line's translation can never be brighter than its
+                // own line. The old fixed 0.3 did exactly that on dim rows,
+                // and the line-timed branch drew them at full white.
+                let ink = config.palette.mainActive
                 baseColor = ink
                 highColor = ink
                 let intrinsicBase = darkAlpha
@@ -657,17 +651,14 @@ final class LineLayers {
             word.update(now:now,media:media,cursor:wordCursor,fade:fade,dark:wordDark,bright:wordBright,config:config,floatTime:config.lineTimingOnly ? -1e9 : floatTime,lineFallStartMedia:lineFallStartMedia,lineFallMultiplier:lineFallMultiplier,background:background,lifetime:wordLifetime,floatLifetime:floatLifetime,emphasisExitMedia:emphasisExitMedia,emphasisExitElapsed:exitElapsed,baseVisible:baseVisible,highlightVisible:highlightVisible,glowVisible:glowVisible,lineTimed:lineTimed,discreteOpacity:discreteOpacity,animateGradient:animateGradient)
             for glyph in word.glyphs { glyph.updateBlend(active:keepHighlight || highlightHold,config:config) }
         }
-        // 翻译 / 音译跟随所在行的明暗，并保持一档差距：未播放行的翻译必须
-        // 和它自己的原文一起变暗，否则会在暗色背景上浮成一整行白色歌词。
-        let subDark = max(0,min(1,dark*0.9))
-        let subBright = max(0,min(1,bright*0.62))
-        // 只给正在唱的这一行显示翻译。未播放行的翻译即便压暗，仍会在
-        // 当前行下方多出两行文字，看起来像「歌词提前播了」。行高照旧保留，
-        // 翻译淡入淡出，不会把版式顶动。
-        let subVisible = baseVisible
-            && (keepHighlight || highlightHold || highlightLifetime > 0.02)
+        // 翻译 / 音译始终显示（和以前一样每行都有），亮度跟随所在行但
+        // 封顶 0.3：当前行仍是熟悉的 0.3，未播放行跟着原文一起压暗，
+        // 不会出现「暗行配一条更亮的白字」。逐字高亮不参与，否则整行
+        // LRC 的翻译会被按 100% 白画出来。
+        let subDark = max(0,min(0.3,dark))
+        let subBright = max(0,min(0.3,bright))
         for subline in sublines {
-            subline.update(now:now,media:media,logicalX:0,cursor:1e9,fade:1,darkAlpha:subDark,brightAlpha:subBright,emphasis:nil,fontSize:layout.fontSize,config:config,float:0,background:background,subline:true,lifetime:highlightLifetime,baseVisible:subVisible,highlightVisible:highlightVisible && subVisible,glowVisible:false,lineTimed:!layout.isDynamic && !config.lineTimingOnly && !discrete,animateGradient:false)
+            subline.update(now:now,media:media,logicalX:0,cursor:1e9,fade:1,darkAlpha:subDark,brightAlpha:subBright,emphasis:nil,fontSize:layout.fontSize,config:config,float:0,background:background,subline:true,lifetime:highlightLifetime,baseVisible:baseVisible,highlightVisible:false,glowVisible:false,lineTimed:false,animateGradient:false)
             subline.updateBlend(active:keepHighlight || highlightHold,config:config)
         }
     }

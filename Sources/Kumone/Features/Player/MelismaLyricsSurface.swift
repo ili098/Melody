@@ -79,11 +79,11 @@ final class MelismaLyricsModel: ObservableObject {
         // 那会让夹在两句之间的短句（只有几个字）也整行发白，看起来像
         // 非当前行被选中。当前行之外一律走暗色。
         config.preserveCompletedHighlight = false
-        // 翻译只定色调：window 表面下亮度由渲染器按「所在行有多亮」算，
-        // 而且只有当前行会显示翻译。以前翻译是固定 0.3 的白（行级歌词
-        // 甚至按全白画），未播放行也会顶着一条白字，看着像歌词提前播了。
-        config.palette.translation = LyricsColor(0.82, 0.85, 0.9, alpha: 0.42)
-        config.palette.lineTimingSubInactive = LyricsColor(0.82, 0.85, 0.9, alpha: 0.4)
+        // 翻译沿用正文的墨色（mainActive，纯白），不再是偏蓝的灰调；
+        // 亮度由渲染器按所在行算并封顶 0.3——当前行还是原来的 0.3，
+        // 未播放行跟着原文一起压暗，不会反过来比原文更亮。
+        config.palette.translation = LyricsColor(1, 1, 1, alpha: 0.3)
+        config.palette.lineTimingSubInactive = LyricsColor(1, 1, 1, alpha: 0.3)
         config.motion.blurRadius = 1.0
         config.motion.maximumBlurRadius = 2.0
         // 换句时渲染器会把刚被换下的那一行「补扫」到行尾，补扫期间它仍按
