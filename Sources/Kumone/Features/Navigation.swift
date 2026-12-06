@@ -113,15 +113,8 @@ extension Array where Element == Destination {
     }
 }
 
-/// 播放页内打开的页面。包一层只为了 `.sheet(item:)` / `.fullScreenCover(item:)`
-/// 需要 `Identifiable`。
-struct PlayerRoute: Equatable, Identifiable {
-    let destination: Destination
-    var id: String { String(describing: destination) }
-}
-
-/// 一个 `Destination` 对应的页面。主窗口的导航栈和播放页内的覆盖层
-/// 共用这一份映射，避免两处各写一遍 switch 后走偏。
+/// 一个 `Destination` 对应的页面。主窗口的导航栈用这一份映射，
+/// 避免各处各写一遍 switch 后走偏。
 struct DestinationView: View {
     let destination: Destination
 

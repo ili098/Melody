@@ -28,10 +28,6 @@ public struct IOSMainWindow: View {
     @State private var lastForegroundRefresh: Date?
     @State private var showLogin = false
     @State private var showSettings = false
-    /// 播放页上盖着的歌手 / 专辑 / 歌单页。播放页开着时点这些链接
-    /// 不再先关掉播放页再 push，而是直接盖一层，关掉就回到歌里。
-    @State private var playerDestinationRoute: PlayerRoute?
-    @State private var playerDestinationPath: [Destination] = []
     @State private var homePath: [Destination] = []
     @State private var explorePath: [Destination] = []
     @State private var fmPath: [Destination] = []
@@ -135,17 +131,6 @@ public struct IOSMainWindow: View {
             }
             .animation(.spring(duration: 0.3), value: toasts.current)
             .animation(.spring(duration: 0.35), value: player.hasCurrentTrack)
-            // 播放页关掉时顺手收起它上面盖着的那一层，下次拉起来不会
-            // 顶着上次的歌手页。
-            .onChange(of: player.showNowPlaying) { _, isShowing in
-                if !isShowing {
-                    playerDestinationRoute = nil
-                    playerDestinationPath = []
-                }
-            }
-            .onChange(of: playerDestinationRoute) { _, route in
-                if route == nil { playerDestinationPath = [] }
-            }
     }
 
     @ViewBuilder
@@ -235,10 +220,6 @@ public struct IOSMainWindow: View {
                 .environmentObject(player)
                 .environmentObject(account)
                 .environmentObject(settings)
-                // 盖在播放页上，而不是关掉播放页再 push。
-                .fullScreenCover(item: $playerDestinationRoute) { route in
-                    playerDestinationCover(route)
-                }
         }
         .modifier(NowPlayingLoginPresenter())
         // A fullScreenCover sits above the root toast overlay, so re-host the
@@ -361,14 +342,7 @@ public struct IOSMainWindow: View {
     }
 
     private func openDestination(_ destination: Destination) {
-        // 播放页开着时不要把它关掉：直接在播放页上盖一层目标页面。
-        // 以前这里无条件 `showNowPlaying = false`，所以点歌手名 / 专辑
-        // 会先退回主界面再 push，想回歌里得重新把播放页拉起来。
-        if player.showNowPlaying {
-            playerDestinationRoute = PlayerRoute(destination: destination)
-            return
-        }
-
+        player.showNowPlaying = false
         if UIDevice.current.userInterfaceIdiom == .pad {
             iPadPath.appendIfNotCurrent(destination)
             return
@@ -378,32 +352,6 @@ public struct IOSMainWindow: View {
         var destinations = path.wrappedValue
         destinations.appendIfNotCurrent(destination)
         path.wrappedValue = destinations
-    }
-
-    /// 覆盖在播放页上的目标页面：自带导航栈，里面的歌手 / 专辑还能继续往下点，
-    /// 关掉这层就回到播放页，播放不中断。
-    @ViewBuilder
-    private func playerDestinationCover(_ route: PlayerRoute) -> some View {
-        NavigationStack(path: $playerDestinationPath) {
-            DestinationView(destination: route.destination)
-                .appDestinations()
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            playerDestinationPath = []
-                            playerDestinationRoute = nil
-                        } label: {
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 15, weight: .semibold))
-                        }
-                        .accessibilityLabel("返回播放页")
-                    }
-                }
-        }
-        // 这一层里不能再走主窗口的跳转：那会关掉播放页再 push 到外层。
-        .environment(\.openDestination, { destination in
-            playerDestinationPath.appendIfNotCurrent(destination)
-        })
     }
 
     @ViewBuilder
