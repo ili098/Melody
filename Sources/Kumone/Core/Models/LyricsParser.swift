@@ -335,6 +335,10 @@ enum LyricsParser {
     private static func appendMissingLines(_ full: ParsedLyrics, into partial: inout ParsedLyrics) {
         let existing = partial.lines
         guard !existing.isEmpty, !full.lines.isEmpty else { return }
+        // 两个格式的时间轴未必同源：不少歌的 lrc 带自己的 offset，拿它的
+        // 绝对时间去补 yrc 的后半段，补进来的整段会和逐字部分错开半拍。
+        // 用两边文字相同的行估一个中位偏差，把补的行对齐到 yrc 的基准。
+        let shift = lrcShift(full: full.lines, yrc: existing)
         var nextNegativeID = -1
         var extra: [LyricLine] = []
         for line in full.lines {
@@ -351,8 +355,8 @@ enum LyricsParser {
             }) { continue }
             extra.append(LyricLine(
                 id: nextNegativeID,
-                time: line.time,
-                end: line.end,
+                time: max(0, line.time - shift),
+                end: max(0, line.end - shift),
                 text: line.text,
                 translation: line.translation,
                 romaji: line.romaji,
@@ -362,6 +366,27 @@ enum LyricsParser {
         }
         guard !extra.isEmpty else { return }
         partial.lines = (existing + extra).sorted { $0.time < $1.time }
+    }
+
+    /// 用文本相同的行估算 lrc 相对 yrc 的整体偏移。样本太少、或者偏差
+    /// 大到不像「同一份歌词错了个基准」时返回 0，宁可不移。
+    private static func lrcShift(full: [LyricLine], yrc: [LyricLine]) -> TimeInterval {
+        var deltas: [TimeInterval] = []
+        for line in full {
+            let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard text.count >= 2 else { continue }
+            if let match = yrc.first(where: {
+                $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text
+            }) {
+                deltas.append(line.time - match.time)
+            }
+            if deltas.count >= 60 { break }
+        }
+        guard deltas.count >= 3 else { return 0 }
+        deltas.sort()
+        let median = deltas[deltas.count / 2]
+        guard abs(median) > 0.12, abs(median) < 2.0 else { return 0 }
+        return median
     }
 
     /// 把歌词行还原成标准 LRC，供 AutoMix 的歌词时序和离线缓存使用。
@@ -374,8 +399,25 @@ enum LyricsParser {
         }.joined(separator: "\n")
     }
 
+    /// LRC 头部的 `[offset:毫秒]`。正数让歌词提前，负数延后。
+    private static func lrcOffset(in text: String) -> TimeInterval {
+        let tag = #/\[offset:\s*([+-]?\d+)\s*\]/#
+        guard let match = text.firstMatch(of: tag),
+              let milliseconds = Double(match.output.1)
+        else { return 0 }
+        return milliseconds / 1000
+    }
+
     private static func lineLevelLines(from content: String, isInstrumental: inout Bool) -> [LyricLine] {
         var main = parseLRC(content)
+
+        // LRC 的 `[offset:+/-毫秒]`：正值表示歌词提前显示，整个时间轴要
+        // 一起减掉。以前完全没读这个标签，凡是带 offset 的歌词都会整体
+        // 偏一首歌——逐字和逐行都会出现「人声和字错开半拍」。
+        let offset = lrcOffset(in: content)
+        if offset != 0 {
+            main = main.map { (time: max(0, $0.time - offset), text: $0.text) }
+        }
 
         // Instrumental marker handling (mirrors YesPlayMusic).
         let instrumentalMarker = "纯音乐，请欣赏"

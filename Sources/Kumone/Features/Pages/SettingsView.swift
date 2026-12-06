@@ -122,6 +122,10 @@ struct SettingsView: View {
                 }
                 #if os(iOS)
                 Toggle("预加载下一首", isOn: $settings.preloadsNextTrack)
+                Toggle("启动时自动播放", isOn: $settings.autoPlayOnLaunch)
+                Text("打开后，启动时恢复上次退出前的歌曲与播放列表，并重新向音源获取播放地址")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 NavigationLink(value: SettingsPage.soundEffects) {
                     HStack {
                         Text("音效")
@@ -160,9 +164,45 @@ struct SettingsView: View {
                     Text(NowPlayingMode.classic.displayName).tag(NowPlayingMode.classic)
                 }
                 #else
-                Picker("播放页模式", selection: $settings.nowPlayingMode) {
-                    ForEach(NowPlayingMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
+                // iPhone 只保留两种真正不同的播放页：黑胶（封面为主）与
+                // 沉浸（歌词/大封面）。经典和简洁跟黑胶共用大部分版面，
+                // 四个选项只会让人反复试。
+                Picker("播放页模式", selection: Binding(
+                    get: { settings.nowPlayingMode == .vinyl ? .vinyl : .immersive },
+                    set: { settings.nowPlayingMode = $0 }
+                )) {
+                    Text(NowPlayingMode.vinyl.displayName).tag(NowPlayingMode.vinyl)
+                    Text(NowPlayingMode.immersive.displayName).tag(NowPlayingMode.immersive)
+                }
+                if settings.nowPlayingMode == .immersive {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("大封面位置")
+                            Spacer(minLength: 0)
+                            Text(Self.artworkOffsetLabel(settings.immersiveArtworkOffset))
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Slider(
+                            value: $settings.immersiveArtworkOffset,
+                            in: SettingsManager.immersiveArtworkOffsetRange
+                        )
+                        Text("也可以在播放页上下拖动封面直接调整")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("底部控制栏位置")
+                            Spacer(minLength: 0)
+                            Text(Self.controlsOffsetLabel(settings.immersiveControlsOffset))
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Slider(
+                            value: $settings.immersiveControlsOffset,
+                            in: SettingsManager.immersiveControlsOffsetRange
+                        )
                     }
                 }
                 Picker("横屏播放页样式", selection: $settings.landscapeNowPlayingStyle) {
@@ -392,6 +432,17 @@ struct SettingsView: View {
             return "Kumone, version \(appVersion), build \(build)"
         }
         return "Kumone, version \(appVersion)"
+    }
+
+    private static func artworkOffsetLabel(_ value: Double) -> String {
+        if abs(value) < 1 { return "居中" }
+        return value < 0 ? "上移 \(Int(-value.rounded()))" : "下移 \(Int(value.rounded()))"
+    }
+
+    private static func controlsOffsetLabel(_ value: Double) -> String {
+        let delta = value - SettingsManager.immersiveControlsDefaultOffset
+        if abs(delta) < 1 { return "默认" }
+        return delta < 0 ? "上移 \(Int(-delta.rounded()))" : "下移 \(Int(delta.rounded()))"
     }
 
 }

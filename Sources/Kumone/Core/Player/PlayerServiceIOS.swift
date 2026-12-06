@@ -1987,6 +1987,11 @@ final class PlayerService: ObservableObject {
                 lyricsTask = Task {
                     await loadLyrics(for: session.currentTrack, generation: generation)
                 }
+                // 启动续播：队列与歌曲已经恢复，重新向音源要一次全新的
+                // 播放地址（旧直链几乎肯定过期），从上次的位置接着放。
+                if SettingsManager.shared.autoPlayOnLaunch {
+                    startPlaying(session.currentTrack, resumeAt: session.progress)
+                }
             } catch { ToastCenter.shared.show(error.localizedDescription) }
             return
         }

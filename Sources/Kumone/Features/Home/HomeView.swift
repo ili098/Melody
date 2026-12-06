@@ -408,7 +408,7 @@ struct FeatureCard: View {
         ZStack(alignment: .bottomLeading) {
             if let coverURL {
                 CachedAsyncImage(url: coverURL)
-                    .frame(width: 230, height: 132)
+                    .frame(width: 250, height: 142)
                 LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.68)],
                                startPoint: .top, endPoint: .bottom)
             } else {
@@ -441,7 +441,7 @@ struct FeatureCard: View {
             .padding(14)
             .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
         }
-        .frame(width: 230, height: 132)
+        .frame(width: 250, height: 142)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)

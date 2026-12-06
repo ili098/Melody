@@ -312,7 +312,12 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         self.document = document
         groups.forEach { $0.teardown() }; groups.removeAll()
         rebuildTimeline(); interaction.resume(); gapIdentity = nil; gapLastMedia = -Double.infinity; lastFocus = -1
-        pendingEntryAnimation = .load
+        // 中途安装（歌曲已经在放，比如从主界面点进播放页）不放入场动画：
+        // 行从屏幕下方升起来，当前句会被推到视口外，等弹簧落定才回来，
+        // 看起来就是「没有滚动到正在播放的那一句」。直接定位到当前句。
+        let startsMidway = time > 0.5
+        pendingEntryAnimation = startsMidway ? nil : .load
+        if startsMidway { pendingSeekMotion = .immediate }
         runningEntryAnimation = nil
         entryAnimationHandoffUntil = 0
         clock.synchronize(time:time,playing:playing,host:hostTime,force:true)

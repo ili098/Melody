@@ -135,6 +135,8 @@ final class SettingsManager: ObservableObject {
         static let lyricsFontWeight = "settings.lyricsFontWeight"
         static let lyricsHorizontalInset = "settings.lyricsHorizontalInset"
         static let immersiveControlsOffset = "settings.immersiveControlsOffset"
+        static let immersiveArtworkOffset = "settings.immersiveArtworkOffset"
+        static let autoPlayOnLaunch = "settings.autoPlayOnLaunch"
         static let showsCompactLyrics = "settings.showsCompactLyrics"
         static let showsVipBadge = "settings.showsVipBadge"
         static let volume = "settings.volume"
@@ -312,6 +314,11 @@ final class SettingsManager: ObservableObject {
     /// 0 = 默认贴底。只移动控制栏本身，不改变它的高度或字号。
     /// 上限 56：再往下最下面一排按钮就压到 Home Indicator 上了。
     static let immersiveControlsOffsetRange: ClosedRange<Double> = -90...56
+    /// 沉浸页大封面的上下位置，单位 pt。负值往上、正值往下。
+    /// 只移动封面本身，歌词小窗和底部控制栏不跟着动。
+    static let immersiveArtworkOffsetRange: ClosedRange<Double> = -120...120
+    /// 控制栏的默认位置：比贴底再往下 18pt，按钮不再悬在半空。
+    static let immersiveControlsDefaultOffset: Double = 18
 
     /// 歌词页字号（pt）。只作用于整页歌词；大封面下的歌词窗固定 17pt。
     @Published var lyricsFontSize: Double {
@@ -374,6 +381,28 @@ final class SettingsManager: ObservableObject {
             }
             UserDefaults.standard.set(clamped, forKey: Keys.immersiveControlsOffset)
         }
+    }
+
+    /// 沉浸页大封面的上下位置。正数往下、负数往上；只在竖屏大封面
+    /// 状态下生效，进入歌词页后由顶部的小封面接管。
+    @Published var immersiveArtworkOffset: Double {
+        didSet {
+            let clamped = min(
+                max(immersiveArtworkOffset, Self.immersiveArtworkOffsetRange.lowerBound),
+                Self.immersiveArtworkOffsetRange.upperBound
+            )
+            guard clamped == immersiveArtworkOffset else {
+                immersiveArtworkOffset = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Keys.immersiveArtworkOffset)
+        }
+    }
+
+    /// 启动后自动续播上一次退出时的歌曲与队列，并向音源重新取一次
+    /// 播放地址。默认关闭：打开软件就出声对很多人是打扰。
+    @Published var autoPlayOnLaunch: Bool {
+        didSet { UserDefaults.standard.set(autoPlayOnLaunch, forKey: Keys.autoPlayOnLaunch) }
     }
 
     /// 大封面（竖屏沉浸页）下方那条歌词窗是否显示。关掉只是不再渲染歌词，
@@ -592,10 +621,20 @@ final class SettingsManager: ObservableObject {
         lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 27
         lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.6
         lyricsHorizontalInset = defaults.object(forKey: Keys.lyricsHorizontalInset) as? Double ?? 0
-        let savedOffset = defaults.object(forKey: Keys.immersiveControlsOffset) as? Double ?? 0
+        let savedOffset = defaults.object(forKey: Keys.immersiveControlsOffset) as? Double
+        // 旧版默认 0（贴底、按钮悬空）。没有存过、或仍是旧默认值的，
+        // 一律挪到新的默认位置；手动调过的保持不动。
+        let controlsOffset = (savedOffset == nil || savedOffset == 0)
+            ? Self.immersiveControlsDefaultOffset
+            : (savedOffset ?? Self.immersiveControlsDefaultOffset)
         immersiveControlsOffset = min(
-            max(savedOffset, Self.immersiveControlsOffsetRange.lowerBound),
+            max(controlsOffset, Self.immersiveControlsOffsetRange.lowerBound),
             Self.immersiveControlsOffsetRange.upperBound)
+        let savedArtworkOffset = defaults.object(forKey: Keys.immersiveArtworkOffset) as? Double ?? 0
+        immersiveArtworkOffset = min(
+            max(savedArtworkOffset, Self.immersiveArtworkOffsetRange.lowerBound),
+            Self.immersiveArtworkOffsetRange.upperBound)
+        autoPlayOnLaunch = defaults.object(forKey: Keys.autoPlayOnLaunch) as? Bool ?? false
         // 旧的「高度倍率」已废除，清掉遗留值，免得下次误读。
         defaults.removeObject(forKey: "settings.immersiveControlsHeight")
         showsCompactLyrics = defaults.object(forKey: Keys.showsCompactLyrics) as? Bool ?? true

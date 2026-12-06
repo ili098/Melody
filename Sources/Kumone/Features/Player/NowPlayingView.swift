@@ -37,6 +37,8 @@ struct NowPlayingView: View {
     @State private var showsVolumeControl = false
     /// 沉浸页大封面左右拖动时的水平位移，松手回弹。
     @State private var artworkSwipeOffset: CGFloat = 0
+    /// 上下拖动封面时的起手位置，松手后清空。
+    @State private var artworkDragStart: Double?
     #endif
 
     var body: some View {
@@ -152,11 +154,13 @@ struct NowPlayingView: View {
         #endif
         #if os(iOS)
         .onAppear {
-            showLyricsOnMobile = settings.nowPlayingMode == .immersive
+            // 进播放页先给大封面：沉浸模式的主角是封面，用户想看歌词
+            // 再点一下（或上滑）进去。以前一进来就是歌词，等于跳过了封面。
+            showLyricsOnMobile = false
             showQueueOnMobile = false
         }
         .onChange(of: settings.nowPlayingMode) { _ in
-            showLyricsOnMobile = settings.nowPlayingMode == .immersive
+            showLyricsOnMobile = false
             showQueueOnMobile = false
         }
         .onChange(of: player.currentTrack?.id) { _ in
@@ -719,13 +723,7 @@ struct NowPlayingView: View {
             CompactTrackHeader(
                 showsExpandedArtwork: showsExpandedArtwork,
                 onOpenDestination: onOpenDestination,
-                onTapArtwork: collapseImmersiveArtwork,
-                controlsOffsetText: controlsOffsetLabel,
-                onAdjustControls: {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        showsControlsTuner = true
-                    }
-                }
+                onTapArtwork: collapseImmersiveArtwork
             )
             .padding(.bottom, 14)
 
@@ -822,8 +820,9 @@ struct NowPlayingView: View {
     }
 
     /// 控制栏位置读数：「默认」「上移 20」「下移 35」。
+    /// 基准是设置里的默认下移量，不是 0——0 只是坐标系原点。
     private var controlsOffsetLabel: String {
-        let value = settings.immersiveControlsOffset
+        let value = settings.immersiveControlsOffset - SettingsManager.immersiveControlsDefaultOffset
         if abs(value) < 1 { return "默认" }
         return value < 0 ? "上移 \(Int(-value.rounded()))" : "下移 \(Int(value.rounded()))"
     }
@@ -858,11 +857,11 @@ struct NowPlayingView: View {
             }
             HStack {
                 Button("复位") {
-                    settings.immersiveControlsOffset = 0
+                    settings.immersiveControlsOffset = SettingsManager.immersiveControlsDefaultOffset
                 }
                 .font(.caption)
                 Spacer(minLength: 0)
-                Text("0 为默认贴底位置")
+                Text("默认即为推荐位置")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.5))
             }
@@ -903,10 +902,12 @@ struct NowPlayingView: View {
             Spacer(minLength: 12)
             Color.clear
                 .frame(width: artworkDimension, height: artworkDimension)
+                // 用户可以把封面往上/往下挪一点，给下方歌词窗腾位置。
+                .offset(y: CGFloat(settings.immersiveArtworkOffset))
                 // 封面本体画在上面那层 matched-geometry overlay 里（不接收点击），
-                // 手势只能挂在这块同尺寸的占位上：左右滑切歌，上下滑不受影响。
+                // 手势只能挂在这块同尺寸的占位上：左右滑切歌，上下拖调位置。
                 .contentShape(Rectangle())
-                .gesture(artworkSwipeGesture(width: artworkDimension))
+                .gesture(artworkGesture(width: artworkDimension))
                 .anchorPreference(
                     key: ImmersiveArtworkFramePreferenceKey.self,
                     value: .bounds
@@ -922,26 +923,42 @@ struct NowPlayingView: View {
         }
     }
 
-    /// 大封面左右滑动切歌：横向拖动时封面跟着手指走，松手超过阈值就换歌。
-    /// 竖向拖动直接忽略，交给页面本身的手势。
-    private func artworkSwipeGesture(width: CGFloat) -> some Gesture {
+    /// 大封面手势：左右拖动切歌，上下拖动调整封面位置。
+    ///
+    /// 横向：封面跟着手指走，松手超过阈值就换歌，否则回弹。
+    /// 纵向：直接改 `immersiveArtworkOffset`，松手留在用户放下的位置；
+    /// 上下范围由设置里的闭区间夹住，不会把封面拖出屏幕。
+    private func artworkGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
                 let dx = value.translation.width
-                guard abs(dx) > abs(value.translation.height) else { return }
-                artworkSwipeOffset = dx
+                let dy = value.translation.height
+                if abs(dx) > abs(dy) {
+                    artworkSwipeOffset = dx
+                    return
+                }
+                if artworkDragStart == nil {
+                    artworkDragStart = settings.immersiveArtworkOffset
+                }
+                if let start = artworkDragStart {
+                    settings.immersiveArtworkOffset = start + Double(dy)
+                }
             }
             .onEnded { value in
                 let dx = value.translation.width
-                let isHorizontal = abs(dx) > abs(value.translation.height)
-                let threshold = max(56, width * 0.22)
-                if isHorizontal, abs(dx) > threshold {
-                    if dx < 0 {
-                        player.next()
-                    } else {
-                        player.previous()
+                let dy = value.translation.height
+                let isHorizontal = abs(dx) > abs(dy)
+                if isHorizontal {
+                    let threshold = max(56, width * 0.22)
+                    if abs(dx) > threshold {
+                        if dx < 0 {
+                            player.next()
+                        } else {
+                            player.previous()
+                        }
                     }
                 }
+                artworkDragStart = nil
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
                     artworkSwipeOffset = 0
                 }
@@ -1446,7 +1463,10 @@ struct NowPlayingView: View {
                         .padding(.top, 52)
                         .transition(.opacity)
                 } else if hasLyricsColumn {
-                    lyricsColumn
+                    // 和「沉浸歌词」横屏、以及竖屏播放页用同一块 MelismaKit
+                    // 面板：同样的字号曲线、同样的弹簧滚动和逐字扫光。
+                    // 以前这里自绘列表，横过来像换了个播放器。
+                    IOSImmersiveLyricsColumn(horizontal: true)
                         .transition(.opacity)
                 } else {
                     Text("暂无歌词")
@@ -1790,8 +1810,10 @@ private enum ImmersiveArtworkTransition {
         1,
         duration: 0.42
     )
-    static let compactArtworkDimension: CGFloat = 62
-    static let compactHeaderSpacing: CGFloat = 13
+    /// 进入歌词页后左上角那张封面。以前 62pt，缩得太小、跟标题挤在一起；
+    /// 84pt 既留出呼吸感，也不至于把顶部撑高。
+    static let compactArtworkDimension: CGFloat = 84
+    static let compactHeaderSpacing: CGFloat = 14
     static let expandedMetadataOffset = -(
         compactArtworkDimension + compactHeaderSpacing
     )
@@ -1816,7 +1838,6 @@ private struct ImmersiveArtworkFramePreferenceKey: PreferenceKey {
 private struct CompactTrackHeader: View {
     @EnvironmentObject private var player: PlayerService
     @EnvironmentObject private var account: AccountStore
-    @ObservedObject private var settings = SettingsManager.shared
     @State private var showAddToPlaylist = false
     @State private var commentsTrack: Track?
     @State private var showPlaybackInfo = false
@@ -1827,9 +1848,6 @@ private struct CompactTrackHeader: View {
     /// artwork). The real image floats above this placeholder with hit-testing
     /// disabled, so taps land here.
     var onTapArtwork: (() -> Void)? = nil
-    /// 控制栏调节只属于沉浸页；不传时菜单里不出现这一项。
-    var controlsOffsetText: String = ""
-    var onAdjustControls: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: ImmersiveArtworkTransition.compactHeaderSpacing) {
@@ -1911,33 +1929,7 @@ private struct CompactTrackHeader: View {
 
                         #if os(iOS)
                         SleepTimerMenu(player: player)
-
-                        Divider()
                         #endif
-
-                        #if os(iOS)
-                        if let onAdjustControls {
-                            Button {
-                                onAdjustControls()
-                            } label: {
-                                Label(
-                                    "调整控制栏位置 · \(controlsOffsetText)",
-                                    systemImage: "arrow.up.and.down"
-                                )
-                            }
-                        }
-                        #endif
-
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.22)) {
-                                settings.showsCompactLyrics.toggle()
-                            }
-                        } label: {
-                            Label(
-                                settings.showsCompactLyrics ? "隐藏大封面歌词" : "显示大封面歌词",
-                                systemImage: settings.showsCompactLyrics ? "eye.slash" : "eye"
-                            )
-                        }
 
                         Divider()
 
