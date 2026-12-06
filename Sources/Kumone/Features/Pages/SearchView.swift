@@ -13,8 +13,8 @@ final class SearchViewModel: ObservableObject {
     }
 
     var query: String
-    /// 搜索结果默认只看单曲。分段控制暂时不展示，Tab 枚举与多栏目
-    /// 加载逻辑都保留着，后面要恢复只需把入口放回来。
+    /// 进来先看单曲。分段控制里已经没有「综合」入口，`.all` 的聚合
+    /// 加载分支保留着，只是没有任何 UI 能切过去。
     @Published var tab: Tab = .songs
     @Published var songs: [Track] = []
     @Published var artists: [ArtistSummary] = []
@@ -129,6 +129,11 @@ struct SearchView: View {
             }
         }
         #endif
+        #if os(iOS)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            pinnedTabPicker
+        }
+        #endif
         .navigationTitle(searchText.isEmpty ? "搜索" : String(localized: "搜索：\(searchText)"))
         .task(id: model.tab) {
             await model.load(tab: model.tab)
@@ -141,6 +146,9 @@ struct SearchView: View {
         if model.tab == .songs, !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
             TrackListScrollView(trackIDs: model.songs.map(\.id)) {
                 VStack(spacing: 20) {
+                    tabPicker
+                        .padding(.horizontal, Theme.Layout.contentInset)
+                        .padding(.top, 12)
                     if model.isLoading && currentEmpty {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 300)
                     }
@@ -163,6 +171,12 @@ struct SearchView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
+                    #if os(macOS)
+                    tabPicker
+                        .padding(.horizontal, Theme.Layout.contentInset)
+                        .padding(.top, 12)
+                    #endif
+
                     if model.isLoading && currentEmpty {
                         ProgressView()
                             .frame(maxWidth: .infinity, minHeight: 300)
@@ -177,10 +191,11 @@ struct SearchView: View {
         }
     }
 
-    /// 分段控制的入口先留在代码里，但不再挂到界面上：搜索结果固定看单曲。
+    /// 分段控制。「综合」不再出现，只留单曲/歌手/专辑/歌单；
+    /// `Tab.all` 与它的聚合加载分支原样保留，只是没有入口能切过去。
     private var tabPicker: some View {
         Picker("", selection: $model.tab) {
-            ForEach(SearchViewModel.Tab.allCases) { tab in
+            ForEach(SearchViewModel.Tab.allCases.filter { $0 != .all }) { tab in
                 Text(LocalizedStringKey(tab.rawValue)).tag(tab)
             }
         }
@@ -188,10 +203,11 @@ struct SearchView: View {
         .labelsHidden()
     }
 
-    /// 搜索框下面那条固定的分段控制，当前不挂到界面上。
+    /// 搜索框下面那条固定的分段控制。
     ///
-    /// 原来放在 `safeAreaInset(.top)` 里。要恢复时直接把它放回 body 即可，
-    /// 系统 `.segmented` 在 iOS 26 上本身就是液态玻璃胶囊。
+    /// 系统 `.segmented` 在 iOS 26 上本身就是液态玻璃胶囊，外面不要再包
+    /// 玻璃材质，否则会出现「方角壳 + 胶囊芯」的双层错位。
+    /// 放在 `safeAreaInset(.top)` 里，滚动时不再跟着结果列表一起滚走。
     @ViewBuilder
     private var pinnedTabPicker: some View {
         if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
