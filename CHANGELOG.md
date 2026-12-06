@@ -7,6 +7,20 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.82 - 2026-12-06
+
+### Changed
+
+- On iOS, opening an artist or album from the now-playing page pushes it inside the player's own navigation stack again: the page slides over the player (which looks like the player closed), and Back returns to the player with playback untouched. Pages opened inside that stack keep navigating there instead of jumping to the main window.
+
+---
+
+### 变更
+
+- iOS 播放页点歌手/专辑改回「播放页内 push」：新页面盖在播放页上（看起来像关掉了），返回一步回到播放页，播放不中断；进入后再点别的跳转也留在播放页的导航栈里。
+
+---
+
 ## 0.3.81 - 2026-12-06
 
 ### Changed

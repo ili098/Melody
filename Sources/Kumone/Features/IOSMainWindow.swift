@@ -34,6 +34,10 @@ public struct IOSMainWindow: View {
     @State private var searchPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
     @State private var iPadPath: [Destination] = []
+    /// 播放页自己的导航路径：点歌手/专辑时在播放页内 push，退出播放页时才
+    /// 清空。这样播放页看起来被新页面盖住（像关闭了），返回一步又回到
+    /// 播放页，播放不中断。
+    @State private var playerNavPath: [Destination] = []
 
     public init() {}
 
@@ -216,10 +220,18 @@ public struct IOSMainWindow: View {
             usesSystemInteractiveDismissal: usesSystemInteractiveDismissal,
             dismissAnimation: nil
         ) {
-            NowPlayingView(onOpenDestination: openDestination)
-                .environmentObject(player)
-                .environmentObject(account)
-                .environmentObject(settings)
+            NavigationStack(path: $playerNavPath) {
+                NowPlayingView(onOpenDestination: openDestinationInPlayer)
+                    .environmentObject(player)
+                    .environmentObject(account)
+                    .environmentObject(settings)
+                    // 栈内页面（歌手/专辑）里再点别的跳转，也要留在播放页
+                    // 的导航里，不能把播放页关掉跳去主窗口。
+                    .environment(\.openDestination, openDestinationInPlayer)
+                    .appDestinations()
+            }
+            // 播放页真正关闭时清空内部导航，下次打开是干净的。
+            .onDisappear { playerNavPath.removeAll() }
         }
         .modifier(NowPlayingLoginPresenter())
         // A fullScreenCover sits above the root toast overlay, so re-host the
@@ -352,6 +364,12 @@ public struct IOSMainWindow: View {
         var destinations = path.wrappedValue
         destinations.appendIfNotCurrent(destination)
         path.wrappedValue = destinations
+    }
+
+    /// 播放页内部导航：不退出播放页，直接在它自己的 NavigationStack 里 push。
+    /// 返回时回到播放页，而不是主窗口列表。
+    private func openDestinationInPlayer(_ destination: Destination) {
+        playerNavPath.appendIfNotCurrent(destination)
     }
 
     @ViewBuilder
