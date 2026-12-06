@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Immersive full-window now-playing page: artwork-tinted gradient backdrop,
 /// large artwork on the left, big synced lyrics on the right.
@@ -905,10 +906,10 @@ struct NowPlayingView: View {
             .accessibilityIdentifier("immersiveSecondaryControls")
         }
         .padding(.top, 14)
-        // 页面忽略了安全区。留 2pt 正好压住 Home Indicator 上方那点空隙：
+        // 页面忽略了安全区。留出 16pt 正好压住 Home Indicator 上方那点空隙：
         // 再多留就会像悬在半空，再少就会被指示条切到。
-        // 这里是从 10 再往下挪 8pt，整排按钮（含最下面五个）一起下移。
-        .padding(.bottom, 2)
+        // 从 2 加到 16，整条控制栏（进度条 / 播放键 / 最下面五个按钮）一起上移。
+        .padding(.bottom, 16)
         // 控制栏先拿高度：歌词那层再怎么长也不能把它挤出屏幕。
         .layoutPriority(1)
         .accessibilityIdentifier("immersiveControls")
@@ -2208,6 +2209,8 @@ private struct Triangle: Shape {
 
 private struct CompactQueueContent: View {
     @EnvironmentObject private var player: PlayerService
+    /// 长按拖动时被拿起的那一行（`upcomingTracks` 的下标）。
+    @State private var draggingIndex: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -2269,13 +2272,41 @@ private struct CompactQueueContent: View {
                             Array(player.upcomingTracks.prefix(100).enumerated()),
                             id: \.offset
                         ) { index, track in
+                            #if os(iOS)
                             CompactQueueRow(track: track, upcomingIndex: index)
+                                // 长按拿起、拖到别的行上即时换位；插播行
+                                // （playNextList）不参与，位置钉住。
+                                .opacity(draggingIndex == index ? 0.55 : 1)
+                                .onDrag {
+                                    draggingIndex = index
+                                    return NSItemProvider(object: "\(track.id)" as NSString)
+                                }
+                                .onDrop(
+                                    of: [.text],
+                                    delegate: QueueReorderDrop(
+                                        index: index,
+                                        pinnedCount: player.playNextList.count,
+                                        dragging: $draggingIndex,
+                                        move: { from, to in
+                                            player.moveUpcomingTracks(
+                                                fromOffsets: IndexSet(integer: from),
+                                                toOffset: to > from ? to + 1 : to)
+                                        }))
+                            #else
+                            CompactQueueRow(track: track, upcomingIndex: index)
+                            #endif
                         }
                     }
                 }
                 .mask(
+                    // 只在最后几十点收掉：默认三色停靠点会把整个下半屏都
+                    // 淡进去，最后一首看起来像被切掉一大块。
                     LinearGradient(
-                        colors: [.black, .black, .clear],
+                        stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: 0.84),
+                            .init(color: .clear, location: 1),
+                        ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -2283,6 +2314,9 @@ private struct CompactQueueContent: View {
             }
         }
         .padding(.top, 6)
+        // 松手在行与行之外（标题、空白处）时，行自己收不到 performDrop，
+        // 这里兜底把拖动态清掉，免得某一首一直半透明。
+        .onDrop(of: [.text], delegate: QueueDropReset(dragging: $draggingIndex))
     }
 
     private func modeButton(
@@ -2311,6 +2345,46 @@ private struct CompactQueueContent: View {
             player.toggleShuffle()
         }
         player.repeatMode = .off
+    }
+}
+
+/// 沉浸页歌曲列表的拖放排序：拖到哪一行，就把手里那首插到那一行的位置。
+/// 用 `DropDelegate` 而不是只在松手时处理，行与行之间一交叉就换位，
+/// 手感跟系统列表一致。
+private struct QueueReorderDrop: DropDelegate {
+    let index: Int
+    let pinnedCount: Int
+    @Binding var dragging: Int?
+    let move: (Int, Int) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let from = dragging else { return }
+        guard from != index, from >= pinnedCount, index >= pinnedCount else { return }
+        move(from, index)
+        dragging = index
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragging = nil
+        return true
+    }
+}
+
+/// 拖到列表空白处松手时清掉拖动态。
+private struct QueueDropReset: DropDelegate {
+    @Binding var dragging: Int?
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragging = nil
+        return true
     }
 }
 

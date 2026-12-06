@@ -448,8 +448,11 @@ struct MelismaLyricsSurface: View {
                         stops: [
                             .init(color: .clear, location: 0),
                             .init(color: .black, location: 0.08),
-                            .init(color: .black, location: 0.90),
-                            .init(color: .clear, location: 1),
+                            // 底部渐隐整体上移：原来 0.90 才开始淡出，最后一行
+                            // 会一直顶到控制栏边缘。提前到 0.86，并在 0.97
+                            // 收干净，视觉上歌词区底部抬高了一截。
+                            .init(color: .black, location: 0.86),
+                            .init(color: .clear, location: 0.97),
                         ],
                         startPoint: .top,
                         endPoint: .bottom

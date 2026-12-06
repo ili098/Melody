@@ -7,6 +7,42 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.67 - 2026-12-06
+
+### Added
+
+- The immersive song list reorders on a long press: lift a row, drag it over another, and the queue follows. Inserted "play next" rows stay pinned at the top.
+- Artist and album links on the now-playing page open on top of the player instead of closing it and pushing the page back in the main window.
+
+### Fixed
+
+- Some inactive lyric rows sat a shade whiter than their neighbours and snapped back to the normal tone on the next line change. A blurred row is baked from a bitmap, and the bake used to happen while the row was still fading down — freezing the ink mid-fade. Baking now waits for the fade to settle.
+- Removed the explanatory caption under Settings → 启动时自动播放.
+
+### Improved
+
+- The immersive control bar sits 14pt higher, clear of the home indicator.
+- The lyrics page fades out higher up, so the last line no longer runs into the control bar.
+- The fade at the bottom of the immersive queue list only covers the last stretch; the final row is no longer half eaten.
+
+---
+
+### 新增
+
+- 沉浸模式歌曲列表支持长按拖动排序：按住拖动，拖到哪一行就插到那一行，队列跟着变；插播的「下一首播放」固定在顶部不参与。
+- 播放页里点歌手名或专辑，直接在播放页上打开对应页面，关掉就回到播放页，不再退出播放页跑到主窗口里打开。
+
+### 修复
+
+- 非当前歌词偶尔比旁边几行白一点、换句时又突然变回正常色：模糊行是用位图烘焙的，而烘焙以前会发生在一行刚开始落暗的中间态，把当时的墨色整块拍死。现在等暗度收敛后才烘焙。
+- 删掉设置页「启动时自动播放」下面那行说明文字。
+
+### 改进
+
+- 沉浸页整条控制栏上移 14pt，不再贴着 Home Indicator。
+- 歌词页底部渐隐上移，最后一行不再顶到控制栏边缘。
+- 沉浸页歌曲列表底部的渐隐只留最后一小段，最后一首不再被吃掉一大块。
+
 ## 0.3.66 - 2026-12-06
 
 ### Added

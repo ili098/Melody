@@ -605,6 +605,54 @@ final class PlayerService: ObservableObject {
         }
     }
 
+    /// 长按拖动重排「即将播放」。索引以 `upcomingTracks` 为准；
+    /// 排在最前面的插播（`playNextList`）钉住不动，`destination` 用的是
+    /// 插入位置语义（与 `onMove` 一致）。
+    func moveUpcomingTracks(fromOffsets source: IndexSet, toOffset destination: Int) {
+        guard !isFMMode else { return }
+        let pinned = playNextList.count
+        let moved = source.filter { $0 >= pinned }.map { $0 - pinned }.sorted()
+        guard !moved.isEmpty else { return }
+        let visible = Array(upcomingTracks.dropFirst(pinned))
+        guard moved.allSatisfy({ $0 < visible.count }) else { return }
+        let dropIndex = min(max(0, destination - pinned), visible.count)
+        // 落点锚点：拖动前位于目标位置、又不在被拖动集合里的那一首。
+        // 找不到（拖到末尾）就追加到队尾。
+        var anchorID: Int?
+        if dropIndex < visible.count {
+            anchorID = visible.enumerated()
+                .first(where: { $0.offset >= dropIndex && !moved.contains($0.offset) })?
+                .element.id
+        }
+        let moving = moved.map { visible[$0] }
+        // 正在播的那首之前的位置一律不能插：队列里同一首歌可能出现两次，
+        // 按 id 找到的锚点未必在播放位之后，插错就会把 currentIndex 顶偏。
+        let floor = currentIndex + 1
+        if shuffleEnabled {
+            Self.reorder(&shuffledQueue, moving: moving, before: anchorID, notBefore: floor)
+            Self.reorder(&queue, moving: moving, before: anchorID, notBefore: 0)
+        } else {
+            Self.reorder(&queue, moving: moving, before: anchorID, notBefore: floor)
+            Self.reorder(&shuffledQueue, moving: moving, before: anchorID, notBefore: 0)
+        }
+    }
+
+    /// 按 id 把 `moving` 整体搬到 `anchorID` 之前。两份顺序都改，
+    /// 这样拖完立刻开关随机播放也不会退回旧顺序。
+    private static func reorder(
+        _ array: inout [Track], moving: [Track], before anchorID: Int?, notBefore floor: Int
+    ) {
+        let ids = Set(moving.map(\.id))
+        guard array.contains(where: { ids.contains($0.id) }) else { return }
+        let payload = array.filter { ids.contains($0.id) }
+        array.removeAll { ids.contains($0.id) }
+        if let anchorID, let index = array.firstIndex(where: { $0.id == anchorID }) {
+            array.insert(contentsOf: payload, at: max(index, min(floor, array.count)))
+        } else {
+            array.append(contentsOf: payload)
+        }
+    }
+
     /// The row at `index` of `upcomingTracks`, if it still shows `trackID`.
     private func upcomingCandidate(at index: Int, matching trackID: Int) -> PlaybackQueueCandidate? {
         let candidates = PlaybackQueuePlan.next(queue: activeQueue, currentIndex: currentIndex, inserted: playNextList,

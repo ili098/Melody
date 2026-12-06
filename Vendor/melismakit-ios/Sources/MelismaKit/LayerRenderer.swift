@@ -431,6 +431,9 @@ final class LineLayers {
     private var wasActive = false
     private var highlightWasHeld = false
     private var brightAlpha = 1.0, darkAlpha = 0.4
+    /// 最近一次 update 算出的暗度目标。`darkAlpha` 是按指数追赶的，
+    /// 烘焙位图会把当时的墨色整块冻住，所以必须先等它收敛。
+    private var settleDarkTarget = Double.nan
     private var previousTime: Double?
     private var cursor = HighlightSmoother()
     private(set) var renderedCursor = 0.0
@@ -615,6 +618,7 @@ final class LineLayers {
         let glowVisible = renderLayer != .base && !config.coverBlurSuppressEmphasisGlow
         let delta = max(0,now-(previousTime ?? now)); previousTime = now
         let targetDark = 0.2+0.2*alpha, targetBright = active || preserveHighlight ? 1 : targetDark+(1-targetDark)*highlightLifetime
+        settleDarkTarget = targetDark
         brightAlpha = active || preserveHighlight ? brightAlpha+(targetBright-brightAlpha)*(1-exp(-50*delta)) : targetBright
         darkAlpha += (targetDark-darkAlpha)*(1-exp(-(targetDark>darkAlpha ? 50 : 7)*delta))
         let bright = smooth ? (active || preserveHighlight ? brightAlpha : darkAlpha+(1-darkAlpha)*highlightLifetime) : ((background ? 0.4 : 0.28)+(background ? 0.6 : 0.72)*highlightLifetime)
@@ -673,6 +677,17 @@ final class LineLayers {
         }
     }
     func settled(_ time: Double) -> Bool { highlight.settled(time) && words.allSatisfy { $0.settled(time) } }
+
+    /// 墨色是否已经走到了静止值。
+    ///
+    /// `darkAlpha` 不是弹簧，是按指数追赶的：换句后那一行从 0.4 落回 0.2
+    /// 要大半秒，而 `settled` 只看弹簧和高亮补扫，落暗这段完全不在判定里。
+    /// 以前位图就在这半秒里被拍下，于是这行永久停在「比邻居白一点」的
+    /// 中间态，直到它重新成为当前行、退回实时图层才突然变回正常色——听感
+    /// 上就是换句闪一下。烘焙前先等墨色收敛，位图才和实时图层同色。
+    var inkIsSettled: Bool {
+        settleDarkTarget.isFinite && abs(darkAlpha - settleDarkTarget) < 0.004
+    }
 }
 
 final class GroupLayers {
@@ -1143,7 +1158,8 @@ final class GroupLayers {
         // the row snaps whenever live updates resume (a configuration change, a
         // reflow, or the row re-entering the animated state).
         scale.settled(time) && reveal.settled(time) && main.settled(time)
-            && (background?.settled(time) ?? true)
+            && main.inkIsSettled
+            && (background.map { $0.settled(time) && $0.inkIsSettled } ?? true)
             && (exitTime.map { time-$0>lyricLineFallDuration } ?? true)
     }
 }

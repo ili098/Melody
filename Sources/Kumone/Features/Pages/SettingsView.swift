@@ -123,9 +123,6 @@ struct SettingsView: View {
                 #if os(iOS)
                 Toggle("预加载下一首", isOn: $settings.preloadsNextTrack)
                 Toggle("启动时自动播放", isOn: $settings.autoPlayOnLaunch)
-                Text("打开后，启动时恢复上次退出前的歌曲与播放列表，并重新向音源获取播放地址")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 NavigationLink(value: SettingsPage.soundEffects) {
                     HStack {
                         Text("音效")

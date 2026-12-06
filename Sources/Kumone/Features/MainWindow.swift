@@ -26,6 +26,8 @@ struct MainWindow: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var nowPlayingChromeHidden = false
     @State private var nowPlayingChromeTask: Task<Void, Never>?
+    /// 播放页上盖着的那一层页面（歌手 / 专辑 / 歌单…）。
+    @State private var playerDestinationRoute: PlayerRoute?
 
     init(path: Binding<[Destination]>? = nil) {
         externalPath = path
@@ -300,6 +302,12 @@ struct MainWindow: View {
             if player.showNowPlaying, windowVisibility.isOnScreen {
                 NowPlayingView(onOpenDestination: openDestination)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+                    // 播放页里点歌手 / 专辑时，页面盖在播放页上打开，关掉就
+                    // 回到播放页。以前是关掉播放页再在主窗口里 push，用户
+                    // 想回歌里就得重新把播放页拉起来。
+                    .fullScreenCover(item: $playerDestinationRoute) { route in
+                        playerDestinationCover(route)
+                    }
             }
             #endif
         }
@@ -338,10 +346,37 @@ struct MainWindow: View {
             path.appendIfNotCurrent(destination)
         }
         #else
+        // 播放页开着的时候不要把它关掉：直接在播放页上盖一层目标页面。
+        if player.showNowPlaying {
+            playerDestinationRoute = PlayerRoute(destination: destination)
+            return
+        }
         player.showNowPlaying = false
         path.appendIfNotCurrent(destination)
         #endif
     }
+
+    #if os(iOS)
+    /// 覆盖在播放页上的目标页面：自带导航栈，里面的歌手/专辑还能继续往下点。
+    @ViewBuilder
+    private func playerDestinationCover(_ route: PlayerRoute) -> some View {
+        NavigationStack {
+            DestinationView(destination: route.destination)
+                .appDestinations()
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            playerDestinationRoute = nil
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        .accessibilityLabel("返回播放页")
+                    }
+                }
+        }
+    }
+    #endif
 
     @ViewBuilder
     private var rootView: some View {

@@ -113,44 +113,61 @@ extension Array where Element == Destination {
     }
 }
 
+/// 播放页内打开的页面。包一层只为了 `.sheet(item:)` / `.fullScreenCover(item:)`
+/// 需要 `Identifiable`。
+struct PlayerRoute: Identifiable {
+    let destination: Destination
+    var id: String { String(describing: destination) }
+}
+
+/// 一个 `Destination` 对应的页面。主窗口的导航栈和播放页内的覆盖层
+/// 共用这一份映射，避免两处各写一遍 switch 后走偏。
+struct DestinationView: View {
+    let destination: Destination
+
+    var body: some View {
+        Group {
+            switch destination {
+            case .downloaded:
+                DownloadedMusicView()
+            case .downloadTasks:
+                DownloadTasksView()
+            case .playlist(let id):
+                PlaylistDetailView(playlistID: id)
+            case .radarPlaylist(let id):
+                PlaylistDetailView(playlistID: id, recommendationContext: .radar)
+            case .album(let id):
+                AlbumDetailView(albumID: id)
+            case .artist(let id):
+                ArtistDetailView(artistID: id)
+            case .daily:
+                DailySongsView()
+            case .toplists:
+                ToplistsView()
+            case .recents:
+                RecentsView()
+            case .collections:
+                CollectionsView()
+            case .cloud:
+                CloudView()
+            case .search(let query):
+                SearchView(query: query)
+            }
+        }
+        .playerContentInset()
+        #if os(macOS)
+        // The main window draws navigation beside the detail title
+        // (`PageNavigationBand`), keeping the sidebar toggle fixed.
+        .navigationBarBackButtonHidden(true)
+        #endif
+    }
+}
+
 /// Registers all shared navigation destinations on a stack.
 struct DestinationsModifier: ViewModifier {
     func body(content: Content) -> some View {
         content.navigationDestination(for: Destination.self) { destination in
-            Group {
-                switch destination {
-                case .downloaded:
-                    DownloadedMusicView()
-                case .downloadTasks:
-                    DownloadTasksView()
-                case .playlist(let id):
-                    PlaylistDetailView(playlistID: id)
-                case .radarPlaylist(let id):
-                    PlaylistDetailView(playlistID: id, recommendationContext: .radar)
-                case .album(let id):
-                    AlbumDetailView(albumID: id)
-                case .artist(let id):
-                    ArtistDetailView(artistID: id)
-                case .daily:
-                    DailySongsView()
-                case .toplists:
-                    ToplistsView()
-                case .recents:
-                    RecentsView()
-                case .collections:
-                    CollectionsView()
-                case .cloud:
-                    CloudView()
-                case .search(let query):
-                    SearchView(query: query)
-                }
-            }
-            .playerContentInset()
-            #if os(macOS)
-            // The main window draws navigation beside the detail title
-            // (`PageNavigationBand`), keeping the sidebar toggle fixed.
-            .navigationBarBackButtonHidden(true)
-            #endif
+            DestinationView(destination: destination)
         }
     }
 }
