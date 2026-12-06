@@ -39,8 +39,6 @@ final class MelismaLyricsModel: ObservableObject {
     /// 每 0.2 秒自己推一次，顺便检查音频位置有没有真的在前进。
     private var heartbeat: Timer?
     private var lastPushedTime: TimeInterval = -1
-    /// 进场抑制模糊的批次号：连续开关页面时只让最后一次恢复生效。
-    private var blurSuppressionGeneration: UInt64 = 0
     private var lastAdvanceAt = ContinuousClock.now
 
     /// MelismaKit 自带的 pan 只用来纵向浏览歌词，但它会把手势全部吃掉，
@@ -97,16 +95,16 @@ final class MelismaLyricsModel: ObservableObject {
         // 换句时几行会连续重烘、旧位图又以 0.2 秒淡出——两层叠在一起就是
         // 偶发的鬼影。直接跳到目标半径，每行一次烘完，不留中间态。
         config.motion.blurTransition = 0
-        // 锁 60 帧。ProMotion 跑满 120Hz 时，逐字扫光每帧都要重绘活动行
-        // 的渐变层，一旦某帧没赶上，120Hz 下缺帧比 60Hz 更容易被看成
-        // 「一卡一卡」。稳定 60 帧的观感反而更连续。
-        config.fpsCap = 60
-        // 烘焙位图缓存给足：换句时要重新烘当前窗口的几行，6MB 在长歌词
-        // 里很快被挤掉，缓存命中率一低，换句就顿一下。
-        config.cacheBudgetBytes = 12 * 1024 * 1024
-        // 预渲染范围收一点。300pt 在整页歌词里会常驻过多行，逐帧遍历
-        // 全部行的代价比多烘一屏更高。
-        config.overscan = 280
+        // 0 = 跟随屏幕刷新率（ProMotion 120Hz 跑满，普通屏 60）。
+        // Info.plist 里的 CADisableMinimumFrameDurationOnPhone 已打开，
+        // 系统才会把帧率上限放开到 120。
+        //
+        // 不要锁 60。锁帧会把 preferredFrameRateRange 写成 minimum:1 /
+        // preferred:60，系统在滚动时按省电策略压帧，反而比跑满更容易
+        // 出现「一段一段」的位移；overscan 和缓存预算也必须留在库的
+        // 默认值，烘焙是一次一行的同步操作，缩小预渲染范围等于把更多
+        // 行堆到换句那一刻集中烘。
+        config.fpsCap = 0
         baseConfiguration = config
         lyricsView.configuration = config
         lyricsView.automaticDisplayUpdates = true
@@ -237,27 +235,6 @@ final class MelismaLyricsModel: ObservableObject {
         cancellables.removeAll()
         heartbeat?.invalidate()
         heartbeat = nil
-    }
-
-    /// 进入歌词页时短暂关掉非活动行的模糊。
-    ///
-    /// 页面从底部推上来时，渲染器正好在为新视口重排并烘焙模糊位图；烘好
-    /// 的旧位图叠在仍在移动的行上，就是那一下鬼影。转场这 0.45 秒里不做
-    /// 模糊，结束后再按当前设置恢复——模糊只作用于静止画面，看不到过程。
-    func suppressBlurDuringEntrance() {
-        guard !compact else { return }
-        blurSuppressionGeneration &+= 1
-        let generation = blurSuppressionGeneration
-        var config = lyricsView.configuration
-        guard config.motion.blurRadius > 0 || config.motion.maximumBlurRadius > 0 else { return }
-        config.motion.blurRadius = 0
-        config.motion.maximumBlurRadius = 0
-        lyricsView.configuration = config
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
-            guard let self, self.blurSuppressionGeneration == generation else { return }
-            // 按当前设置重建，别把临时的 0 写回 baseConfiguration。
-            self.applyAppearance()
-        }
     }
 
     /// 换歌前的硬重置：把渲染器里的旧图层、旧位图缓存全部丢掉。
@@ -462,7 +439,6 @@ struct MelismaLyricsSurface: View {
             .offset(x: pageInset < 0 ? pageInset : 0)
             .onAppear {
                 model.onSeek = { player.seek(to: $0) }
-                model.suppressBlurDuringEntrance()
                 model.bind(player: player)
                 // 不要 force：页面反复展开/收起时，强制重装会重放入场动画，
                 // 看起来像歌词整块「闪一下」。内部会按 trackKey + 歌词内容判重。
