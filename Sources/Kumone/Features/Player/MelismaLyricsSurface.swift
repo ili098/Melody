@@ -254,6 +254,9 @@ final class MelismaLyricsModel: ObservableObject {
         lastAdvanceAt = .now
         lyricsView.clear(time: 0, playing: false)
         lyricsView.releaseRenderingResources()
+        // clear 不会立即重绘：这里排一次版，换歌瞬间旧歌词才会真的消失。
+        lyricsView.setNeedsLayout()
+        lyricsView.layoutIfNeeded()
     }
 
     /// 歌词、时长或显示选项变化时才重建文档；其余时候只让时钟推进。
@@ -272,6 +275,10 @@ final class MelismaLyricsModel: ObservableObject {
             || translation != installedTranslation
         else { return }
 
+        // 上一份文档是不是空的。切歌会先把歌词清成 nil，然后新歌词才到；
+        // 那一刻 AVPlayer 往往还没换 item，livePlaybackTime 仍是上一首的
+        // 位置——照它装载会把新歌词装到旧时间轴上（看起来像上一首没走）。
+        let wasEmpty = installedLyrics == nil
         installedLyrics = lyrics
         installedDuration = duration
         installedVerbatim = verbatim
@@ -279,14 +286,18 @@ final class MelismaLyricsModel: ObservableObject {
         installedTrackKey = trackKey
 
         // 一律读实时位置，别用 0.2 秒粗采样，否则装载时先偏一次。
-        // 换歌时位置必须归零：AVPlayer 还没换 item，livePlaybackTime 仍是
-        // 上一首的秒数，直接用它会把新歌词装到上一首的位置上，看起来就是
-        // 「歌还没响、歌词已经在中间逐字」。
-        let time: TimeInterval = trackChanged ? 0 : PlayerService.shared.livePlaybackTime
-        let playing = trackChanged ? false : PlayerService.shared.isAudiblyPlaying
+        // 换歌、或者切歌后的第一份歌词，位置都从 0 起：后者同时让
+        // MelismaKit 走 entry animation，歌词会从下方升起来。
+        let fresh = trackChanged || wasEmpty
+        let time: TimeInterval = fresh ? 0 : PlayerService.shared.livePlaybackTime
+        let playing = fresh ? false : PlayerService.shared.isAudiblyPlaying
 
         guard let lyrics, !lyrics.isEmpty else {
             lyricsView.clear(time: time, playing: playing)
+            // clear 只把文档置空，不会立即重绘。不排一次版，上一首的歌词
+            // 会一直挂在屏幕上，直到新歌词装进来。
+            lyricsView.setNeedsLayout()
+            lyricsView.layoutIfNeeded()
             return
         }
 

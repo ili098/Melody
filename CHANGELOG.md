@@ -7,6 +7,22 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.89 - 2026-12-06
+
+### Fixed
+
+- The previous track's lyrics now disappear the moment you switch: `clear()` only empties the document and never rendered on its own, so the old lines stayed on screen until the next song's lyrics arrived.
+- New lyrics are no longer installed at the previous track's playback position. After a switch the first document always starts at 0, which also restores the entry animation — lines rise from below instead of appearing already scrolled.
+
+---
+
+### 修复
+
+- 切歌瞬间上一首歌词就会消失：`clear()` 只把文档置空、不会自己重绘，旧歌词会一直留在屏幕上，直到下一首歌词装进来。
+- 新歌词不再被装到上一首的播放位置上。切歌后的第一份文档一律从 0 开始装载，顺带恢复入场动画——歌词从下方升起来，而不是直接出现在已经滚动过的位置。
+
+---
+
 ## 0.3.88 - 2026-12-06
 
 ### Fixed
