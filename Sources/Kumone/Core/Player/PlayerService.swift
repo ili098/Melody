@@ -1144,7 +1144,8 @@ final class PlayerService: ObservableObject {
             guard !Task.isCancelled else { return nil }
             if data?.url == nil, quality != AudioQuality.standard.rawValue {
                 data = try await MusicAPI.songURLRetrying(ids: [track.id], level: AudioQuality.standard.rawValue).first
-                fellBackToStandard = data?.url != nil
+                // 云盘文件只有一份，接口按 level 拒绝不代表音质下降。
+                fellBackToStandard = data?.url != nil && !track.isCloud
             }
         } catch {
             // Kept for the 无法播放 toast: a request that failed is not the

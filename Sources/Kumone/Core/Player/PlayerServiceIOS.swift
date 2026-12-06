@@ -951,7 +951,10 @@ final class PlayerService: ObservableObject {
             data = try await MusicAPI.songURLRetrying(ids: [track.id], level: quality).first
             if data?.url == nil, quality != AudioQuality.standard.rawValue {
                 data = try await MusicAPI.songURLRetrying(ids: [track.id], level: AudioQuality.standard.rawValue).first
-                fellBackToStandard = data?.url != nil
+                // 云盘文件是用户自己上传的那一份，接口按 level 拒绝并不代表
+                // 音质下降。这里如果照常标记，界面上会冒出一句「已降到 128K」，
+                // 可放的明明还是原文件。
+                fellBackToStandard = data?.url != nil && !track.isCloud
             }
         } catch {
             guard generation == resolveGeneration else { return }
