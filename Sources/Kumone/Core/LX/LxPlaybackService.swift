@@ -90,7 +90,7 @@ final class LxPlaybackService {
                 if engine.supports("wy") {
                     let attempt = await tryQualities(
                         engine: engine, script: script, platform: "wy",
-                        info: musicInfo(for: track), track: track,
+                        ref: nil, track: track,
                         wantedQuality: wantedQuality,
                         degradedChain: round > 0)
                     attempts += attempt.attempts
@@ -119,7 +119,7 @@ final class LxPlaybackService {
                     }
                     let attempt = await tryQualities(
                         engine: engine, script: script, platform: ref.platform,
-                        info: musicInfo(for: track, ref: ref), track: track,
+                        ref: ref, track: track,
                         wantedQuality: wantedQuality,
                         degradedChain: round > 0)
                     attempts += attempt.attempts
@@ -161,7 +161,7 @@ final class LxPlaybackService {
     ///   `true`（第二轮）按完整降级链从高到低试。先换源、后降级。
     private func tryQualities(
         engine: LxEngine, script: LxScript, platform: String,
-        info: [String: Any], track: Track, wantedQuality: String,
+        ref: LxTrackRef?, track: Track, wantedQuality: String,
         degradedChain: Bool
     ) async -> QualityAttempt {
         var attempts = 0
@@ -175,8 +175,12 @@ final class LxPlaybackService {
             }
             attempts += 1
             do {
+                // 每档各自构造 musicInfo：请求的音质要同步写进 types/_types，
+                // 降级到下一档时歌曲元数据得跟着这一档走。
                 let raw = try await engine.musicURL(
-                    platform: platform, info: info, quality: quality)
+                    platform: platform,
+                    info: musicInfo(for: track, ref: ref, quality: quality),
+                    quality: quality)
                 guard let url = normalized(raw) else {
                     last = LxError.noURL("地址不合法").localizedDescription
                     PlaybackDiagnostics.shared.note(
@@ -361,7 +365,10 @@ final class LxPlaybackService {
     ///
     /// 网易云直接用歌曲 id；QQ 要数字 songmid（和 `strMediaMid`），酷狗要
     /// FileHash。字段名对齐 LX 的 `MusicInfo`，脚本内部就是按这些键取值。
-    private func musicInfo(for track: Track, ref: LxTrackRef? = nil) -> [String: Any] {
+    /// `quality` 会同步补进 types/_types：部分脚本按 musicInfo.types 过滤
+    /// 可请求的音质，请求的档位不在表里时脚本直接报「接口不存在」。
+    private func musicInfo(for track: Track, ref: LxTrackRef? = nil,
+                           quality: String = "128k") -> [String: Any] {
         let source = ref?.platform ?? "wy"
         let songmid = ref?.songmid ?? "\(track.id)"
         let name = ref.map { $0.name.isEmpty ? track.name : $0.name } ?? track.name
@@ -383,26 +390,41 @@ final class LxPlaybackService {
             let bytes = Double(durationMS) / 1000 * Double(kbps) * 1000 / 8
             return String(format: "%.2fMB", bytes / 1024 / 1024)
         }
+        // id 必须是纯歌曲 id（对齐 WellMusic / 官方 LX）：脚本拿它拼接口
+        // 参数，拼上平台前缀的复合 id 会把整条请求带坏。
+        var types: [[String: Any]] = [
+            ["type": "128k", "size": size(128), "br": 128000],
+            ["type": "320k", "size": size(320), "br": 320000],
+            ["type": "flac", "size": size(900), "br": 900000],
+        ]
+        let kbps: Int
+        switch quality {
+        case "128k": kbps = 128
+        case "192k": kbps = 192
+        case "320k": kbps = 320
+        case "flac": kbps = 900
+        default: kbps = 1400
+        }
+        if !types.contains(where: { ($0["type"] as? String) == quality }) {
+            types.insert(["type": quality, "size": size(kbps), "br": kbps * 1000], at: 0)
+        }
         var info: [String: Any] = [
             "name": name,
             "singer": singer,
             "source": source,
             "songmid": songmid,
             "musicId": songmid,
-            "id": "\(source)_\(songmid)",
+            "id": songmid,
             "interval": interval,
             "albumName": albumName,
             "img": cover,
             "typeUrl": [:],
-            "types": [
-                ["type": "128k", "size": size(128), "br": 128000],
-                ["type": "320k", "size": size(320), "br": 320000],
-                ["type": "flac", "size": size(900), "br": 900000],
-            ],
+            "types": types,
             "_types": [
                 "128k": ["size": size(128), "br": 128000],
                 "320k": ["size": size(320), "br": 320000],
                 "flac": ["size": size(900), "br": 900000],
+                quality: ["size": size(kbps), "br": kbps * 1000],
             ],
         ]
         switch source {
@@ -425,6 +447,14 @@ final class LxPlaybackService {
     private func normalized(_ raw: String) -> URL? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.hasPrefix("http"), text.count <= 4096 else { return nil }
-        return URL(string: text.replacingOccurrences(of: "http://", with: "https://"))
+        let https = text.replacingOccurrences(of: "http://", with: "https://")
+        guard let url = URL(string: https) else { return nil }
+        // 「只有域名没有路径」的地址按失败处理（对齐 WellMusic 的
+        // isPlayableURL）：QQ 对受限歌曲返回空 purl，脚本会拼出
+        // https://aqqmusic.tc.qq.com/ 这种光秃秃的域名，交上去播放
+        // 必然 10 秒加载超时；得判失败继续换源、降级。
+        let path = url.path.trimmingCharacters(in: .whitespaces)
+        guard !path.isEmpty, path != "/" else { return nil }
+        return url
     }
 }

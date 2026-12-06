@@ -159,7 +159,11 @@ final class LxEngine {
             "source": platform,
             "action": "musicUrl",
             "info": [
+                // type 与 quality 双传（对齐 WellMusic）：旧脚本读 info.type，
+                // LX5 新脚本读 info.quality——只传 type 时新脚本拿到 undefined，
+                // 查接口表直接报「接口不存在」。
                 "type": quality,
+                "quality": quality,
                 "musicInfo": info,
             ],
         ]

@@ -7,6 +7,24 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.69 - 2026-12-06
+
+### Fixed
+
+- LX sources answered 接口不存在 instead of a link: the request payload only carried `info.type` while LX5 scripts read `info.quality`; both fields are sent now, the requested quality is also written into `musicInfo.types`/`_types` (some scripts filter requests by it), and `musicInfo.id` is the plain song id again (composite ids corrupted the script's API params).
+- A bare-domain URL with no audio path (QQ answers restricted tracks with an empty purl and scripts assemble `https://aqqmusic.tc.qq.com/`) was accepted as success and later hit 音频加载超时; such URLs count as failures now and the chain moves on to the next source.
+- 推荐页排行榜 rendered its title without any cards: the shelf sat inside a GeometryReader that collapses to zero height in a vertical ScrollView, so the LazyHStack never appeared; the adaptive card size now comes from a layout-phase geometry callback and is correct on the first frame.
+
+---
+
+### 修复
+
+- LX 音源不返回链接、报「接口不存在」：请求 payload 只传了 `info.type`，LX5 新脚本读的是 `info.quality`——现在两个字段都传，请求的音质同时写进 `musicInfo.types`/`_types`（部分脚本按它过滤可请求音质），`musicInfo.id` 恢复纯歌曲 id（拼上平台前缀的复合 id 会把脚本的接口参数带坏）。
+- 只有域名、没有音频路径的地址（QQ 对受限歌曲返回空 purl，脚本拼出 `https://aqqmusic.tc.qq.com/`）被当成取链成功，播放器随后必然「音频加载超时」——现在按失败处理，继续换源、降级。
+- 推荐页排行榜只剩标题没有卡片：Shelf 挂在垂直 ScrollView 里高度塌缩成 0 的 GeometryReader 中，LazyHStack 视口为 0 不渲染任何内容；卡片尺寸改由布局阶段的几何回调同步提供，首帧即为正确值。
+
+---
+
 ## 0.3.68 - 2026-12-06
 
 ### Added

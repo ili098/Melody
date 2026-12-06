@@ -107,6 +107,9 @@ struct HomeView: View {
     @EnvironmentObject private var account: AccountStore
     @EnvironmentObject private var player: PlayerService
     @StateObject private var model = HomeViewModel.shared
+    /// 排行榜卡片尺寸，与新碟上架同款自适应。在布局阶段同步回调更新，
+    /// 首帧即为正确值；默认值只挡住极少数回调前的一瞬。
+    @State private var toplistCardSize: CGFloat = Theme.Layout.cardSize
 
     var body: some View {
         ScrollView {
@@ -182,18 +185,23 @@ struct HomeView: View {
             }
 
             if !model.toplists.isEmpty {
-                // 卡片尺寸与新碟上架同款：按屏宽自适应（fittedShelfCardSize），
-                // 不再固定 160pt。其余样式不动。
-                GeometryReader { geometry in
-                    let size = Theme.Layout.fittedShelfCardSize(availableWidth: geometry.size.width, leadingInset: Theme.Layout.contentInset)
-                    Shelf(title: "排行榜", seeAll: nil, rowHeight: size + 36) {
-                        ForEach(model.toplists) { toplist in
-                            NavigationLink(value: Destination.playlist(toplist.id)) {
-                                toplistCard(toplist, size: size)
-                            }
-                            .buttonStyle(.plain)
+                // 卡片尺寸与新碟上架同款：按屏宽自适应（fittedShelfCardSize）。
+                // 不能把 Shelf 包进 GeometryReader——它挂在垂直 ScrollView
+                // 里高度会塌缩成 0，LazyHStack 视口为 0 时不渲染任何卡片，
+                // 排行榜就只剩一个标题（0.3.68 的教训）。onGeometryChange
+                // 在布局阶段同步回调，宽度到手前用默认卡片尺寸兜底。
+                Shelf(title: "排行榜", seeAll: nil, rowHeight: toplistCardSize + 36) {
+                    ForEach(model.toplists) { toplist in
+                        NavigationLink(value: Destination.playlist(toplist.id)) {
+                            toplistCard(toplist, size: toplistCardSize)
                         }
+                        .buttonStyle(.plain)
                     }
+                }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
+                    let size = Theme.Layout.fittedShelfCardSize(
+                        availableWidth: width, leadingInset: Theme.Layout.contentInset)
+                    if size != toplistCardSize { toplistCardSize = size }
                 }
             }
 
