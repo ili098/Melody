@@ -20,6 +20,11 @@ final class LxPlaybackService {
     private(set) var lastUsedScriptName: String?
     private(set) var lastUsedQuality: String?
 
+    /// 限流冷却截止时间。脚本背后的中转接口普遍按「每 60 秒 N 次」限流，
+    /// 打满之后继续请求只会把窗口一直顶住——所有歌一起失败，用户体感
+    /// 就是「怎么都播不了，只能等」。
+    private var rateLimitedUntil: Date?
+
     /// 从高到低的音质顺序。
     static let qualityRank = [
         "master", "atmos_plus", "atmos", "hires",
@@ -43,6 +48,15 @@ final class LxPlaybackService {
             lastError = LxError.noSource.localizedDescription
             return nil
         }
+        // 冷却期内直接返回，别再向已经限流的接口发请求。
+        if let until = rateLimitedUntil {
+            let remaining = Int(ceil(until.timeIntervalSinceNow))
+            if remaining > 0 {
+                lastError = String(localized: "音源限流，请 \(remaining) 秒后再试")
+                return nil
+            }
+            rateLimitedUntil = nil
+        }
         // 上一次的失败文案不能带进这一次：调用方在返回 nil 时用 `lastError`
         // 覆盖界面，陈旧的值会让「已试 0 次」一直挂在播放信息里。
         lastError = nil
@@ -59,6 +73,9 @@ final class LxPlaybackService {
         // 一挂，用户要盯着转圈一两分钟才看到失败。宁可明确报「音源超时」。
         let deadline = ContinuousClock.now.advanced(by: .seconds(15))
         var failedScripts: Set<String> = []
+        /// 已经明确返回限流的脚本：第二轮的「重来一次」对它们没有意义，
+        /// 只会再打一次已经满了的接口。
+        var rateLimitedScripts: Set<String> = []
         var attempts = 0
         var crossRefs: [LxTrackRef]?
         var crossPlatformSearched = false
@@ -68,6 +85,7 @@ final class LxPlaybackService {
             for script in scripts {
                 if Task.isCancelled { return nil }
                 if excluded.contains(script.id) { continue }
+                if rateLimitedScripts.contains(script.id) { continue }
                 if ContinuousClock.now >= deadline {
                     lastError = String(localized: "音源响应超时，请检查脚本或网络")
                     break rounds
@@ -89,6 +107,7 @@ final class LxPlaybackService {
                 }
 
                 var scriptFailed = false
+                var scriptRateLimited = false
 
                 // 1. 网易云：歌曲 id 本来就有，不需要先搜。
                 if engine.supports("wy") {
@@ -103,8 +122,17 @@ final class LxPlaybackService {
                     }
                     if attempt.scriptFailed { scriptFailed = true }
                     if let error = attempt.error { lastError = error }
+                    if attempt.rateLimited { scriptRateLimited = true }
                 } else {
                     lastError = String(localized: "\(script.name) 未声明网易云音源")
+                }
+
+                // 这个脚本的来源已经限流：换档位、换平台都救不了，直接换下一个
+                // 脚本；只有一个脚本时立即可报「限流」，而不是再打十几次。
+                if scriptRateLimited {
+                    rateLimitedScripts.insert(script.id)
+                    failedScripts.insert(script.id)
+                    continue
                 }
 
                 // 2. 跨平台：网易云拿不到时，搜 QQ / 酷狗换主键再问脚本。
@@ -131,8 +159,17 @@ final class LxPlaybackService {
                     }
                     if attempt.scriptFailed { scriptFailed = true }
                     if let error = attempt.error { lastError = error }
+                    if attempt.rateLimited {
+                        scriptRateLimited = true
+                        break
+                    }
                 }
 
+                if scriptRateLimited {
+                    rateLimitedScripts.insert(script.id)
+                    failedScripts.insert(script.id)
+                    continue
+                }
                 if scriptFailed { failedScripts.insert(script.id) }
             }
 
@@ -146,7 +183,12 @@ final class LxPlaybackService {
             }
         }
 
-        if let lastError {
+        if rateLimitedUntil != nil {
+            // 限流时不要写成「所有音源均不可用」——脚本是好的，只是被
+            // 请求频率挡住了，过几秒就能恢复。
+            self.lastError = String(
+                localized: "音源限流，请稍等几秒再试：\(lastError ?? "请求过于频繁")")
+        } else if let lastError {
             self.lastError = String(
                 localized: "所有音源均不可用（已试 \(attempts) 次）：\(lastError)")
         } else {
@@ -168,6 +210,9 @@ final class LxPlaybackService {
         var attempts: Int
         var scriptFailed: Bool
         var error: String?
+        /// 脚本/中转接口明确回了「限流」。命中后本轮不再对同一个脚本
+        /// 发任何请求，冷却期内也不再发。
+        var rateLimited: Bool = false
     }
 
     /// 在某个平台上按音质从高到低逐档试。脚本对每一档的拒绝都记进诊断，
@@ -231,10 +276,19 @@ final class LxPlaybackService {
                     scriptFailed: false,
                     error: nil)
             } catch {
-                last = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                last = message
                 PlaybackDiagnostics.shared.note(
                     trackID: track.id, script: script.name,
-                    quality: "\(platformLabel(platform)) \(quality)", error: last)
+                    quality: "\(platformLabel(platform)) \(quality)", error: message)
+                // 来源限流：继续试下一档只会继续吃闭门羹，还会把限流窗口
+                // 顶得更满。立刻收手，冷却几秒再说。
+                if Self.isRateLimited(message) {
+                    rateLimitedUntil = Date().addingTimeInterval(Self.rateLimitCooldown)
+                    return QualityAttempt(
+                        resolved: nil, attempts: attempts, scriptFailed: true,
+                        error: message, rateLimited: true)
+                }
                 continue
             }
         }
@@ -340,14 +394,31 @@ final class LxPlaybackService {
         if let start = Self.qualityRank.firstIndex(of: preferred) {
             let lower = Self.qualityRank[start...]
             let filtered = lower.filter { list.contains($0) }
-            if !filtered.isEmpty { return filtered }
+            if !filtered.isEmpty { list = filtered }
         }
         // 声明的档位与我们的名单完全没有交集（非标准写法、别家平台的
         // 档位名）：宁可按偏好问一次，让脚本自己决定给不给，也不能返回
         // 空数组把整条取链短路。
-        if list.isEmpty { return [preferred] }
-        return list
+        guard let first = list.first else { return [preferred] }
+        // 每轮只打两档：偏好档 + 最低档兜底。
+        // 中转源普遍按请求数限流（这个源是 50 次/60 秒）。以前一首歌会把
+        // flac/320k/192k/128k 四档全试一遍，再乘上跨平台和两轮，十二次
+        // 请求就吃掉近四分之一额度；连着失败几首，整段时间都播不了。
+        guard let lowest = list.last, lowest != first else { return [first] }
+        return [first, lowest]
     }
+
+    /// 脚本/中转接口的限流提示。命中后本轮不再重试该脚本。
+    nonisolated static func isRateLimited(_ message: String) -> Bool {
+        let text = message.lowercased()
+        return text.contains("频繁") || text.contains("限流") || text.contains("请求过快")
+            || text.contains("too many") || text.contains("rate limit")
+            || text.contains("throttl") || text.contains("429")
+    }
+
+    /// 限流后的冷却时长。窗口一般是一分钟，但脚本自己建议「约 1 秒」，
+    /// 立刻重试只会再次撞线——留几秒让窗口滑过去。
+    private static let rateLimitCooldown: TimeInterval = 8
 
     /// kumone 的音质档位映射成 LX 的码率标识。
     private var preferredQuality: String {

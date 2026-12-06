@@ -7,6 +7,24 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.77 - 2026-12-06
+
+### Fixed
+
+- Rate-limited sources no longer snowball: a script that answers "too many requests" stops the whole resolution for that song — no next quality, no cross-platform search, no second round — and the source goes on an 8-second cooldown so the next tap does not hit the same wall.
+- One song now asks at most two qualities per platform (preferred + 128k fallback) instead of walking the full four-step ladder; twelve requests for a single song used to eat a quarter of a 50-per-minute quota.
+- Rate-limit failures report "source rate-limited, try again in a few seconds" instead of "all sources unavailable".
+
+---
+
+### 修复
+
+- 限流不再雪崩：脚本明确回「请求过于频繁」时，立即停止这首歌的所有重试（不再试下一档、不跨平台、不进第二轮），并把该源冷却 8 秒，下一次点播放不会立刻再撞同一堵墙。
+- 一首歌在每个平台最多只问两档（偏好 + 128k 兜底），不再把 flac/320k/192k/128k 四档全打一遍——之前一首歌 12 次请求就吃掉「50 次/60 秒」额度的近四分之一。
+- 限流的报错改成「音源限流，请稍等几秒再试」，不再写成「所有音源均不可用」。
+
+---
+
 ## 0.3.76 - 2026-12-06
 
 ### Fixed
