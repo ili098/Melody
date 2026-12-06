@@ -7,6 +7,34 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.95 - 2026-12-06
+
+### Fixed
+
+- Preloading the next track's direct URL now starts 1.5 s after playback begins and retries with backoff (1.5/3/6/12 s). It used to wait until the sixth second and give up for the whole song if the main resolve happened to be running, so a track change still waited for a fresh resolve.
+- A preloaded URL is probed with a HEAD request before it is cached, so a CDN 403 or expired signature no longer causes a failed playback followed by a second resolve.
+- Preloading resolves in silent mode: it no longer writes the current song's diagnostics, last error, or script name, which used to show a stray "2 attempts" and an unrelated failure in Playback Info.
+- The cached platform is restored on a preload hit, so a cross-platform URL is no longer labelled as an official NetEase address.
+- Lyrics clock recovery: when the renderer's internal time drifts more than a second from the player, the surface force-re-anchors instead of waiting for the next 0.5 s continuity check. This fixes word-by-word highlighting frozen on an early line while the vocal has moved several lines ahead.
+- The lyrics model rebinds idempotently; a `onAppear`/`onDisappear` pair arriving out of order (page turn in the TabView, push to an artist page) no longer tears down the heartbeat and clock subscriptions for good.
+- Tapping a lyric line now falls back to the nearest row, so taps on whitespace, or during a scroll/spring animation, seek instead of silently doing nothing.
+- Removed a SwiftUI tap gesture wrapped around the whole lyric column that competed with the renderer's own tap-to-seek.
+- `currentTrack` is published after `progress` and `lyrics` are updated, so the lyric driver no longer installs the previous song's document at the previous position before the new lyrics arrive.
+
+---
+
+### 修复
+
+- 下一首直链预解析提前到开播后 1.5 秒，并按 1.5/3/6/12 秒退避重试。以前固定等第 6 秒，且撞上主播放解析时直接跳过、整首歌都不再补，切歌仍然要现场解析一次。
+- 预解析地址在写入缓存前先做一次 HEAD 探测，CDN 403 或签名过期不会再出现「命中死链 → 播放失败 → 再解析一次」。
+- 预解析走静默模式：不再写当前歌曲的解析记录、失败原因和脚本名，播放信息里不会再出现多出来的「2 次」和一条无关的失败。
+- 命中预解析缓存时恢复取流平台，跨平台地址不会再被标成网易云官方地址。
+- 歌词时钟自愈：渲染器内部时间与播放器偏差超过 1 秒时强制重锚，不再等下一次 0.5 秒连续性判断。修「逐字还停在第一句、人声已经唱到第五句」。
+- 歌词 model 改为幂等重绑：TabView 切页、播放页内 push 歌手页导致的 onAppear/onDisappear 错序，不再永久摘掉心跳和时钟订阅。
+- 点击歌词行改为就近命中：点行间空白、或滚动/弹簧动画途中，也会跳到最近一行，不再静默无响应。
+- 移除包在整块歌词上的 SwiftUI 点击手势，它和渲染器的「点行跳转」抢手势。
+- `currentTrack` 改到 `progress`、`lyrics` 之后发布，歌词驱动不会再拿上一首的歌词和进度先装一遍。
+
 ## 0.3.94 - 2026-12-06
 
 ### Fixed

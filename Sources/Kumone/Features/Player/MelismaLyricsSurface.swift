@@ -173,7 +173,13 @@ final class MelismaLyricsModel: ObservableObject {
     /// `clock.progress`：后者是 0.2 秒一次的粗采样，拿它当锚点会把歌词
     /// 整体压在声音后面，越听越不对。
     func bind(player: PlayerService) {
-        guard cancellables.isEmpty else { return }
+        // 幂等重装。以前这里 `guard cancellables.isEmpty` 直接返回：
+        // TabView 切页、播放页内 push 歌手页、opacity 显隐都会触发
+        // onDisappear/onAppear，一旦顺序是「先 onAppear 后 onDisappear」
+        // （SwiftUI 在页面转场里很常见），bind 会因已装过而空转，紧接着
+        // 的 unbind 又把心跳和全部订阅摘掉——歌词就停在当时那一句，退出
+        // 播放页再进才好。这里改成先拆再装，任何顺序都以最后一次为准。
+        unbind()
         player.clock.$progress
             .sink { [weak self, weak player] _ in
                 guard let self, let player else { return }
@@ -205,9 +211,10 @@ final class MelismaLyricsModel: ObservableObject {
 
         // 心跳：兜住「没有任何事件、但音频其实没在走」的情况。
         heartbeat?.invalidate()
-        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self, weak player] _ in
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self, weak player] timer in
             Task { @MainActor in
-                guard let self, let player else { return }
+                guard let self else { timer.invalidate(); return }
+                guard let player else { return }
                 self.push(player)
             }
         }
@@ -231,10 +238,19 @@ final class MelismaLyricsModel: ObservableObject {
             lastAdvanceAt = now
         }
         let stalled = player.isPlaying && (now - lastAdvanceAt) > .milliseconds(500)
-        _ = lyricsView.synchronize(
-            time: time,
-            playing: player.isAudiblyPlaying && !stalled
-        )
+        let playing = player.isAudiblyPlaying && !stalled
+
+        // 渲染器内部时钟一旦被某次暂停/缓冲采样锚在旧位置，只靠
+        // synchronize 的「差值 > 0.5 秒才当 seek」判断不一定能拉回来：
+        // 它要求这次的采样真的送到，且播放状态没在切换。偏差超过 1 秒
+        // 就直接强制重锚——宁可跳一下，也不能让逐字高亮停在第一句、
+        // 人声已经唱到第五句。用户正在手动浏览时不抢，等他点行或超时回来。
+        if lyricsView.isFollowing,
+           abs(time - lyricsView.currentMediaTime) > 1.0 {
+            _ = lyricsView.synchronize(
+                time: time, playing: playing, seek: true, motion: .immediate)
+        }
+        _ = lyricsView.synchronize(time: time, playing: playing)
     }
 
     func unbind() {
@@ -497,14 +513,17 @@ struct MelismaLyricsSurface: View {
                 // 看起来像歌词整块「闪一下」。内部会按 trackKey + 歌词内容判重。
                 model.reload(player.lyrics, duration: player.duration)
             }
-            .onDisappear {
-                model.unbind()
-            }
-            .onChange(of: player.currentTrack?.id) { _ in
+            // 不在 onDisappear 里 unbind：TabView 切到评论页也会触发它，
+            // 而回程的 onAppear 可能先到。订阅和心跳保留，页面真正销毁时
+            // model 释放、sink 自动取消，心跳也会在下一拍自行停掉。
+            .onReceive(player.$currentTrack) { _ in
+                // 换歌必须「先清后装」在同一个调用里完成。分开两次
+                // （onReceive 里 hardReset、另一处 reload）一旦顺序反过来，
+                // 旧图层清掉了、新文档却没人装，屏幕就空着等下一次事件。
                 model.hardReset()
                 model.reload(player.lyrics, duration: player.duration, force: true)
             }
-            .onChange(of: player.lyrics) { lyrics in
+            .onReceive(player.$lyrics) { lyrics in
                 model.reload(lyrics, duration: player.duration)
             }
     }

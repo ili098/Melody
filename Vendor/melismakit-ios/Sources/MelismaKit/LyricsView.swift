@@ -128,6 +128,12 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     /// opens.
     public var contextMenuItems: (() -> [UIMenuElement])?
     public var isFollowing: Bool { !interaction.suspended }
+    /// 渲染器内部时钟当前的媒体时间（不是墙钟）。
+    ///
+    /// 宿主用它检测「时钟被某次暂停/缓冲采样锚在旧位置」：连续性的
+    /// 判断只在 synchronize 被调用时才生效，一旦心跳丢失、或者采样送
+    /// 到之前视图就停了 display link，逐字高亮会永远停在那一句。
+    public var currentMediaTime: Double { clock.time(at: CACurrentMediaTime()) }
     public var diagnosticTimings: [LyricGroup] { prepared.map { LyricGroup(main:$0.main,background:$0.background) } }
     /// Internal rendering probe used by regression tests. The public frame
     /// intentionally exposes only timing/geometry, while this verifies that
@@ -1499,12 +1505,33 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended else { return }
         let point = recognizer.location(in: self)
-        guard pointerRegionContains(point),
-              let i = groupIndex(at: point),
+        guard lyricViewportContains(point) else { return }
+        // 以前要求点必须精确落在某一行的 y 范围内：滚动、弹簧回弹、
+        // 行间空白都会让 groupIndex 返回 nil，点击就静默失效——用户
+        // 看到的是「点歌词没反应」。退一步取最近的一行：手指点歌词的
+        // 意图是「跳到这里」，不是「必须正好压在字上」。
+        guard let i = groupIndex(at: point) ?? nearestGroupIndex(to: point),
               let time = seekTime(forGroup: i)
         else { return }
         stopFling()
         interaction.resume(); onSeek?(time); wake()
+    }
+    /// 最近的一行（以行中心距离衡量，最多偏半屏行高）。
+    private func nearestGroupIndex(to point: CGPoint) -> Int? {
+        let now = previousHost ?? CACurrentMediaTime()
+        var best: (index: Int, distance: CGFloat)?
+        for group in groups where group.opacity.value(now) > 0.01 {
+            let y = group.y.value(now)
+            let height = group.layout.collapsedHeight
+            guard height > 0 else { continue }
+            let mid = y + height / 2
+            let distance = abs(point.y - mid)
+            guard distance < max(48, height) else { continue }
+            if best == nil || distance < best!.distance {
+                best = (group.index, distance)
+            }
+        }
+        return best?.index
     }
     /// Dragging browses the lyrics the way a scroll wheel does on macOS; a
     /// release with speed continues with UIScrollView's normal deceleration.

@@ -620,14 +620,12 @@ struct NowPlayingView: View {
                     #endif
                 } else {
                     #if os(iOS)
+                    // 不要在这里再包一层 onTapGesture：它和渲染器自己的
+                    // 「点行跳转」抢手势，用户点歌词想跳到那一句，结果要么
+                    // 被外层当成「收起歌词」，要么两边都不响应。
+                    // 收起歌词用顶部的封面小图（collapseImmersiveArtwork）。
                     NowPlayingLyricsPager(isShown: true, horizontalInset: 32) {
                         IOSImmersiveLyricsColumn()
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                withAnimation(AppAnimation.standard) {
-                                    showLyricsOnMobile = false
-                                }
-                            }
                     }
                     .transition(.opacity.combined(with: .scale(scale: 1.05)))
                     #else
@@ -1756,8 +1754,6 @@ private struct IOSImmersiveLyricsColumn: View {
     // MelismaKit 的原生逐字歌词：解析、排版、弹簧滚动、模糊与扫光都由它负责，
     // 这里只把 kumone 已解析好的歌词映射过去（见 MelismaLyricsSurface.swift）。
     @StateObject private var melisma: MelismaLyricsModel
-    /// 当前已经喂给渲染器的歌。切歌时用它做一次即时清理。
-    @State private var lyricTrackID: Int?
 
     init(horizontal: Bool = false) {
         // LyricsView 是 UIKit 视图，必须在主线程构造；SwiftUI 的 View init
@@ -1823,18 +1819,9 @@ private struct IOSImmersiveLyricsColumn: View {
                 }
             }
         }
-        // 驱动放在这一层（常驻），不依赖子视图的 onChange：歌词页在切歌时
-        // 会经历 opacity/布局变化，SwiftUI 可能跳过子视图的 diff，表现就是
-        // 「新歌词不出现、上一首的还在」。
-        .onReceive(player.$currentTrack) { track in
-            guard track?.id != lyricTrackID else { return }
-            lyricTrackID = track?.id
-            // 切歌瞬间先把上一首的图层清掉，别等到新歌词到达。
-            melisma.hardReset()
-        }
-        .onReceive(player.$lyrics) { lyrics in
-            melisma.reload(lyrics, duration: player.duration)
-        }
+        // 时钟与文档驱动统一放在 MelismaLyricsSurface 里（它才是常驻的
+        // 那一层）。这里再订阅一遍会在切歌时和它抢顺序：一边 hardReset，
+        // 另一边 reload，谁后到谁说了算，偶尔就清空了没再装。
     }
 
     private var hasLyrics: Bool {

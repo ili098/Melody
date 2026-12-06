@@ -35,23 +35,24 @@ final class LxPlaybackService {
     /// - Parameter excluding: 已经试过且不能用的脚本 ID。调用方在「脚本给了
     ///   地址但播放器放不出来」时会把它加进来，再要一次，就能换到下一个脚本。
     func resolveURL(for track: Track, excluding: Set<String> = [],
-                    quality requestedQuality: String? = nil) async -> LxResolvedURL? {
+                    quality requestedQuality: String? = nil,
+                    silent: Bool = false) async -> LxResolvedURL? {
         let wantedQuality = requestedQuality ?? preferredQuality
         LxScriptStore.shared.load()
         let scripts = orderedScripts()
         guard !scripts.isEmpty else {
-            lastError = LxError.noSource.localizedDescription
+            if !silent { lastError = LxError.noSource.localizedDescription }
             return nil
         }
         // 上一次的失败文案不能带进这一次。
-        lastError = nil
+        if !silent { lastError = nil }
         // 排除集盖住全部脚本时清空：单脚本用户第一次直链播放失败就会被
         // 拉黑，不清空的话之后每次解析一次都不问脚本。
         var excluded = excluding
         if scripts.allSatisfy({ excluded.contains($0.id) }) { excluded = [] }
         let candidates = scripts.filter { !excluded.contains($0.id) }
         guard !candidates.isEmpty else {
-            lastError = String(localized: "所有音源均不可用")
+            if !silent { lastError = String(localized: "所有音源均不可用") }
             return nil
         }
 
@@ -62,11 +63,12 @@ final class LxPlaybackService {
         let deadline = ContinuousClock.now.advanced(by: .seconds(budget))
         var failedScripts: Set<String> = []
         var attempts = 0
+        var failure: String?
 
         for script in candidates {
             if Task.isCancelled { return nil }
             if ContinuousClock.now >= deadline {
-                lastError = String(localized: "音源响应超时，请检查脚本或网络")
+                failure = String(localized: "音源响应超时，请检查脚本或网络")
                 break
             }
 
@@ -76,35 +78,40 @@ final class LxPlaybackService {
             } catch {
                 // 初始化失败也要计数，否则全部超时时会报「已试 0 次」。
                 attempts += 1
-                lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                failure = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 failedScripts.insert(script.id)
-                PlaybackDiagnostics.shared.note(
-                    trackID: track.id, script: script.name, quality: "-", error: lastError)
+                if !silent {
+                    PlaybackDiagnostics.shared.note(
+                        trackID: track.id, script: script.name, quality: "-", error: failure)
+                }
                 continue
             }
             if Task.isCancelled { return nil }
 
             guard engine.supports("wy") else {
-                lastError = String(localized: "\(script.name) 未声明网易云音源")
+                failure = String(localized: "\(script.name) 未声明网易云音源")
                 continue
             }
 
             let attempt = await tryQualities(
                 engine: engine, script: script, platform: "wy",
                 info: musicInfo(for: track), track: track,
-                wantedQuality: wantedQuality)
+                wantedQuality: wantedQuality, silent: silent)
             attempts += attempt.attempts
             if var hit = attempt.resolved {
                 hit.switched = !failedScripts.isEmpty
-                return commit(hit, track: track)
+                return commit(hit, track: track, silent: silent)
             }
-            if let error = attempt.error { lastError = error }
+            if let error = attempt.error { failure = error }
             if attempt.scriptFailed { failedScripts.insert(script.id) }
         }
 
-        if let lastError {
+        // 预解析（silent）不能写 lastError：解析的是下一首，写进去会让
+        // 主播放失败时显示一段与当前歌曲无关的文案。
+        guard !silent else { return nil }
+        if let failure {
             self.lastError = String(
-                localized: "所有音源均不可用（已试 \(attempts) 次）：\(lastError)")
+                localized: "所有音源均不可用（已试 \(attempts) 次）：\(failure)")
         } else {
             self.lastError = String(localized: "所有音源均不可用（已试 \(attempts) 次）")
         }
@@ -122,7 +129,8 @@ final class LxPlaybackService {
     /// 这样「为什么这首歌只有 128k」能直接翻到是哪一档报了什么错。
     private func tryQualities(
         engine: LxEngine, script: LxScript, platform: String,
-        info: [String: Any], track: Track, wantedQuality: String
+        info: [String: Any], track: Track, wantedQuality: String,
+        silent: Bool = false
     ) async -> QualityAttempt {
         let candidates = qualityCandidates(for: engine, platform: platform, wanted: wantedQuality)
         guard !candidates.isEmpty else {
@@ -130,9 +138,11 @@ final class LxPlaybackService {
             let message = declared.isEmpty
                 ? String(localized: "脚本没有为\(platformLabel(platform))声明音质")
                 : String(localized: "脚本只声明了 \(declared)，无法匹配请求档位")
-            PlaybackDiagnostics.shared.note(
-                trackID: track.id, script: script.name,
-                quality: "\(platformLabel(platform)) -", error: message)
+            if !silent {
+                PlaybackDiagnostics.shared.note(
+                    trackID: track.id, script: script.name,
+                    quality: "\(platformLabel(platform)) -", error: message)
+            }
             return QualityAttempt(resolved: nil, attempts: 0, scriptFailed: false, error: message)
         }
 
@@ -147,9 +157,11 @@ final class LxPlaybackService {
                     platform: platform, info: info, quality: quality)
                 guard let url = normalized(raw) else {
                     last = LxError.noURL("地址不合法").localizedDescription
-                    PlaybackDiagnostics.shared.note(
-                        trackID: track.id, script: script.name,
-                        quality: "\(platformLabel(platform)) \(quality)", error: last)
+                    if !silent {
+                        PlaybackDiagnostics.shared.note(
+                            trackID: track.id, script: script.name,
+                            quality: "\(platformLabel(platform)) \(quality)", error: last)
+                    }
                     continue
                 }
                 let servedRank = PlaybackDiagnostics.Report.rank(quality)
@@ -160,9 +172,11 @@ final class LxPlaybackService {
                 } else {
                     degraded = quality != wantedQuality
                 }
-                PlaybackDiagnostics.shared.note(
-                    trackID: track.id, script: script.name,
-                    quality: "\(platformLabel(platform)) \(quality)")
+                if !silent {
+                    PlaybackDiagnostics.shared.note(
+                        trackID: track.id, script: script.name,
+                        quality: "\(platformLabel(platform)) \(quality)")
+                }
                 return QualityAttempt(
                     resolved: LxResolvedURL(
                         url: url,
@@ -178,9 +192,11 @@ final class LxPlaybackService {
                     error: nil)
             } catch {
                 last = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                PlaybackDiagnostics.shared.note(
-                    trackID: track.id, script: script.name,
-                    quality: "\(platformLabel(platform)) \(quality)", error: last)
+                if !silent {
+                    PlaybackDiagnostics.shared.note(
+                        trackID: track.id, script: script.name,
+                        quality: "\(platformLabel(platform)) \(quality)", error: last)
+                }
                 continue
             }
         }
@@ -189,8 +205,12 @@ final class LxPlaybackService {
             resolved: nil, attempts: attempts, scriptFailed: true, error: last)
     }
 
-    private func commit(_ hit: LxResolvedURL, track: Track) -> LxResolvedURL {
+    private func commit(_ hit: LxResolvedURL, track: Track, silent: Bool = false) -> LxResolvedURL {
+        // 预解析成功只记住「哪个源好用」，不要改当前这首歌的展示信息：
+        // 「播放信息」里那行脚本名会突然变成下一首的源，用户看起来就像
+        // 当前歌曲换了音源。
         lastGoodScriptID = hit.scriptID
+        guard !silent else { return hit }
         lastUsedScriptName = hit.scriptName
         lastUsedQuality = hit.quality
         lastError = nil
