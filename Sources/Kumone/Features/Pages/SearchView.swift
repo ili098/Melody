@@ -190,15 +190,6 @@ struct SearchView: View {
     }
 
     private var tabPicker: some View {
-        #if os(iOS)
-        // 自绘胶囊分段：系统的 UISegmentedControl 即使在 iOS 26 上也保留
-        // 那条方角灰轨道，和外面的液态玻璃圆角对不上。这里用 Capsule +
-        // matchedGeometryEffect 做滑块，外壳单独上 glassEffect。
-        CapsuleTabPicker(
-            items: SearchViewModel.Tab.allCases.map { ($0, $0.rawValue) },
-            selection: $model.tab
-        )
-        #else
         Picker("", selection: $model.tab) {
             ForEach(SearchViewModel.Tab.allCases) { tab in
                 Text(LocalizedStringKey(tab.rawValue)).tag(tab)
@@ -206,21 +197,17 @@ struct SearchView: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        #endif
     }
 
     /// 搜索框下面那条固定的分段控制。
     ///
-    /// iOS 26 起用液态玻璃（`glassEffect`）承载；低版本退回毛玻璃材质，
-    /// 视觉上尽量贴近。放在 `safeAreaInset(.top)` 里，滚动时不再跟着
-    /// 结果列表一起滚走——切分类不用先滑回顶部。
+    /// 直接用系统 `.segmented`：iOS 26 起系统控件本身就是液态玻璃胶囊，
+    /// 外面再包一层材质反而会出现「方角壳 + 胶囊芯」的双层错位。
+    /// 放在 `safeAreaInset(.top)` 里，滚动时不再跟着结果列表一起滚走。
     @ViewBuilder
     private var pinnedTabPicker: some View {
         if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
             tabPicker
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .modifier(SearchTabPickerGlass())
                 .padding(.horizontal, Theme.Layout.contentInset)
                 .padding(.vertical, 8)
         }
@@ -358,59 +345,3 @@ struct SearchView: View {
     }
 }
 
-/// 分段控制的底：iOS 26 走液态玻璃，低版本退回超薄材质。
-/// 液态玻璃胶囊分段控制。选中项是一枚滑动的白色胶囊，整体圆角
-/// 跟随外壳的 Capsule，不再出现系统分段控件那条方角轨道。
-private struct CapsuleTabPicker<Item: Hashable>: View {
-    let items: [(Item, String)]
-    @Binding var selection: Item
-    @Namespace private var pill
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(items, id: \.0) { entry in
-                let item = entry.0
-                let title = entry.1
-                let isSelected = item == selection
-                Text(LocalizedStringKey(title))
-                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? Color.black : Color.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-                    .background {
-                        if isSelected {
-                            Capsule(style: .continuous)
-                                .fill(.white.opacity(0.92))
-                                .matchedGeometryEffect(id: "selection", in: pill)
-                        }
-                    }
-                    .contentShape(Capsule(style: .continuous))
-                    .onTapGesture {
-                        guard !isSelected else { return }
-                        withAnimation(.snappy(duration: 0.22)) {
-                            selection = item
-                        }
-                    }
-                    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-            }
-        }
-        .padding(3)
-    }
-}
-
-private struct SearchTabPickerGlass: ViewModifier {
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        #if os(iOS)
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: .capsule)
-        } else {
-            content.background(.ultraThinMaterial, in: Capsule(style: .continuous))
-        }
-        #else
-        content
-        #endif
-    }
-}

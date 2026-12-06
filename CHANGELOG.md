@@ -20,7 +20,7 @@
 - Lyrics no longer fail to scroll to the current line when the now-playing page opens mid-song; the load entrance is skipped when playback is already past the first line.
 - Lyric timing drift: `[offset:±ms]` in LRC is parsed again, and lines borrowed from LRC to fill the tail of a YRC sheet are aligned to the YRC timeline before merging.
 - A line flashing right after a line change: an async blur bake whose snapshot was taken before the highlight moved is now discarded instead of being installed as a stale bitmap.
-- Search segmented control uses a real capsule: on iOS 26 the system control kept its square grey track inside the glass shell, so the picker is now drawn as a sliding white pill on a Liquid Glass capsule.
+- Search segmented control: reverted to the plain system `.segmented` picker. iOS 26 already renders it as a Liquid Glass capsule — the square look came from an extra glass layer wrapped around it, which is now gone.
 
 ### Improved
 
@@ -42,7 +42,7 @@
 - 歌曲播到一半再进播放页时，逐行歌词不会滚动到当前句：已在播放中就不再走入场的升起动画，直接定位。
 - 歌词时间轴偏移：重新解析 LRC 的 `[offset:±ms]`；用 LRC 补齐 YRC 后半段时，先按相同句子的中位偏差对齐到 YRC 的基准。
 - 换句瞬间某一行闪一下：异步烘焙若在快照拍完后该行高亮已变，过期位图会被丢弃，不再装回屏幕。
-- 搜索页分段控件改为真正的胶囊：iOS 26 上系统控件在玻璃外壳里仍保留方角灰轨道，现改为液态玻璃胶囊 + 滑动白色滑块。
+- 搜索页分段控件回到系统 `.segmented`：iOS 26 原生就是液态玻璃胶囊，之前的方角感来自外面多套的那层玻璃壳，已移除。
 
 ### 改进
 
