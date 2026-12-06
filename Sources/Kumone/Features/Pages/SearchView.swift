@@ -115,6 +115,14 @@ struct SearchView: View {
             placement: .navigationBarDrawer(displayMode: .always),
             prompt: "搜索歌曲、歌手、专辑、歌单"
         )
+        // 搜索范围用系统的 search scopes：iOS 26 上它本身就是一条液态
+        // 玻璃胶囊，选中项是白色滑块，和系统搜索栏同一套材质。之前拿
+        // segmented Picker 模拟，玻璃和圆角永远对不上。
+        .searchScopes($model.tab) {
+            ForEach(SearchViewModel.Tab.allCases.filter { $0 != .all }) { tab in
+                Text(LocalizedStringKey(tab.rawValue)).tag(tab)
+            }
+        }
         .onSubmit(of: .search) {
             model.setQuery(searchText)
             Task { await model.load(tab: model.tab) }
@@ -127,11 +135,6 @@ struct SearchView: View {
                     await model.load(tab: model.tab)
                 }
             }
-        }
-        #endif
-        #if os(iOS)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            pinnedTabPicker
         }
         #endif
         .navigationTitle(searchText.isEmpty ? "搜索" : String(localized: "搜索：\(searchText)"))

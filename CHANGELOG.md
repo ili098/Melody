@@ -20,7 +20,7 @@
 - Lyrics no longer fail to scroll to the current line when the now-playing page opens mid-song; the load entrance is skipped when playback is already past the first line.
 - Lyric timing drift: `[offset:±ms]` in LRC is parsed again, and lines borrowed from LRC to fill the tail of a YRC sheet are aligned to the YRC timeline before merging.
 - A line flashing when it becomes the current line: restoring the live row over the baked bitmap no longer runs through CALayer's implicit fade (the bitmap and the live tree used to cross-fade for 0.25s at every hand-off).
-- Search: the 综合 tab is gone from the segmented control, leaving 单曲/歌手/专辑/歌单, and the page opens on songs; the picker sits on a material bar so results no longer show through the glass. `Tab.all` and its aggregate loading path stay in the code, just unreachable.
+- Search: the scope bar is now the system `.searchScopes` (Liquid Glass capsule on iOS 26) instead of a segmented Picker, the 综合 tab is gone, and the page opens on songs. `Tab.all` and its aggregate loading path stay in the code, just unreachable.
 
 ### Improved
 
@@ -42,7 +42,7 @@
 - 歌曲播到一半再进播放页时，逐行歌词不会滚动到当前句：已在播放中就不再走入场的升起动画，直接定位。
 - 歌词时间轴偏移：重新解析 LRC 的 `[offset:±ms]`；用 LRC 补齐 YRC 后半段时，先按相同句子的中位偏差对齐到 YRC 的基准。
 - 换句时某一行闪一下：从烘焙位图切回实时图层的那一步不再走 CALayer 的隐式淡入淡出（以前位图和实时层会交叉淡变 0.25 秒）。
-- 搜索页分段控件去掉「综合」，只留单曲/歌手/专辑/歌单，进来默认单曲；控件下面垫了一条材质，搜索结果不会再从玻璃里透出来。`Tab.all` 与聚合加载代码保留，只是没有入口能切过去。
+- 搜索页改用系统 `.searchScopes`（iOS 26 原生液态玻璃胶囊），不再是自拼的分段控件；去掉「综合」，只留单曲/歌手/专辑/歌单，进来默认单曲。`Tab.all` 与聚合加载代码保留，只是没有入口能切过去。
 
 ### 改进
 
