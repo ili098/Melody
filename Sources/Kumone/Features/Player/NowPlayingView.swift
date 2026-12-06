@@ -733,6 +733,13 @@ struct NowPlayingView: View {
                         IOSImmersiveLyricsColumn()
                     }
                         .opacity(showLyricsOnMobile ? 1 : 0)
+                        // 封面缩小是 0.42s 的 frame 动画，歌词如果同一帧淡入，
+                        // 两套重活叠在一起会明显卡。等封面快缩完再让歌词出来
+                        // （退出时立刻淡出，不拖延回到封面的手感）。
+                        .animation(
+                            .easeOut(duration: 0.20).delay(showLyricsOnMobile ? 0.34 : 0),
+                            value: showLyricsOnMobile
+                        )
                         .allowsHitTesting(showLyricsOnMobile)
                         .accessibilityHidden(!showLyricsOnMobile)
                 }

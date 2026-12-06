@@ -7,6 +7,20 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.87 - 2026-12-06
+
+### Improved
+
+- Entering the lyrics page no longer runs two heavy animations at once: the artwork shrinks first (0.42s), then the lyrics fade in 0.34s later. Leaving the page still fades the lyrics out immediately, so returning to the cover stays snappy.
+
+---
+
+### 改进
+
+- 进入歌词页不再让两套动画抢同一帧：封面先缩小（0.42 秒），歌词延迟 0.34 秒再淡入；退出时歌词立即淡出，回到封面的手感不受影响。
+
+---
+
 ## 0.3.86 - 2026-12-06
 
 ### Fixed
