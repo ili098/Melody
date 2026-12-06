@@ -352,11 +352,13 @@ enum LyricsParser {
             }) {
                 continue
             }
-            // 时间差一点、文字一模一样：同一句被两个格式切成了不同起点，
-            // 不要再补一遍，否则歌词页会出现连续两条相同的词。
+            // 时间差一点、文字一模一样：同一句被两个格式切成了不同起点。
+            // 窗口放到 4 秒——两份歌词对同一句的起点经常差两三秒，1.5 秒
+            // 挡不住，补完就会出现连续两条相同的词，一条逐字一条整行，
+            // 颜色还不一样，换句时来回跳。
             let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty, existing.contains(where: {
-                abs($0.time - line.time) < 1.5
+                abs($0.time - line.time) < 4
                     && $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text
             }) { continue }
             extra.append(LyricLine(
