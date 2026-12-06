@@ -671,15 +671,17 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         // For an intro gap the marker owns the active height. Keep the stack
         // origin at the normal active anchor instead of subtracting the
         // inserted spacing; the first lyric then lands directly below it.
+        // 间奏即焦点（interludeTakesFocus）：三个点本身要落在焦点带
+        // （alignPosition）上，下一句在它下方排队。focus 行顶到三点
+        // 中心的距离整段补回 origin，滚动中心就从「下一句行顶」
+        // 上移到三个点上，不再出现三点悬在焦点行上方的错位。
+        let interludeOwnsFocus = configuration.interludeTakesFocus
+            && !introInterlude
+            && gap.map { focusIndex == $0.anchor + 1 } ?? false
         let baseOrigin = bounds.height*configuration.alignPosition
             - offsets[focusIndex]
             + (introInterlude ? gapHeight : 0)
-            // 间奏即焦点（interludeTakesFocus）：三个点本身要落在焦点带
-            // （alignPosition）上，下一句在它下方排队。focus 行顶到三点
-            // 中心的距离整段补回 origin，滚动中心就从「下一句行顶」
-            // 上移到三个点上，不再出现三点悬在焦点行上方的错位。
-            + (configuration.interludeTakesFocus && !introInterlude
-                && focusIndex == gap?.anchor+1
+            + (interludeOwnsFocus
                 ? gapHeight - interludeMarkerMargin - interludeMarkerHeight/2
                 : 0)
         // The interlude is an inserted slot between two rows. Subtracting its
