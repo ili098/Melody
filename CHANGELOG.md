@@ -7,6 +7,20 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.72 - 2026-12-06
+
+### Fixed
+
+- iOS 播放闪退候选根因修复：the only async AVFoundation bridge on the play path (`AVURLAsset.loadTracks`) is replaced with the synchronous `tracks(withMediaType:)` API. It only ever ran after a successful LX resolve — which is why the crash started exactly when source resolution started succeeding, and why it never fired before 0.3.68. The track lookup keeps its 2-second timeout and degrades to spectrum-less playback when unavailable.
+
+---
+
+### 修复
+
+- iOS 播放闪退候选根因修复：播放路径上唯一的 async AVFoundation 桥接（`AVURLAsset.loadTracks`）换成同步 `tracks(withMediaType:)`。它只在 LX 取链成功后才会执行——这正好解释了为什么 0.3.68 取链开始成功才出现闪退、之前从未触发。音轨查找保留 2 秒超时，取不到时频谱降级、播放不受影响。
+
+---
+
 ## 0.3.71 - 2026-12-06
 
 ### Fixed

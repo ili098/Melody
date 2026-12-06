@@ -1536,7 +1536,11 @@ final class PlayerService: ObservableObject {
     private func loadAudioTrack(from asset: AVURLAsset, timeout: TimeInterval) async -> AVAssetTrack? {
         await withTaskGroup(of: AVAssetTrack?.self) { group in
             group.addTask {
-                try? await asset.loadTracks(withMediaType: .audio).first
+                // 同步 API：AVFoundation 的 async loadTracks 桥接在
+                // LiveContainer 这类非标准宿主里会 BRK 闪退（取链成功后
+                // 第一次走到这里）。deprecated 但稳定；跑在后台任务里，
+                // 不卡主线程，超时仍由下面的 sleep 任务兜底。
+                asset.tracks(withMediaType: .audio).first
             }
             group.addTask {
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
