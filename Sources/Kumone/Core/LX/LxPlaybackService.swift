@@ -20,11 +20,6 @@ final class LxPlaybackService {
     private(set) var lastUsedScriptName: String?
     private(set) var lastUsedQuality: String?
 
-    /// 限流冷却截止时间。脚本背后的中转接口普遍按「每 60 秒 N 次」限流，
-    /// 打满之后继续请求只会把窗口一直顶住——所有歌一起失败，用户体感
-    /// 就是「怎么都播不了，只能等」。
-    private var rateLimitedUntil: Date?
-
     /// 从高到低的音质顺序。
     static let qualityRank = [
         "master", "atmos_plus", "atmos", "hires",
@@ -48,34 +43,19 @@ final class LxPlaybackService {
             lastError = LxError.noSource.localizedDescription
             return nil
         }
-        // 冷却期内直接返回，别再向已经限流的接口发请求。
-        if let until = rateLimitedUntil {
-            let remaining = Int(ceil(until.timeIntervalSinceNow))
-            if remaining > 0 {
-                lastError = String(localized: "音源限流，请 \(remaining) 秒后再试")
-                return nil
-            }
-            rateLimitedUntil = nil
-        }
-        // 上一次的失败文案不能带进这一次：调用方在返回 nil 时用 `lastError`
+        // 上一次的失败文案不能带进这一次：调用方在返回 nil 时用 lastError
         // 覆盖界面，陈旧的值会让「已试 0 次」一直挂在播放信息里。
         lastError = nil
-        // 排除集盖住了全部脚本时清空重来：调用方会把「给了地址但播放器
-        // 打不开」的脚本拉黑，单脚本用户第一次直链失败就会排除掉唯一脚本，
-        // 之后再解析一次都不问。
+        // 排除集盖住全部脚本时清空：单脚本用户第一次直链播放失败就会被
+        // 拉黑，不清空的话之后每次解析一次都不问脚本。
         var excluded = excluding
-        if scripts.allSatisfy({ excluded.contains($0.id) }) {
-            excluded = []
-        }
+        if scripts.allSatisfy({ excluded.contains($0.id) }) { excluded = [] }
 
-        // 整首歌的总预算。脚本接口一挂，用户不该盯着转圈几十秒。
         let deadline = ContinuousClock.now.advanced(by: .seconds(15))
         var failedScripts: Set<String> = []
         var attempts = 0
 
-        // 对齐旧版播放器：按顺序逐个脚本问一次，谁给地址就用谁；一个都不给
-        // 就报错。没有「降完所有档位再换平台、再套两轮」——中转源按请求数
-        // 限流，那条链路一首歌就能打十几次，几首歌之后整段时间都播不了。
+        // 一个脚本问一次，谁给地址就用谁；不再做音质阶梯、跨平台和第二轮。
         for script in scripts {
             if Task.isCancelled { return nil }
             if excluded.contains(script.id) { continue }
@@ -88,18 +68,14 @@ final class LxPlaybackService {
             do {
                 engine = try await loadEngine(for: script)
             } catch {
-                // 初始化失败也要计数：以前这里不计，脚本全部加载超时
-                // 时界面会报「已试 0 次」，看起来像一次都没试过。
+                // 初始化失败也要计数，否则全部超时时会报「已试 0 次」。
                 attempts += 1
                 lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 failedScripts.insert(script.id)
                 PlaybackDiagnostics.shared.note(
-                    trackID: track.id, script: script.name, quality: "-", error: lastError
-                )
+                    trackID: track.id, script: script.name, quality: "-", error: lastError)
                 continue
             }
-            // 加载引擎可能花上十秒。用户切歌后不在这里停手，就会接着
-            // 往脚本里打请求——切得越快，浪费的额度越多。
             if Task.isCancelled { return nil }
 
             guard engine.supports("wy") else {
@@ -118,57 +94,32 @@ final class LxPlaybackService {
             }
             if let error = attempt.error { lastError = error }
             if attempt.scriptFailed { failedScripts.insert(script.id) }
-            // 限流：这个源已经没有额度，换下一个脚本，别再问它。
-            if attempt.rateLimited { continue }
-            if Task.isCancelled { return nil }
         }
 
-        if rateLimitedUntil != nil {
-            // 限流时不要写成「所有音源均不可用」——脚本是好的，只是被
-            // 请求频率挡住了，过几秒就能恢复。
-            self.lastError = String(
-                localized: "音源限流，请稍等几秒再试：\(lastError ?? "请求过于频繁")")
-        } else if let lastError {
+        if let lastError {
             self.lastError = String(
                 localized: "所有音源均不可用（已试 \(attempts) 次）：\(lastError)")
         } else {
-            // 一次请求都没发出去。把脚本声明的平台/档位带上，否则界面
-            // 只有一个「0 次」，无法判断卡在哪一步。
-            let capabilities = scripts.compactMap { script in
-                engines[script.id].map { "\(script.name): \($0.capabilitiesDescription)" }
-            }.joined(separator: "；")
-            self.lastError = capabilities.isEmpty
-                ? String(localized: "所有音源均不可用（已试 \(attempts) 次）")
-                : String(localized: "所有音源均不可用（已试 \(attempts) 次）：\(capabilities)")
+            self.lastError = String(localized: "所有音源均不可用（已试 \(attempts) 次）")
         }
         return nil
     }
 
+    /// 一次平台请求的结果。
     private struct QualityAttempt {
         var resolved: LxResolvedURL?
         var attempts: Int
         var scriptFailed: Bool
         var error: String?
-        /// 脚本/中转接口明确回了「限流」。命中后本轮不再对同一个脚本
-        /// 发任何请求，冷却期内也不再发。
-        var rateLimited: Bool = false
     }
 
     /// 在某个平台上按音质从高到低逐档试。脚本对每一档的拒绝都记进诊断，
     /// 这样「为什么这首歌只有 128k」能直接翻到是哪一档报了什么错。
-    ///
-    /// - Parameter compact: 跨平台换源时只问最低档一次。那时目标是「换到
-    ///   能播的」而不是音质，失败路径本来就长，逐档问只会把限流额度吃光。
     private func tryQualities(
         engine: LxEngine, script: LxScript, platform: String,
-        info: [String: Any], track: Track, wantedQuality: String,
-        compact: Bool = false
+        info: [String: Any], track: Track, wantedQuality: String
     ) async -> QualityAttempt {
-        // 对齐旧版播放器：每个脚本只问一次，只问一个档位。
-        // 以前一档失败就降下一档、再换平台、再套两轮，一首歌能打十几次，
-        // 中转源「50 次/60 秒」的额度几首歌就见底。
-        let candidates = qualityCandidates(
-            for: engine, platform: platform, wanted: wantedQuality, compact: compact)
+        let candidates = qualityCandidates(for: engine, platform: platform, wanted: wantedQuality)
         guard let quality = candidates.first else {
             let declared = engine.qualities(for: platform).joined(separator: "/")
             let message = declared.isEmpty
@@ -222,13 +173,8 @@ final class LxPlaybackService {
             PlaybackDiagnostics.shared.note(
                 trackID: track.id, script: script.name,
                 quality: "\(platformLabel(platform)) \(quality)", error: message)
-            let limited = Self.isRateLimited(message)
-            if limited {
-                rateLimitedUntil = Date().addingTimeInterval(Self.rateLimitCooldown)
-            }
             return QualityAttempt(
-                resolved: nil, attempts: 1, scriptFailed: true,
-                error: message, rateLimited: limited)
+                resolved: nil, attempts: 1, scriptFailed: true, error: message)
         }
     }
 
@@ -293,10 +239,10 @@ final class LxPlaybackService {
 
         let task = Task<LxEngine, Error> {
             let engine = try LxEngine(script: script)
-            // 10 秒对齐 WellMusic：有的源初始化要连拿两三个 token，8 秒
-            // 在移动网络下容易卡在边界上。引擎的所有 JS 操作都在自有
-            // 串行队列（对齐 WellMusic），不在主线程跑脚本。
-            _ = try await engine.load(timeout: 10)
+            // 15 秒对齐旧版播放器：有的源初始化要连拿两三个 token，10 秒
+            // 在移动网络下经常卡在边界上，表现就是「每首歌都要等十秒然后
+            // 失败」。引擎的 JS 操作都在自有串行队列，不占主线程。
+            _ = try await engine.load(timeout: 15)
             return engine
         }
         loadingTasks[script.id] = task
@@ -314,48 +260,26 @@ final class LxPlaybackService {
     /// 平台各自的音质声明不一样：QQ 源常见 128k/320k/flac，酷狗还有
     /// 192k。按脚本对当前平台上报的档位过滤，别拿网易云的档位去问酷狗。
     private func qualityCandidates(
-        for engine: LxEngine, platform: String, wanted: String, compact: Bool = false
+        for engine: LxEngine, platform: String, wanted: String
     ) -> [String] {
         // 脚本上报的档位大小写并不统一（`FLAC` / `320K` 都见过），先归一化。
-        // 以前严格按小写比对：声明写成大写时 `declared` 与 qualityRank
-        // 没有任何交集，list 为空 → 一次都不问脚本 → 「已试 0 次」。
+        // 以前严格按小写比对：声明写成大写时与 qualityRank 没有交集，
+        // 候选为空 → 一次都不问脚本 → 「已试 0 次」。
         let declared = Set(engine.qualities(for: platform).map { $0.lowercased() })
         let preferred = wanted.lowercased()
         var list = Self.qualityRank.filter { declared.isEmpty || declared.contains($0) }
         if !list.contains(preferred), declared.isEmpty || declared.contains(preferred) {
             list.insert(preferred, at: 0)
         }
-        // 偏好音质不在声明里时，从比它低的那一档开始，别越降越高。
         if let start = Self.qualityRank.firstIndex(of: preferred) {
             let lower = Self.qualityRank[start...]
             let filtered = lower.filter { list.contains($0) }
             if !filtered.isEmpty { list = filtered }
         }
-        // 声明的档位与我们的名单完全没有交集（非标准写法、别家平台的
-        // 档位名）：宁可按偏好问一次，让脚本自己决定给不给，也不能返回
-        // 空数组把整条取链短路。
-        guard let first = list.first else { return [preferred] }
-        // 跨平台只是「换到能播的」，直接问最低档，少打一次是一次。
-        if compact, let lowest = list.last { return [lowest] }
-        // 每轮只打两档：偏好档 + 最低档兜底。
-        // 中转源普遍按请求数限流（这个源是 50 次/60 秒）。以前一首歌会把
-        // flac/320k/192k/128k 四档全试一遍，再乘上跨平台和两轮，十二次
-        // 请求就吃掉近四分之一额度；连着失败几首，整段时间都播不了。
-        guard let lowest = list.last, lowest != first else { return [first] }
-        return [first, lowest]
+        // 每个脚本只问一次，取最高的可用档位；声明与名单没有交集时按偏好
+        // 问一次，绝不返回空数组。
+        return list.first.map { [$0] } ?? [preferred]
     }
-
-    /// 脚本/中转接口的限流提示。命中后本轮不再重试该脚本。
-    nonisolated static func isRateLimited(_ message: String) -> Bool {
-        let text = message.lowercased()
-        return text.contains("频繁") || text.contains("限流") || text.contains("请求过快")
-            || text.contains("too many") || text.contains("rate limit")
-            || text.contains("throttl") || text.contains("429")
-    }
-
-    /// 限流后的冷却时长。窗口一般是一分钟，但脚本自己建议「约 1 秒」，
-    /// 立刻重试只会再次撞线——留几秒让窗口滑过去。
-    private static let rateLimitCooldown: TimeInterval = 8
 
     /// kumone 的音质档位映射成 LX 的码率标识。
     private var preferredQuality: String {
@@ -464,13 +388,10 @@ final class LxPlaybackService {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.hasPrefix("http"), text.count <= 4096 else { return nil }
         // 不改写协议：第三方音源的 CDN 很多只监听 http，强行升级成 https
-        // 会让一个本来能播的地址直接连不上（旧版播放器明确这么做过）。
-        // URL 里可能有中文/空格，直接解析失败时做一次百分号编码兜底。
+        // 会让一个本来能播的地址直接连不上。
         let url = URL(string: text)
             ?? URL(string: text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text)
-        // 加密容器（酷狗 kgm、QQ mflac/mgg、网易 ncm…）AVPlayer 解不了。
-        // 交给播放器只会失败一次、把脚本记进黑名单，然后整条链路降级；
-        // 在取链层就当作无效地址，直接换下一档/下一个脚本。
+        // 加密容器（kgm/mflac/mgg/ncm…）AVPlayer 解不了，当作无效地址换源。
         if let ext = url?.pathExtension.lowercased(), Self.encryptedExtensions.contains(ext) {
             return nil
         }

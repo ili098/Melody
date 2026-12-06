@@ -227,13 +227,10 @@ final class PlayerService: ObservableObject {
     private var lxScriptForCurrentItem: String?
     /// 本次播放里已经证明「给的地址放不出来」的脚本。
     private var lxFailedScriptIDs: Set<String> = []
-    /// 这一首歌已经自动恢复过几次（换 CDN / 换脚本）。
-    ///
-    /// 以前用 `itemRetryGeneration` 判断「是不是第一次失败」，但 LX 换源
-    /// 分支会把它清空——于是「取到地址 → 播放失败 → 换源 → 又取到地址 →
-    /// 又失败」可以无限转下去：音源状态在官方/LX 之间来回闪，主线程被
-    /// 一串解析和 item 重建拖死，看起来就是软件卡死。
-    private var itemRetryCount = 0
+    /// LX 全失败后已经回过一次官方，避免官方也失败时来回打转。
+    /// The resolve generation that already spent its one reload after a
+    /// failed item, so a reload that fails too gives up instead of looping.
+    private var itemRetryGeneration: Int?
     /// Set when a failure skips to the next song, so that skip keeps counting
     /// toward the stop after five in a row instead of resetting it.
     private var scrobbled = false
@@ -266,15 +263,6 @@ final class PlayerService: ObservableObject {
     private var preloadArmTrackID: Int?
     private var preloadTask: Task<Void, Never>?
     private var preloadedLyricTrackID: Int?
-
-    /// 提前解析好的下一首直链。只存 URL，不创建 AVPlayerItem、不碰任何
-    /// 播放状态（旧版播放器的做法）——切歌时直接命中，省掉一次脚本往返。
-    private var preloadedURLs: [Int: (url: URL, timestamp: Date, scriptID: String, scriptName: String, quality: String)] = [:]
-    private var preloadURLTask: Task<Void, Never>?
-    /// 正在为当前这首歌解析。预加载看到它就让出，别和主播放抢同一个脚本。
-    private var activeResolveCount = 0
-    /// 直链有效期。签名通常几分钟，过期的直接丢掉。
-    private let preloadURLTTL: TimeInterval = 300
 
     private enum ResolvedURLLoadResult {
         case loaded
@@ -839,13 +827,11 @@ final class PlayerService: ObservableObject {
         resolveGeneration += 1
         let generation = resolveGeneration
         consecutiveFailures = 0
-        itemRetryCount = 0
 
         NowPlayingManager.shared.updateMetadata(for: track, duration: track.duration)
         persistState()
 
         resolveTask?.cancel()
-        preloadURLTask?.cancel()
         resolveTask = Task { [weak self] in
             guard let self else { return }
             await self.resolveAndLoad(track, generation: generation, localLease: localLease, resumeAt: resumeAt)
@@ -866,8 +852,6 @@ final class PlayerService: ObservableObject {
         // 过期或已被取消的解析任务什么都不该改：下面的状态都是共享的，
         // 旧任务晚一步醒来会把新歌的失败原因、音质、诊断一起覆盖掉。
         guard !Task.isCancelled, generation == resolveGeneration else { return }
-        activeResolveCount += 1
-        defer { activeResolveCount -= 1 }
         let quality = SettingsManager.shared.audioQuality.rawValue
         // 云盘歌只走官方：那是用户自己上传的文件，脚本本来也拿不到，
         // 更不该在官方失败后去命中带「第三方源」标记的缓存。
@@ -941,8 +925,8 @@ final class PlayerService: ObservableObject {
         // 注意按「这首歌是不是云盘文件」判断，而不是看播放队列从哪进来——
         // 从歌单里点到一首云盘歌同样要留在官方。
         if !track.isCloud {
-            // 上面几步都有 await（下载副本、缓存查询）。用户连点切歌时，
-            // 旧任务可能在这里醒来——它已经属于上一首，不能再去动当前状态。
+            // 上面几步都有 await（下载副本、缓存查询）。连点切歌时旧任务
+            // 可能在这里醒来，它已经属于上一首，不能再去动当前状态。
             guard generation == resolveGeneration else { return }
             LxScriptStore.shared.load()
             guard LxPlaybackService.shared.hasEnabledScript else {
@@ -952,27 +936,6 @@ final class PlayerService: ObservableObject {
                     trackID: track.id, reason: lastResolveFailure ?? "")
                 handleUnplayable(track)
                 return
-            }
-
-            // 预解析命中：切歌时直接用存好的直链，省掉一次脚本往返。
-            if let cached = preloadedURLs[track.id],
-               Date().timeIntervalSince(cached.timestamp) < preloadURLTTL {
-                preloadedURLs[track.id] = nil
-                servedQuality = cached.quality
-                isTrial = false
-                lxScriptForCurrentItem = cached.scriptID
-                unblockSource = nil
-                PlaybackDiagnostics.shared.resolved(
-                    trackID: track.id, route: .lx, script: cached.scriptName,
-                    quality: cached.quality, degraded: nil, url: cached.url)
-                let result = await loadResolvedURL(
-                    track, url: cached.url, durationMS: nil,
-                    generation: generation, resumeAt: resumeAt)
-                if case .loaded = result { return }
-                guard generation == resolveGeneration else { return }
-                // 存下来的地址已经失效（签名过期 / CDN 换节点）：记进黑名单，
-                // 继续走正常解析，别在同一首上反复用同一个死链。
-                lxFailedScriptIDs.insert(cached.scriptID)
             }
 
             var triedScripts = lxFailedScriptIDs
@@ -1022,8 +985,7 @@ final class PlayerService: ObservableObject {
 
             // 不回退官方。非云盘歌的官方地址只对会员开放，一旦回退，用户
             // 拿到的就是 30 秒试听或「VIP 歌曲」提示——而他明明导入了音源。
-            // 取链期间用户可能已经切歌：旧任务失败不能把新歌停掉，
-            // 否则「连续切歌再停下」会表现为最后那首突然不播。
+            // 取链期间可能已经切歌：旧任务失败不能把新歌停掉。
             guard generation == resolveGeneration else { return }
             lastResolveFailure = LxPlaybackService.shared.lastError ?? lastResolveFailure
                 ?? String(localized: "所有音源均不可用")
@@ -1182,11 +1144,9 @@ final class PlayerService: ObservableObject {
         engine.replaceCurrentItem(with: nil)
         releaseCurrentPlaybackResources()
         // 失败后把「坏脚本」名单清掉：用户再点一次播放就是一次干净的重试。
-        // 否则名单里攒满脚本后，每次解析都在取链入口被排除掉（「已试 0 次」），
-        // 只能杀掉进程重来。
         lxFailedScriptIDs.removeAll()
         lxScriptForCurrentItem = nil
-        itemRetryCount = 0
+        itemRetryGeneration = nil
         persistState()
     }
 
@@ -1508,6 +1468,9 @@ final class PlayerService: ObservableObject {
 
         // LX 给的地址放不出来（CDN 403、格式不支持、签名过期）：把脚本记进
         // 黑名单，后面的 resolveAndLoad 就会自动去要下一个脚本的地址。
+        // 注意不要在这里清 itemRetryGeneration：清掉之后「取到地址 → 播放
+        // 失败 → 换源 → 又取到 → 又失败」会无限循环，界面在官方/LX 之间闪，
+        // 主线程被拖死。保留它，每首歌最多自动恢复一次。
         if let lxID = lxScriptForCurrentItem {
             lxFailedScriptIDs.insert(lxID)
             lxScriptForCurrentItem = nil
@@ -1521,17 +1484,22 @@ final class PlayerService: ObservableObject {
             )
         }
 
-        // 一首歌最多自动恢复两次（换 CDN 一次、换脚本一次）。再多说明
-        // 拿到的地址或播放器本身有问题，继续换只会无限循环。
-        guard itemRetryCount < 2 else {
+        guard itemRetryGeneration != generation else {
             if connectivity {
                 handleConnectivityItemFailure(track: track, generation: generation)
                 return
             }
-            handleUnplayable(track)
+            Task {
+                guard SettingsManager.shared.canResolveUnblockedTracks,
+                      await resolveAndLoadUnblocked(track, generation: generation) else {
+                    guard generation == resolveGeneration else { return }
+                    handleUnplayable(track)
+                    return
+                }
+            }
             return
         }
-        itemRetryCount += 1
+        itemRetryGeneration = generation
         let twin = remoteURL.flatMap { url in
             error.flatMap { CDNHost.failover(from: url, after: $0) }
         }
@@ -1575,31 +1543,22 @@ final class PlayerService: ObservableObject {
 
     /// Resolves the asset's audio track, giving up after `timeout` so a slow or
     /// uncooperative source delays playback no longer than it would today.
-    ///
-    /// 不能用 `withTaskGroup`：它在退出时会等待所有子任务，而
-    /// `asset.tracks` 是同步阻塞、不可取消的调用——自定义 loader 一旦卡在
-    /// 网络或解码上，整个 group 永远不返回，播放协程和界面一起冻住。
-    /// 这里用 continuation 做超时竞争，到点直接 cancelLoading 并返回 nil。
     private func loadAudioTrack(from asset: AVURLAsset, timeout: TimeInterval) async -> AVAssetTrack? {
-        await withCheckedContinuation { continuation in
-            let lock = NSLock()
-            var finished = false
-            let finish: (AVAssetTrack?) -> Void = { track in
-                lock.lock()
-                defer { lock.unlock() }
-                guard !finished else { return }
-                finished = true
-                continuation.resume(returning: track)
+        await withTaskGroup(of: AVAssetTrack?.self) { group in
+            group.addTask {
+                // 同步 API：AVFoundation 的 async loadTracks 桥接在
+                // LiveContainer 这类非标准宿主里会 BRK 闪退（取链成功后
+                // 第一次走到这里）。deprecated 但稳定；跑在后台任务里，
+                // 不卡主线程，超时仍由下面的 sleep 任务兜底。
+                asset.tracks(withMediaType: .audio).first
             }
-            DispatchQueue.global(qos: .userInitiated).async {
-                let track = asset.tracks(withMediaType: .audio).first
-                finish(track)
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                return nil
             }
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                // 让阻塞中的 tracks 尽快返回，别把线程一直占着。
-                asset.cancelLoading()
-                finish(nil)
-            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
         }
     }
 
@@ -1744,41 +1703,10 @@ final class PlayerService: ObservableObject {
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
             self.updatePrefetch()
-            await self.preloadNextTrackURL()
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
             await self.preloadNextLyrics()
         }
-    }
-
-    /// 预解析下一首的直链，只存 URL（旧版播放器的做法）：不创建 item、
-    /// 不切音源、不改任何播放状态，失败完全静默。
-    private func preloadNextTrackURL() async {
-        guard SettingsManager.shared.preloadsNextTrack else { return }
-        // 当前这首歌还在解析：让出，别和主播放抢同一个脚本的额度。
-        guard activeResolveCount == 0 else { return }
-        guard let next = nextCandidates().first?.track else { return }
-        guard next.id != currentTrack?.id, !next.isCloud else { return }
-        if let cached = preloadedURLs[next.id],
-           Date().timeIntervalSince(cached.timestamp) < preloadURLTTL { return }
-        guard LxPlaybackService.shared.hasEnabledScript else { return }
-
-        preloadURLTask?.cancel()
-        let task = Task { [weak self] in
-            guard let lx = await LxPlaybackService.shared.resolveURL(for: next) else { return }
-            guard let self, !Task.isCancelled else { return }
-            guard self.currentTrack?.id != next.id else { return }
-            self.preloadedURLs[next.id] = (
-                url: lx.url, timestamp: Date(),
-                scriptID: lx.scriptID, scriptName: lx.scriptName, quality: lx.quality)
-            // 最多留三首，避免无限增长。
-            if self.preloadedURLs.count > 3,
-               let oldest = self.preloadedURLs.min(by: { $0.value.timestamp < $1.value.timestamp })?.key {
-                self.preloadedURLs[oldest] = nil
-            }
-        }
-        preloadURLTask = task
-        await task.value
     }
 
     private func preloadNextLyrics() async {

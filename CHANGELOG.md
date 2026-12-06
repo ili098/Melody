@@ -7,6 +7,26 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.84 - 2026-12-06
+
+### Fixed
+
+- LX resolution and the player are rolled back to the 0.3.75 baseline. Only the fixes that were proven necessary are kept: one request per script, original URL scheme (no http→https rewrite), no second round, no cross-platform search, no URL preloading, no audio-track probe rewrite.
+- The infinite re-source loop is fixed at its source: `handleItemFailure` no longer clears the retry marker, so a song can auto-recover at most once. That loop is what made the source label flash between Official and LX and eventually froze the app.
+- A superseded resolution no longer pauses the track you switched to.
+- Kept: opening artist/album inside the player's own navigation stack, and the new "Go to album" menu entry.
+
+---
+
+### 修复
+
+- LX 取链和播放器回滚到 0.3.75 基线，只保留被证明必要的修复：每脚本一次请求、保留原始协议（不把 http 改成 https）、不做第二轮、不跨平台、不预解析直链、不改音轨探测。
+- 换源死循环从源头修掉：`handleItemFailure` 不再清空重试标记，一首歌最多自动恢复一次。之前正是这个循环让音源标签在官方/LX 之间闪，最后把界面拖死。
+- 被取代的解析不会再暂停你切到的那首歌。
+- 保留：播放页内打开歌手/专辑，以及新增的「前往专辑」。
+
+---
+
 ## 0.3.83 - 2026-12-06
 
 ### Added
