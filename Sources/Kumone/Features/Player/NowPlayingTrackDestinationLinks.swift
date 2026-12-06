@@ -16,21 +16,35 @@ struct NowPlayingTrackDestinationLinks: View {
         HStack(spacing: 0) {
             if artists.isEmpty {
                 Text(track.artistNames)
-            } else {
-                ForEach(Array(artists.enumerated()), id: \.offset) { index, artist in
-                    if index > 0 {
-                        Text(" / ")
-                    }
-                    Button {
-                        onOpenDestination(.artist(artist.id))
-                    } label: {
-                        Text(artist.name)
-                            .contentShape(Rectangle())
-                            .padding(.vertical, 3)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("打开歌手：\(artist.name)")
+            } else if artists.count == 1, let only = artists.first {
+                // 单歌手：点击直接进主页。
+                Button {
+                    onOpenDestination(.artist(only.id))
+                } label: {
+                    Text(only.name)
+                        .contentShape(Rectangle())
+                        .padding(.vertical, 3)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("打开歌手：\(only.name)")
+            } else {
+                // 多歌手：整段名字变成一个入口，点击弹出选择菜单，
+                // 用户自己挑去哪一位的歌手主页——多位合作曲里直接点
+                // 名字容易点错人，尤其名字被单行截断时。
+                Menu {
+                    ForEach(artists, id: \.id) { artist in
+                        Button(artist.name) {
+                            onOpenDestination(.artist(artist.id))
+                        }
+                    }
+                } label: {
+                    Text(track.artistNames)
+                        .contentShape(Rectangle())
+                        .padding(.vertical, 3)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .accessibilityLabel("选择歌手主页：\(track.artistNames)")
             }
 
             if track.album.id > 0, !track.album.name.isEmpty {

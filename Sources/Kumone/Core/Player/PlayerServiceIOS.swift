@@ -1666,9 +1666,9 @@ final class PlayerService: ObservableObject {
               QueuePrefetcher.permits(network: networkState, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
         else { queuePrefetcher.update(nil); return }
         if SettingsManager.shared.preloadsNextTrack {
-            // 一开播就抢带宽没必要：先让当前这首把缓冲填满，第 10 秒再抓下一首。
+            // 一开播就抢带宽没必要：先让当前这首把缓冲填满，第 6 秒再抓下一首。
             armNextTrackPreload(for: current.id)
-            guard progress >= 10 else { return }
+            guard progress >= 6 else { return }
         }
         let upcoming = PrefetchLimits().window(nextCandidates().map(\.track))
         guard !upcoming.isEmpty else { queuePrefetcher.update(nil); return }
@@ -1680,8 +1680,8 @@ final class PlayerService: ObservableObject {
                                      pendingDownloadTrackIDs: pending))
     }
 
-    /// 预加载的计时器：一首歌只装一次，第 10 秒抓下一首的音频，
-    /// 第 15 秒再把下一首的歌词解析好放进缓存。切歌时 `LyricResolver`
+    /// 预加载的计时器：一首歌只装一次，第 6 秒抓下一首的音频，
+    /// 第 11 秒再把下一首的歌词解析好放进缓存。切歌时 `LyricResolver`
     /// 直接命中缓存，歌词不用再等一次网络往返。
     private func armNextTrackPreload(for trackID: Int) {
         guard preloadArmTrackID != trackID else { return }
@@ -1689,7 +1689,7 @@ final class PlayerService: ObservableObject {
         preloadTask?.cancel()
         preloadTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            let wait = max(0, 10 - self.progress)
+            let wait = max(0, 6 - self.progress)
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
             self.updatePrefetch()

@@ -674,6 +674,14 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         let baseOrigin = bounds.height*configuration.alignPosition
             - offsets[focusIndex]
             + (introInterlude ? gapHeight : 0)
+            // 间奏即焦点（interludeTakesFocus）：三个点本身要落在焦点带
+            // （alignPosition）上，下一句在它下方排队。focus 行顶到三点
+            // 中心的距离整段补回 origin，滚动中心就从「下一句行顶」
+            // 上移到三个点上，不再出现三点悬在焦点行上方的错位。
+            + (configuration.interludeTakesFocus && !introInterlude
+                && focusIndex == gap?.anchor+1
+                ? gapHeight - interludeMarkerMargin - interludeMarkerHeight/2
+                : 0)
         // The interlude is an inserted slot between two rows. Subtracting its
         // height from the entire stack origin moves the completed row upward
         // exactly when the gap starts, which is the visible jump seen after

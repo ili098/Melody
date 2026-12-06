@@ -137,7 +137,6 @@ final class SettingsManager: ObservableObject {
         static let immersiveControlsOffset = "settings.immersiveControlsOffset"
         static let immersiveArtworkOffset = "settings.immersiveArtworkOffset"
         static let autoPlayOnLaunch = "settings.autoPlayOnLaunch"
-        static let showsCompactLyrics = "settings.showsCompactLyrics"
         static let showsVipBadge = "settings.showsVipBadge"
         static let volume = "settings.volume"
         static let fmMode = "settings.fmMode"
@@ -405,12 +404,6 @@ final class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(autoPlayOnLaunch, forKey: Keys.autoPlayOnLaunch) }
     }
 
-    /// 大封面（竖屏沉浸页）下方那条歌词窗是否显示。关掉只是不再渲染歌词，
-    /// 封面、间距、控制栏的位置都保持原样，不重新排版。
-    @Published var showsCompactLyrics: Bool {
-        didSet { UserDefaults.standard.set(showsCompactLyrics, forKey: Keys.showsCompactLyrics) }
-    }
-
     /// 全局 VIP 角标开关。只影响「VIP」小角标，不影响歌曲的可播性判断。
     @Published var showsVipBadge: Bool {
         didSet { UserDefaults.standard.set(showsVipBadge, forKey: Keys.showsVipBadge) }
@@ -637,7 +630,6 @@ final class SettingsManager: ObservableObject {
         autoPlayOnLaunch = defaults.object(forKey: Keys.autoPlayOnLaunch) as? Bool ?? false
         // 旧的「高度倍率」已废除，清掉遗留值，免得下次误读。
         defaults.removeObject(forKey: "settings.immersiveControlsHeight")
-        showsCompactLyrics = defaults.object(forKey: Keys.showsCompactLyrics) as? Bool ?? true
         showsVipBadge = defaults.object(forKey: Keys.showsVipBadge) as? Bool ?? true
         autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
         showDesktopLyrics = defaults.object(forKey: Keys.desktopLyrics) as? Bool ?? false

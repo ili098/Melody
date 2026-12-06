@@ -928,13 +928,6 @@ struct NowPlayingView: View {
                     key: ImmersiveArtworkFramePreferenceKey.self,
                     value: .bounds
                 ) { [.expanded: $0] }
-            // 没有歌词时不要留一块 160pt 的空窗：那正是封面下方
-            // 一大片空白的主要来源。
-            if settings.showsCompactLyrics, player.lyrics?.isEmpty == false {
-                CompactMelismaLyrics(onOpen: showImmersiveLyrics)
-                    .frame(maxWidth: .infinity)
-                    .transition(.opacity)
-            }
             Spacer(minLength: 12)
         }
     }

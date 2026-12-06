@@ -220,7 +220,6 @@ struct SettingsView: View {
                 Text("关闭后仍可在播放页菜单中「查看评论」")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Toggle("大封面显示歌词", isOn: $settings.showsCompactLyrics)
                 #endif
                 Toggle("显示 VIP 标识", isOn: $settings.showsVipBadge)
                 Toggle("显示歌词翻译", isOn: $settings.showLyricsTranslation)
