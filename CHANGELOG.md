@@ -7,6 +7,36 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.64 - 2026-12-06
+
+### Fixed
+
+- A line that has not been sung yet no longer carries a white translation. Only the current line shows its translation, and its tone follows the line's own brightness instead of a hard-coded 0.3 white (line-level lyrics used to draw it fully white), so the sheet no longer looks like the next line has already started.
+- Cloud-disk songs always play through the official service. Entries from the cloud library are now tagged explicitly, so a song opened there can no longer be mistaken for a catalogue track and sent to an LX script first.
+- Downloads ask the LX scripts for a direct URL instead of the official endpoint: VIP tracks the official download API refuses can be saved, and the player recognises the saved file, quality ranking included.
+- When NetEase returns no URL, QQ Music and Kugou are searched and the script is called with that platform's own ID, so a track missing from NetEase still has a source.
+- Non-cloud tracks no longer fall back to the official source: a VIP song no longer turns into a 30-second preview or a "VIP required" toast while an LX source is configured. A failure stops on the current track and shows the script's reason instead of skipping five songs.
+- Word-timed lyrics no longer stop halfway: lines that only exist in the plain LRC are appended to the word-timed sheet, with a duplicate guard.
+- Lyrics loading has a ten-second cap, an explicit "no lyrics" state and a retry button; switching tracks inside the lyrics page no longer leaves it spinning until you leave and reopen it.
+- Lyrics rendering is capped at 60 fps, keeps a larger bake cache and skips blur during the page entrance, so line changes and the push-in transition no longer stutter or leave a ghost.
+- LX script engines are warmed up after launch, so the first song does not wait for the script to initialise.
+- Cross-platform lyric matching accepts more candidates (0.34 line similarity, 0.30 coverage), so QQ/Kugou sheets are no longer rejected wholesale and every match does not fall back to NetEase.
+
+---
+
+### 修复
+
+- 还没唱到的行不再顶着一条白色的翻译。翻译只在当前行显示，亮度跟随所在行，而不是固定 0.3 的白（行级歌词以前甚至按全白画），歌词页不会再看起来像下一句已经开始了。
+- 云盘歌曲固定走官方音源。云盘列表里的条目现在会显式打标，从云盘点开的歌不会被当成曲库歌曲先送去问 LX 脚本。
+- 下载改为向 LX 脚本要直链，而不是走官方下载接口：官方接口拒绝的会员歌也能下载，下载完成后播放器能识别这份文件，音质排序也正常。
+- 网易云拿不到地址时会去搜 QQ 音乐和酷狗，用对应平台的主键再问脚本，网易云没有的歌也有来源。
+- 非云盘歌曲不再回退官方音源：配了 LX 音源时，会员歌不会再变成 30 秒试听或「VIP 歌曲」提示；失败会停在当前歌并显示脚本给的原因，不再连跳五首。
+- 逐字歌词不再只显示前半段：只存在于普通 LRC 里的行会补进逐字歌词，并做了去重。
+- 歌词加载加了十秒上限、「暂无歌词」空态和重试按钮；在歌词页切歌后不会再一直转圈，必须退出重进才出来。
+- 歌词渲染锁 60 帧、加大烘焙缓存、进场时暂缓模糊，换句和从底部推入的转场不再卡顿或出现鬼影。
+- App 启动后会预热 LX 脚本引擎，第一首歌不用再等脚本初始化。
+- 跨平台歌词匹配放宽了候选门槛（整行相似度 0.34、覆盖率 0.30），QQ / 酷狗歌词不会被整批拒绝，智能匹配不再总是落回网易云。
+
 ## 0.3.63 - 2026-12-05
 
 ### Fixed

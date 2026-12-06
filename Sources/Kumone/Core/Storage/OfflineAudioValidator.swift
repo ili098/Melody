@@ -8,12 +8,18 @@ enum OfflineAudioValidator {
     static func validate(url: URL, descriptor: OfflineAudioDescriptor) throws {
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
         guard size.map(Int64.init) == descriptor.byteCount else { throw OfflineAudioError.incomplete }
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        var digest = Insecure.MD5()
-        while let data = try file.read(upToCount: 256 * 1024), !data.isEmpty { digest.update(data: data) }
-        let checksum = digest.finalize().map { String(format: "%02x", $0) }.joined()
-        guard checksum == descriptor.identity.contentMD5.lowercased() else { throw OfflineAudioError.checksumMismatch }
+        // 没有 MD5 的来源（LX 直链）跳过逐字节比对，后面仍然要把整首
+        // 解码一遍；文件被截断或不是音频，一样会被 invalidAudio 拦下。
+        if !descriptor.identity.contentMD5.isEmpty {
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            var digest = Insecure.MD5()
+            while let data = try file.read(upToCount: 256 * 1024), !data.isEmpty { digest.update(data: data) }
+            let checksum = digest.finalize().map { String(format: "%02x", $0) }.joined()
+            guard checksum == descriptor.identity.contentMD5.lowercased() else {
+                throw OfflineAudioError.checksumMismatch
+            }
+        }
         do {
             let audio = try AVAudioFile(forReading: url)
             guard let buffer = AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: 16_384),

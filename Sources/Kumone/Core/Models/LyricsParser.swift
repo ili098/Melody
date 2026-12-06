@@ -83,6 +83,15 @@ enum LyricTextFormat: String, Codable, CaseIterable {
     var isVerbatim: Bool { self != .lrc }
 }
 
+/// 歌词当前处于哪一步。播放页用它区分「还在加载」和「确实没有歌词」。
+/// 没有这个区分时，取不到歌词只能一直转圈，看起来像卡死。
+enum LyricsLoadPhase: Equatable {
+    case idle
+    case loading
+    case loaded
+    case empty
+}
+
 enum LyricsParser {
     /// Parses an LRC body into (time, text) pairs. Handles multiple timestamps
     /// per line and both `.` / `:` millisecond separators.
@@ -294,15 +303,65 @@ enum LyricsParser {
         let lrc = response.lrc?.lyric ?? ""
         let translation = response.ytlrc?.lyric ?? response.tlyric?.lyric
         let romaji = response.yromalrc?.lyric ?? response.romalrc?.lyric
-        var out = yrc.isEmpty
-            ? parse(format: .lrc, content: lrc, translation: translation, romaji: romaji)
-            : parse(format: .yrc, content: yrc, translation: translation, romaji: romaji)
+        var out: ParsedLyrics
+        if yrc.isEmpty {
+            out = parse(format: .lrc, content: lrc, translation: translation, romaji: romaji)
+        } else {
+            out = parse(format: .yrc, content: yrc, translation: translation, romaji: romaji)
+            // 有些歌的 yrc 只覆盖前半段（平台对副歌/版权段落只给整行时间），
+            // 只读 yrc 的话歌词播到一半就没了。用同一份 lrc 把缺的行补回来，
+            // 逐字部分保留，补进来的是整行高亮。
+            if !lrc.isEmpty {
+                let full = parse(
+                    format: .lrc, content: lrc, translation: translation, romaji: romaji)
+                if full.lines.count > out.lines.count {
+                    appendMissingLines(full, into: &out)
+                }
+            }
+        }
         if out.lines.isEmpty, !lrc.isEmpty {
             out = parse(format: .lrc, content: lrc, translation: translation, romaji: romaji)
         }
         out.contributor = response.lyricUser?.nickname
         out.translationContributor = response.transUser?.nickname
         return out
+    }
+
+    /// 把整行歌词里 yrc 没有覆盖到的行补进逐字歌词。
+    ///
+    /// 只补「时间上确实空着」的行：同一句在 yrc 里已经存在（时间差 0.35 秒
+    /// 以内），或者落在某条逐字行的演唱区间里，都不重复添加。补进来的行
+    /// 没有逐字时间，渲染器会按整行点亮，听感上仍然对得上。
+    private static func appendMissingLines(_ full: ParsedLyrics, into partial: inout ParsedLyrics) {
+        let existing = partial.lines
+        guard !existing.isEmpty, !full.lines.isEmpty else { return }
+        var nextNegativeID = -1
+        var extra: [LyricLine] = []
+        for line in full.lines {
+            if existing.contains(where: { abs($0.time - line.time) < 0.35 }) { continue }
+            if existing.contains(where: { line.time >= $0.time && line.time < $0.end - 0.1 }) {
+                continue
+            }
+            // 时间差一点、文字一模一样：同一句被两个格式切成了不同起点，
+            // 不要再补一遍，否则歌词页会出现连续两条相同的词。
+            let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty, existing.contains(where: {
+                abs($0.time - line.time) < 1.5
+                    && $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text
+            }) { continue }
+            extra.append(LyricLine(
+                id: nextNegativeID,
+                time: line.time,
+                end: line.end,
+                text: line.text,
+                translation: line.translation,
+                romaji: line.romaji,
+                furigana: nil,
+                words: nil))
+            nextNegativeID -= 1
+        }
+        guard !extra.isEmpty else { return }
+        partial.lines = (existing + extra).sorted { $0.time < $1.time }
     }
 
     /// 把歌词行还原成标准 LRC，供 AutoMix 的歌词时序和离线缓存使用。

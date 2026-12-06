@@ -1748,6 +1748,27 @@ private struct IOSImmersiveLyricsColumn: View {
                         .foregroundStyle(.white.opacity(0.6))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if player.lyricsPhase == .empty {
+                VStack(spacing: 14) {
+                    Image(systemName: "text.quote")
+                        .font(.system(size: 30, weight: .light))
+                        .foregroundStyle(.white.opacity(0.35))
+                    Text("暂无歌词")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.6))
+                    Button {
+                        player.retryLyrics()
+                    } label: {
+                        Text("重试")
+                            .font(.system(size: 14, weight: .semibold))
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 8)
+                            .background(.white.opacity(0.12), in: Capsule())
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ProgressView()
                     .controlSize(.small)

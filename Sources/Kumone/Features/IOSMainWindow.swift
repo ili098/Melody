@@ -59,6 +59,13 @@ public struct IOSMainWindow: View {
             .environment(\.openDestination, openDestination)
             .modifier(PlaybackLifecycle())
             .task {
+                // 启动预热 LX 脚本。脚本初始化要连 token，冷启动三到八秒；
+                // 等用户点播放再跑，表现就是「点了半天不出声」。放到首帧
+                // 之后单独起一个任务，不拖慢主界面和下载恢复。
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1.2))
+                    await LxPlaybackService.shared.warmUp()
+                }
                 await DownloadManager.shared.start()
                 await account.bootstrap()
                 if settings.autoCheckUpdates, DistributionChannel.current.allowsSelfUpdate {

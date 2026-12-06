@@ -7,7 +7,7 @@ import Foundation
 @MainActor
 final class CloudLibraryContent: ObservableObject {
     @Published private(set) var items: [CloudSongItem] = [] {
-        didSet { tracks = items.compactMap(\.simpleSong) }
+        didSet { tracks = items.compactMap { $0.simpleSong?.markedAsCloud() } }
     }
     /// The playable songs of `items`, in cloud order.
     private(set) var tracks: [Track] = []
@@ -35,7 +35,7 @@ final class CloudLibraryContent: ObservableObject {
     /// Songs matching `filter`, in cloud order.
     var filteredTracks: [Track] {
         guard let query = TrackSearch.query(filter) else { return tracks }
-        return items.compactMap { $0.matches(query) ? $0.simpleSong : nil }
+        return items.compactMap { $0.matches(query) ? $0.simpleSong?.markedAsCloud() : nil }
     }
 
     func load() async {

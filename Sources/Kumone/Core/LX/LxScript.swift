@@ -64,6 +64,9 @@ struct LxResolvedURL {
     var url: URL
     var scriptName: String
     var scriptID: String = ""
+    /// 实际取到地址的平台：wy / tx / kw。跨平台换源后界面要能看出
+    /// 「这首歌是从 QQ 拿的」，否则用户不知道换源有没有发生。
+    var platform: String = "wy"
     var quality: String
     /// 之前有别的脚本失败，最终换到了这个脚本。
     var switched: Bool = false

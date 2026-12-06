@@ -74,7 +74,12 @@ let package = Package(
         .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.30.6"),
         // MelismaKit for iOS — 原生逐字歌词渲染引擎（AGPL-3.0，仅自用构建）。
         // macOS 用不到：KumoneCore 里只在 #if os(iOS) 分支引用。
-        .package(url: "https://github.com/kmgcc/melismakit-ios", branch: "main"),
+        //
+        // 内置而非直接依赖上游：上游把翻译行的透明度写死（未播放行的翻译
+        // 恒为 0.3，行级歌词的翻译甚至是全白），翻译看起来像另一行歌词。
+        // 补丁见 Vendor/melismakit-ios/Sources/MelismaKit/LayerRenderer.swift
+        // 里 `subDark` / `subBright` 一段。
+        .package(path: "Vendor/melismakit-ios"),
     ],
     targets: [
         .target(

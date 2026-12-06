@@ -51,13 +51,22 @@ struct Track: Codable, Hashable, Identifiable {
     let disc: String?
     let noCopyright: Bool
     /// Cloud-disk song marker (`pc` field present).
-    let isCloud: Bool
+    private(set) var isCloud: Bool
     /// Some endpoints (cloudsearch, FM) embed the privilege in the track itself.
     let embeddedPrivilege: TrackPrivilege?
 
     var artistNames: String { artists.map(\.name).joined(separator: " / ") }
     var duration: TimeInterval { TimeInterval(durationMS) / 1000 }
     var subtitle: String? { transNames.first ?? alias.first }
+
+    /// 云盘列表接口给的 `simpleSong` 不保证带 `pc` 字段。列表页拿到条目后
+    /// 显式打标，播放时才能稳定地把它留在官方音源，而不是先跑去问 LX 脚本。
+    func markedAsCloud() -> Track {
+        guard !isCloud else { return self }
+        var copy = self
+        copy.isCloud = true
+        return copy
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, name

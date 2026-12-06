@@ -232,20 +232,25 @@ enum LyricMatching {
                 if let current = nearest, abs(current.time - line.time) <= abs(item.time - line.time) { continue }
                 nearest = item
             }
-            guard let nearest, abs(nearest.time - line.time) <= 5 else { continue }
-            guard similarity(line.text, nearest.text) >= 0.42 else { continue }
+            guard let nearest, abs(nearest.time - line.time) <= 6 else { continue }
+            // 0.34 是「同一句、个别字不同」的下限。以前定 0.42，中文歌词
+            // 里一处断句差异就会掉到线下，QQ / 酷狗候选被整批拒绝，最后
+            // 永远只剩网易云那份整行 LRC。
+            guard similarity(line.text, nearest.text) >= 0.34 else { continue }
             matched += 1
             offsets.append(nearest.time - line.time)
         }
         let ratio = Double(matched) / Double(base.count)
-        guard ratio >= 0.45 else { return nil }
+        // 0.30：基准歌词可能只有前半段逐字、后半段整行，能对上的比例
+        // 本来就不高；再卡 0.45 等于把完整的别家歌词全挡回去。
+        guard ratio >= 0.30 else { return nil }
         let shift = median(offsets)
         // 同一首歌换个母带，整体差多少行都对得上，差值也几乎是同一个数；
         // 剪过的版本（前奏变长、多一段 rap）差值会散开，这时按中位数
         // 一平移，只会让后半段更歪。差值不够集中就当两个版本，拒绝。
         let consistent = Double(offsets.filter { abs($0 - shift) <= 0.6 }.count)
             / Double(offsets.count)
-        guard consistent >= 0.6 else { return nil }
+        guard consistent >= 0.5 else { return nil }
         guard abs(shift) <= 10 else { return nil }
         guard abs(shift) > 0.7 else { return (candidate, 0) }
         return (shifted(candidate, by: -shift), shift)

@@ -153,7 +153,7 @@ final class LxEngine {
                 "requestKey": requestKey,
                 "data": data,
             ])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
                 Task { @MainActor in
                     guard let self, let cont = self.pending.removeValue(forKey: requestKey) else { return }
                     cont.resume(throwing: LxError.noURL("请求超时"))

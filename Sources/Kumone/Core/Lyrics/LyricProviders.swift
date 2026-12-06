@@ -74,7 +74,7 @@ enum LyricProviders {
 
     // MARK: - QQ 音乐
 
-    private static let qqCommon: [String: Any] = [
+    static let qqCommon: [String: Any] = [
         "ct": 11, "cv": 14_090_008, "v": 14_090_008,
         "chid": "10003505", "os_ver": "15", "phonetype": "24122RKC7C",
         "tmeAppID": "qqmusic", "nettype": "NETWORK_WIFI",
@@ -185,7 +185,7 @@ enum LyricProviders {
             neteaseResponse: nil)
     }
 
-    private static func qqPost(_ payload: Data, signed: Bool) async -> [String: Any]? {
+    static func qqPost(_ payload: Data, signed: Bool) async -> [String: Any]? {
         // 搜索必须走带 zzc 签名的 musics.fcg 网关；歌词接口留在 musicu.fcg。
         var urlString = signed
             ? "https://u.y.qq.com/cgi-bin/musics.fcg"
@@ -206,7 +206,7 @@ enum LyricProviders {
     }
 
     /// zzc 签名：SHA1(payload) 取固定位置拼前后缀，中间 20 字节与掩码异或后 base64。
-    private static func qqSign(_ payload: String) -> String {
+    static func qqSign(_ payload: String) -> String {
         let digest = Insecure.SHA1.hash(data: Data(payload.utf8))
             .map { String(format: "%02x", $0) }
             .joined()

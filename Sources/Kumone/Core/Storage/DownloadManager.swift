@@ -163,7 +163,16 @@ final class DownloadManager: ObservableObject {
 
     init(store: OfflineStore, metadata: OfflineMetadataStore, persistence: DownloadCatalogStore,
          transport: any DownloadTransport, accountScope: String?,
-         resolver: @escaping Resolver = { try await MusicAPI.songDownloadResource(track: $0, level: $1, accountScope: $2) },
+         resolver: @escaping Resolver = { track, level, scope in
+             // 和播放同一条音源链：非云盘先问 LX 脚本，拿不到地址才回官方。
+             // 会员歌的官方下载接口不给 URL，这一步是「下载要不要 VIP」的分界。
+             if let lx = await LxDownloadResource.make(
+                 track: track, level: level, accountScope: scope) {
+                 return lx
+             }
+             return try await MusicAPI.songDownloadResource(
+                 track: track, level: level, accountScope: scope)
+         },
          metadataFetcher: MetadataFetcher? = nil,
          metadataReader: ((Int, String) async -> Track?)? = nil,
          cachedTracks: @escaping () async -> Set<Int> = { await DownloadManager.platformCachedTrackIDs() },
