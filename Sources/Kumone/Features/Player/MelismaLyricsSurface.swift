@@ -288,10 +288,13 @@ final class MelismaLyricsModel: ObservableObject {
         installedTrackKey = trackKey
 
         // 一律读实时位置，别用 0.2 秒粗采样，否则装载时先偏一次。
-        // 换歌、或者切歌后的第一份歌词，位置都从 0 起：后者同时让
-        // MelismaKit 走 entry animation，歌词会从下方升起来。
+        // 换歌、或者切歌后的第一份歌词，位置取播放器的目标进度（startPlaying
+        // 已经把它设成 0 或恢复点），不能用 livePlaybackTime——那一刻
+        // AVPlayer 往往还停在上一首，把新歌词装到旧时间轴上。
         let fresh = trackChanged || wasEmpty
-        let time: TimeInterval = fresh ? 0 : PlayerService.shared.livePlaybackTime
+        let time: TimeInterval = fresh
+            ? PlayerService.shared.progress
+            : PlayerService.shared.livePlaybackTime
         let playing = fresh ? false : PlayerService.shared.isAudiblyPlaying
 
         guard let lyrics, !lyrics.isEmpty else {

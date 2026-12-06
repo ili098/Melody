@@ -7,6 +7,20 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.94 - 2026-12-06
+
+### Fixed
+
+- The first lyrics document after a track change is installed at the player's target position (0, or the restored point) instead of a hard-coded 0. When a track resumed mid-way, the lyrics used to start from the first line and jump to the real position on the next heartbeat.
+
+---
+
+### 修复
+
+- 切歌后的第一份歌词按播放器的目标进度装载（0 或恢复点），不再硬编码为 0。恢复播放时以前会从第一句开始、下一次心跳才跳到真实位置。
+
+---
+
 ## 0.3.93 - 2026-12-06
 
 ### Improved
