@@ -12,44 +12,44 @@
 ### Added
 
 - Settings → 播放 → 启动时自动播放: restores the song and queue from the last session on launch, then asks the source for a fresh playback URL. Off by default.
-- Immersive now-playing opens on the large artwork; drag it up or down to set its position, and tweak it from Settings → 大封面位置.
-- Settings → 底部控制栏位置: the tune entry moved out of the three-dot menu, so the control bar stays adjustable without crowding the menu.
+- Immersive now-playing opens on the large artwork; dragging it up or down now actually moves it (the offset used to land on the layout placeholder, not the rendered cover), and Settings → 大封面位置 does the same.
+- Settings → 底部控制栏位置: adjusts the round button row at the bottom of the immersive page, moved out of the three-dot menu.
 
 ### Fixed
 
 - Lyrics no longer fail to scroll to the current line when the now-playing page opens mid-song; the load entrance is skipped when playback is already past the first line.
 - Lyric timing drift: `[offset:±ms]` in LRC is parsed again, and lines borrowed from LRC to fill the tail of a YRC sheet are aligned to the YRC timeline before merging.
-- A line flashing right after a line change: an async blur bake whose snapshot was taken before the highlight moved is now discarded instead of being installed as a stale bitmap.
-- Search: the 综合 tab is gone from the segmented control, leaving 单曲/歌手/专辑/歌单, and the page opens on songs. `Tab.all` and its aggregate loading path stay in the code, just unreachable.
+- A line flashing when it becomes the current line: restoring the live row over the baked bitmap no longer runs through CALayer's implicit fade (the bitmap and the live tree used to cross-fade for 0.25s at every hand-off).
+- Search: the 综合 tab is gone from the segmented control, leaving 单曲/歌手/专辑/歌单, and the page opens on songs; the picker sits on a material bar so results no longer show through the glass. `Tab.all` and its aggregate loading path stay in the code, just unreachable.
 
 ### Improved
 
 - Both landscape lyric styles now share the same MelismaKit panel as portrait, instead of the classic two-column page drawing its own list.
 - iPhone now offers only 黑胶 and 沉浸 as now-playing modes; 经典/简洁 duplicated most of the 黑胶 layout.
-- The compact cover on the lyrics page is 84pt (was 62pt), and the three feature cards on Home are slightly larger.
-- The bottom control bar sits 18pt lower by default.
+- The compact cover on the lyrics page is 68pt, and the three feature cards on Home are slightly larger.
+- The row of round buttons at the bottom of the immersive page can be nudged up or down from Settings.
 
 ---
 
 ### 新增
 
 - 设置 → 播放 → 启动时自动播放：启动时恢复上次退出前的歌曲与播放列表，并重新向音源获取播放地址；默认关闭。
-- 沉浸播放页改为先显示大封面，可上下拖动调整位置，也可在设置 → 大封面位置里微调。
-- 设置 → 底部控制栏位置：调节入口从三点菜单移到这里，菜单更清爽，控制栏仍然可调。
+- 沉浸播放页改为先显示大封面，上下拖动真正生效（之前偏移加在布局占位上，封面本体没动），也可在设置 → 大封面位置里微调。
+- 设置 → 底部控制栏位置：调节的是沉浸页最下面那排圆形按钮，入口从三点菜单移到这里。
 
 ### 修复
 
 - 歌曲播到一半再进播放页时，逐行歌词不会滚动到当前句：已在播放中就不再走入场的升起动画，直接定位。
 - 歌词时间轴偏移：重新解析 LRC 的 `[offset:±ms]`；用 LRC 补齐 YRC 后半段时，先按相同句子的中位偏差对齐到 YRC 的基准。
-- 换句瞬间某一行闪一下：异步烘焙若在快照拍完后该行高亮已变，过期位图会被丢弃，不再装回屏幕。
-- 搜索页分段控件去掉「综合」，只留单曲/歌手/专辑/歌单，进来默认单曲；`Tab.all` 与聚合加载代码保留，只是没有入口能切过去。
+- 换句时某一行闪一下：从烘焙位图切回实时图层的那一步不再走 CALayer 的隐式淡入淡出（以前位图和实时层会交叉淡变 0.25 秒）。
+- 搜索页分段控件去掉「综合」，只留单曲/歌手/专辑/歌单，进来默认单曲；控件下面垫了一条材质，搜索结果不会再从玻璃里透出来。`Tab.all` 与聚合加载代码保留，只是没有入口能切过去。
 
 ### 改进
 
 - 两种横屏歌词都改用与竖屏相同的 MelismaKit 面板，经典双栏不再自绘一套列表。
 - iPhone 播放页模式只保留黑胶与沉浸，经典/简洁与黑胶版面重复。
-- 歌词页左上角封面从 62pt 放大到 84pt；首页三张推荐卡片略微放大。
-- 底部控制栏默认下移 18pt。
+- 歌词页左上角封面收到 68pt；首页三张推荐卡片略微放大。
+- 沉浸页最下面那排圆形按钮可在设置里整体上下微调。
 
 ## 0.3.65 - 2026-12-06
 

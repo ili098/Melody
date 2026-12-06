@@ -765,7 +765,14 @@ struct NowPlayingView: View {
 
                     immersiveArtworkSurface(isExpanded: showsExpandedArtwork)
                         .frame(width: targetFrame.width, height: targetFrame.height)
-                        .position(x: targetCenterX, y: targetFrame.midY)
+                        .position(
+                            x: targetCenterX,
+                            y: targetFrame.midY + (
+                                showsExpandedArtwork
+                                    ? CGFloat(settings.immersiveArtworkOffset)
+                                    : 0
+                            )
+                        )
                         .offset(x: showsExpandedArtwork ? artworkSwipeOffset : 0)
                         .accessibilityIdentifier("immersiveArtwork")
                 }
@@ -789,6 +796,11 @@ struct NowPlayingView: View {
         if let buttonAnchor {
             GeometryReader { proxy in
                 let button = proxy[buttonAnchor]
+                // 图标排在沉浸页会整体下移，anchor 是布局位置、不跟着走，
+                // 这里补上同样的位移，否则音量面板会浮在按钮上方一截。
+                let secondaryShift = settings.nowPlayingMode == .immersive
+                    ? CGFloat(settings.immersiveControlsOffset)
+                    : 0
                 ZStack(alignment: .topLeading) {
                     if showsVolumeControl {
                         Color.clear
@@ -807,7 +819,7 @@ struct NowPlayingView: View {
                                     .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)))
                             }
                         }
-                        .position(x: button.midX, y: button.midY)
+                        .position(x: button.midX, y: button.midY + secondaryShift)
                 }
             }
         }
@@ -884,14 +896,21 @@ struct NowPlayingView: View {
                 onToggleQueue: toggleImmersiveQueue,
                 onOpenSoundEffects: { showSoundEffects = true }
             )
+            // 设置里的「底部控制栏位置」只针对最下面这排圆形按钮，
+            // 而且只在沉浸页生效：进度条和播放键保持固定，不然整块
+            // 控制区一起飘；黑胶页沿用原来的位置。
+            .offset(
+                y: settings.nowPlayingMode == .immersive
+                    ? CGFloat(settings.immersiveControlsOffset)
+                    : 0
+            )
+            .accessibilityIdentifier("immersiveSecondaryControls")
         }
         .padding(.top, 14)
         // 页面忽略了安全区。留 2pt 正好压住 Home Indicator 上方那点空隙：
         // 再多留就会像悬在半空，再少就会被指示条切到。
         // 这里是从 10 再往下挪 8pt，整排按钮（含最下面五个）一起下移。
         .padding(.bottom, 2)
-        // 只上下平移，高度与字号不变：用户想把控制栏放在哪就放哪。
-        .offset(y: CGFloat(settings.immersiveControlsOffset))
         // 控制栏先拿高度：歌词那层再怎么长也不能把它挤出屏幕。
         .layoutPriority(1)
         .accessibilityIdentifier("immersiveControls")
@@ -902,9 +921,9 @@ struct NowPlayingView: View {
             Spacer(minLength: 12)
             Color.clear
                 .frame(width: artworkDimension, height: artworkDimension)
-                // 用户可以把封面往上/往下挪一点，给下方歌词窗腾位置。
-                .offset(y: CGFloat(settings.immersiveArtworkOffset))
                 // 封面本体画在上面那层 matched-geometry overlay 里（不接收点击），
+                // 上下位置也在那一层加偏移：这里的 `.offset` 只影响渲染，
+                // anchor 取到的仍是布局 frame，加了也不会让封面动。
                 // 手势只能挂在这块同尺寸的占位上：左右滑切歌，上下拖调位置。
                 .contentShape(Rectangle())
                 .gesture(artworkGesture(width: artworkDimension))
@@ -941,7 +960,11 @@ struct NowPlayingView: View {
                     artworkDragStart = settings.immersiveArtworkOffset
                 }
                 if let start = artworkDragStart {
-                    settings.immersiveArtworkOffset = start + Double(dy)
+                    let range = SettingsManager.immersiveArtworkOffsetRange
+                    settings.immersiveArtworkOffset = min(
+                        max(start + Double(dy), range.lowerBound),
+                        range.upperBound
+                    )
                 }
             }
             .onEnded { value in
@@ -1819,9 +1842,9 @@ private enum ImmersiveArtworkTransition {
         1,
         duration: 0.42
     )
-    /// 进入歌词页后左上角那张封面。以前 62pt，缩得太小、跟标题挤在一起；
-    /// 84pt 既留出呼吸感，也不至于把顶部撑高。
-    static let compactArtworkDimension: CGFloat = 84
+    /// 进入歌词页后左上角那张封面。84pt 在真机上偏大、压住了标题行，
+    /// 收到 68pt；比最初的 62pt 略大，视觉上仍然是一张图而不是头像。
+    static let compactArtworkDimension: CGFloat = 68
     static let compactHeaderSpacing: CGFloat = 14
     static let expandedMetadataOffset = -(
         compactArtworkDimension + compactHeaderSpacing

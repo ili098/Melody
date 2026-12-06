@@ -1067,12 +1067,17 @@ final class GroupLayers {
     func unbakeBlur() {
         cancelPendingBlurBake()
         guard isBlurBaked else { return }
-        // Same reason as the bake path: no fade while the row may be moving.
+        // 恢复实时图层、撤掉位图必须在同一帧完成。isHidden / contents 的
+        // 改动默认会走 CALayer 的 0.25s 隐式动画：两个动画叠加时，
+        // 位图还没淡出、实时图层已经淡入，换句那一瞬间就会闪一下。
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         bakedBlurHidden.forEach { $0.isHidden = false }
         bakedBlurHidden.removeAll(keepingCapacity: false)
         root.contents = nil
         bakedBlurRadius = .nan
         bakedBlurScale = .nan
+        CATransaction.commit()
     }
     /// iOS ignores `compositingFilter`; rows composite with normal blending.
     func updateCompositor(_ config: LyricsConfiguration) {}

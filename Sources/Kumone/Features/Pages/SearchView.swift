@@ -205,15 +205,23 @@ struct SearchView: View {
 
     /// 搜索框下面那条固定的分段控制。
     ///
-    /// 系统 `.segmented` 在 iOS 26 上本身就是液态玻璃胶囊，外面不要再包
-    /// 玻璃材质，否则会出现「方角壳 + 胶囊芯」的双层错位。
-    /// 放在 `safeAreaInset(.top)` 里，滚动时不再跟着结果列表一起滚走。
+    /// 控件本身用系统 `.segmented`，外套只垫一层材质当衬底：玻璃是透明的，
+    /// 没有衬底时结果列表会从胶囊里透出来。放在 `safeAreaInset(.top)` 里，
+    /// 滚动时不再跟着结果列表一起滚走。
     @ViewBuilder
     private var pinnedTabPicker: some View {
         if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
             tabPicker
                 .padding(.horizontal, Theme.Layout.contentInset)
                 .padding(.vertical, 8)
+                .background {
+                    // iOS 26 的系统分段控件本身就是透明玻璃，搜索结果会
+                    // 直接从控件底下穿过去，字叠字看着一片糊。垫一层材质
+                    // 只负责把背后的内容糊掉，控件仍然用系统的 segmented。
+                    Rectangle()
+                        .fill(.regularMaterial)
+                        .ignoresSafeArea(edges: .top)
+                }
         }
     }
 
