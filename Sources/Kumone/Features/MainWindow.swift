@@ -28,6 +28,8 @@ struct MainWindow: View {
     @State private var nowPlayingChromeTask: Task<Void, Never>?
     /// 播放页上盖着的那一层页面（歌手 / 专辑 / 歌单…）。
     @State private var playerDestinationRoute: PlayerRoute?
+    /// 那一层里的导航栈：盖着的时候点歌手/专辑继续往下走，别再去开第二层。
+    @State private var playerDestinationPath: [Destination] = []
 
     init(path: Binding<[Destination]>? = nil) {
         externalPath = path
@@ -360,12 +362,13 @@ struct MainWindow: View {
     /// 覆盖在播放页上的目标页面：自带导航栈，里面的歌手/专辑还能继续往下点。
     @ViewBuilder
     private func playerDestinationCover(_ route: PlayerRoute) -> some View {
-        NavigationStack {
+        NavigationStack(path: $playerDestinationPath) {
             DestinationView(destination: route.destination)
                 .appDestinations()
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
+                            playerDestinationPath = []
                             playerDestinationRoute = nil
                         } label: {
                             Image(systemName: "chevron.down")
@@ -374,6 +377,14 @@ struct MainWindow: View {
                         .accessibilityLabel("返回播放页")
                     }
                 }
+        }
+        // 这一层里不能再走主窗口的跳转：那会关掉播放页再 push 到主窗口，
+        // 又回到「点歌手就退出播放页」的老样子。改成在自己这个栈里 push。
+        .environment(\.openDestination, { destination in
+            playerDestinationPath.appendIfNotCurrent(destination)
+        })
+        .onChange(of: playerDestinationRoute) { _, route in
+            if route == nil { playerDestinationPath = [] }
         }
     }
     #endif

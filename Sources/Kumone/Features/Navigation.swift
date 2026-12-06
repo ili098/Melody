@@ -115,7 +115,7 @@ extension Array where Element == Destination {
 
 /// 播放页内打开的页面。包一层只为了 `.sheet(item:)` / `.fullScreenCover(item:)`
 /// 需要 `Identifiable`。
-struct PlayerRoute: Identifiable {
+struct PlayerRoute: Equatable, Identifiable {
     let destination: Destination
     var id: String { String(describing: destination) }
 }
