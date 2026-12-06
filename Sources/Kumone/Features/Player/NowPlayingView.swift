@@ -1931,6 +1931,14 @@ private struct CompactTrackHeader: View {
                             Label("加入歌单…", systemImage: "music.note.list")
                         }
 
+                        if track.album.id > 0, !track.album.name.isEmpty {
+                            Button {
+                                onOpenDestination(.album(track.album.id))
+                            } label: {
+                                Label("前往专辑", systemImage: "square.stack")
+                            }
+                        }
+
                         Divider()
 
                         #if os(iOS)
@@ -2851,6 +2859,14 @@ private struct MinimalTrackInfoRow: View {
                 showAddToPlaylist = true
             } label: {
                 Label("加入歌单…", systemImage: "music.note.list")
+            }
+
+            if track.album.id > 0, !track.album.name.isEmpty {
+                Button {
+                    onOpenDestination(.album(track.album.id))
+                } label: {
+                    Label("前往专辑", systemImage: "square.stack")
+                }
             }
 
             Divider()

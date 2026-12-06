@@ -7,6 +7,20 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.83 - 2026-12-06
+
+### Added
+
+- The now-playing "more" menu has a new "Go to album" entry that opens the album of the current song. It only shows when the track carries a valid album id.
+
+---
+
+### 新增
+
+- 播放页三点菜单新增「前往专辑」，点击打开当前歌曲所在专辑；歌曲没有有效专辑 id 时不显示该入口。
+
+---
+
 ## 0.3.82 - 2026-12-06
 
 ### Changed
