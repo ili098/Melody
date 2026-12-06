@@ -417,6 +417,10 @@ func fadeInLayer(_ layer: CALayer) {
 }
 
 final class LineLayers {
+    /// 这一行的内容版本号。换句时高亮会从一行交到另一行，而模糊烘焙是
+    /// 异步的：快照拍下时还是旧亮度，位图落地装回屏幕就会闪一下。
+    /// 版本对不上就丢弃这张过期快照，让行留在实时图层上。
+    private(set) var contentVersion: UInt64 = 0
     let root = CALayer()
     private(set) var words: [WordLayers] = []
     private(set) var sublines: [GlyphLayers] = []
@@ -491,6 +495,7 @@ final class LineLayers {
         }
     }
     private func build(cache: GlyphCache, scale: Double, config: LyricsConfiguration, previous: LineLayers?, now: Double) {
+        contentVersion &+= 1
         var logical = 0.0
         // A content change keeps every word on screen and moves it from where
         // it was, on the same gentle spring as the row reflow.
@@ -523,7 +528,11 @@ final class LineLayers {
         return orphans
     }
     func update(now: Double, media: Double, floatTime: Double, active: Bool, alpha: Double, background: Bool, config: LyricsConfiguration, playing: Bool = true, seek: Bool = false, highlightHold: Bool = false, highlightCatchUpProgress: Double? = nil, highlightFadeDuration: Double? = nil, preserveHighlight: Bool = false) {
-        contentVersion &+= 1
+        // 高亮归属变了（换句）或跳转时，屏幕上的亮度会在这一帧之后继续
+        // 变化，之前拍下的烘焙快照已经作废。
+        if seek || wasActive != (active || preserveHighlight) {
+            contentVersion &+= 1
+        }
         // `preserveHighlight` is the completed member of a parallel
         // foreground span.  It remains fully bright until the whole span is
         // gone; it is deliberately separate from `active` so a normal line
@@ -694,9 +703,6 @@ final class GroupLayers {
     var reflowTarget: Double?
     var isHovered = false
     var isVisible = true
-    /// 行内容的版本号。烘焙是异步的，位图落地时行可能已经换了亮度
-    /// （换句、高亮交接）；版本对不上就丢弃这张过期快照，免得闪一下。
-    private var contentVersion: UInt64 = 0
     let index: Int
     private var lastRootPosition: CGPoint?
     private var lastRootOpacity: Float?
@@ -920,7 +926,7 @@ final class GroupLayers {
         guard let snapshot = snapshotCtx.makeImage() else { return false }
         blurBakeGeneration &+= 1
         let generation = blurBakeGeneration
-        let version = contentVersion
+        let version = main.contentVersion &+ (background?.contentVersion ?? 0)
         pendingBlurBakeKey = key
         let workItem = DispatchWorkItem { [weak self] in
             let image = Self.makeBakedBlurImage(
@@ -943,7 +949,9 @@ final class GroupLayers {
                 guard self.root.bounds == bounds, let image else { return }
                 // 快照拍完到现在，这一行可能已经换了亮度（正好换句）。
                 // 装回旧位图会闪一下，直接放弃：行还在实时图层上。
-                guard self.contentVersion == version else { return }
+                guard self.main.contentVersion &+ (self.background?.contentVersion ?? 0) == version else {
+                    return
+                }
                 // No cross-fade. A row is usually moving when it switches
                 // between the live tree and the baked bitmap (line changes,
                 // scale-up), and a 0.2s fade leaves the previous bitmap on
