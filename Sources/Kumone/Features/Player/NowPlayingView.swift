@@ -2209,8 +2209,6 @@ private struct Triangle: Shape {
 
 private struct CompactQueueContent: View {
     @EnvironmentObject private var player: PlayerService
-    /// 长按拖动时被拿起的那一行（`upcomingTracks` 的下标）。
-    @State private var draggingIndex: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -2264,59 +2262,64 @@ private struct CompactQueueContent: View {
                 .foregroundStyle(.white.opacity(0.5))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 4) {
-                        PlaybackHandoffList()
-                            .padding(.bottom, 4)
-                        ForEach(
-                            Array(player.upcomingTracks.prefix(100).enumerated()),
-                            id: \.offset
-                        ) { index, track in
-                            #if os(iOS)
-                            CompactQueueRow(track: track, upcomingIndex: index)
-                                // 长按拿起、拖到别的行上即时换位；插播行
-                                // （playNextList）不参与，位置钉住。
-                                .opacity(draggingIndex == index ? 0.55 : 1)
-                                .onDrag {
-                                    draggingIndex = index
-                                    return NSItemProvider(object: "\(track.id)" as NSString)
-                                }
-                                .onDrop(
-                                    of: [.text],
-                                    delegate: QueueReorderDrop(
-                                        index: index,
-                                        pinnedCount: player.playNextList.count,
-                                        dragging: $draggingIndex,
-                                        move: { from, to in
-                                            player.moveUpcomingTracks(
-                                                fromOffsets: IndexSet(integer: from),
-                                                toOffset: to > from ? to + 1 : to)
-                                        }))
-                            #else
-                            CompactQueueRow(track: track, upcomingIndex: index)
-                            #endif
-                        }
-                    }
-                }
-                .mask(
-                    // 只在最后几十点收掉：默认三色停靠点会把整个下半屏都
-                    // 淡进去，最后一首看起来像被切掉一大块。
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0),
-                            .init(color: .black, location: 0.84),
-                            .init(color: .clear, location: 1),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
+                queueList
             }
         }
         .padding(.top, 6)
-        // 松手在行与行之外（标题、空白处）时，行自己收不到 performDrop，
-        // 这里兜底把拖动态清掉，免得某一首一直半透明。
-        .onDrop(of: [.text], delegate: QueueDropReset(dragging: $draggingIndex))
+    }
+
+    /// 队列交给系统 `List` 的 `onMove`：长按一行抬起来、上下拖就换位，
+    /// 让位动画和抬起的浮层都是系统行为，不再自己拼一套拖放手势。
+    private var queueList: some View {
+        List {
+            PlaybackHandoffList()
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+
+            ForEach(queueEntries) { entry in
+                CompactQueueRow(track: entry.track, upcomingIndex: entry.index)
+                    // 插播行（playNextList）钉在正在播放的那首后面，不参与排序。
+                    .moveDisabled(entry.index < player.playNextList.count)
+                    .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            .onMove { source, destination in
+                player.moveUpcomingTracks(fromOffsets: source, toOffset: destination)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .scrollIndicators(.hidden)
+        #if os(iOS)
+        // 不用点「编辑」：常驻可重排状态，长按行就能拖。
+        .environment(\.editMode, .constant(.active))
+        #endif
+        .mask(
+            // 只在最后几十点收掉：默认三色停靠点会把整个下半屏都
+            // 淡进去，最后一首看起来像被切掉一大块。
+            LinearGradient(
+                stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black, location: 0.84),
+                    .init(color: .clear, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
+    }
+
+    /// 队列里同一首歌可能出现两次，用「歌曲 + 第几次出现」做行身份，
+    /// 系统拖动时才能稳定跟踪每一行。
+    private var queueEntries: [CompactQueueEntry] {
+        var occurrences: [Int: Int] = [:]
+        return Array(player.upcomingTracks.prefix(100)).enumerated().map { index, track in
+            let seen = occurrences[track.id, default: 0]
+            occurrences[track.id] = seen + 1
+            return CompactQueueEntry(id: "\(track.id)-\(seen)", track: track, index: index)
+        }
     }
 
     private func modeButton(
@@ -2348,44 +2351,11 @@ private struct CompactQueueContent: View {
     }
 }
 
-/// 沉浸页歌曲列表的拖放排序：拖到哪一行，就把手里那首插到那一行的位置。
-/// 用 `DropDelegate` 而不是只在松手时处理，行与行之间一交叉就换位，
-/// 手感跟系统列表一致。
-private struct QueueReorderDrop: DropDelegate {
+/// 队列里的一行。`id` 用「歌曲 + 第几次出现」，既稳定又允许同一首歌重复。
+private struct CompactQueueEntry: Identifiable {
+    let id: String
+    let track: Track
     let index: Int
-    let pinnedCount: Int
-    @Binding var dragging: Int?
-    let move: (Int, Int) -> Void
-
-    func dropEntered(info: DropInfo) {
-        guard let from = dragging else { return }
-        guard from != index, from >= pinnedCount, index >= pinnedCount else { return }
-        move(from, index)
-        dragging = index
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        dragging = nil
-        return true
-    }
-}
-
-/// 拖到列表空白处松手时清掉拖动态。
-private struct QueueDropReset: DropDelegate {
-    @Binding var dragging: Int?
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        dragging = nil
-        return true
-    }
 }
 
 private struct CompactQueueRow: View {
