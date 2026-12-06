@@ -87,6 +87,12 @@ final class PlaybackDiagnostics: ObservableObject {
             attempts.contains { $0.error != nil }
         }
 
+        /// 这次解析确实问过 LX 脚本（不论成败）。失败时 route 还停在默认的
+        /// `.official`，界面不能因此写「官方音源」——那会让人以为脚本压根没被调用。
+        var attemptedLx: Bool {
+            attempts.contains { $0.script != nil }
+        }
+
         /// 已经从别的脚本换过来的（成功项之前出现过不同脚本的失败）。
         var switchedSource: Bool {
             guard let okIndex = attempts.lastIndex(where: { $0.error == nil }) else { return false }

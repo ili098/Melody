@@ -7,6 +7,30 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.76 - 2026-12-06
+
+### Fixed
+
+- "All sources unavailable (0 attempts)" can no longer appear: the quality candidate list never comes back empty. A script that declares qualities in uppercase or in non-standard names used to produce zero requests; declarations are lowercased before matching and, when nothing matches, the preferred quality is asked once instead of returning an empty list.
+- Script load failures now count as attempts, so an init timeout reports its real reason instead of "0 attempts".
+- The exclusion set is cleared when it covers every script, and a failed song resets its own blacklist, so tapping play is a clean retry instead of staying dead until the app is force-quit.
+- Discarded engines are shut down before the second resolution round; leaked pumps, timers and requests used to pile up after repeated failures.
+- Encrypted containers (kgm / mflac / mgg / ncm …) are rejected while resolving; AVPlayer cannot decode them, and the script used to be blacklisted for the failure.
+- Playback info no longer says "Official source" when every LX script failed; it now states that the imported scripts were asked and none returned a playable address.
+
+---
+
+### 修复
+
+- 「所有音源均不可用（已试 0 次）」不会再出现：音质候选列表不会再被算成空。脚本把音质写成大写或用非标准名称时，以前一次请求都不发；现在声明先转小写匹配，实在匹配不上就按偏好问一次，而不是返回空列表。
+- 脚本初始化失败也计入尝试次数，超时会显示真实原因，不再是「0 次」。
+- 排除集覆盖全部脚本时清空重试，单曲失败后也会重置自己的黑名单——点一次播放就是一次干净重试，不用杀掉进程。
+- 第二轮重来前会 shutdown 被丢弃的引擎；以前只 removeAll，泵、定时器和请求会越积越多。
+- 加密容器（kgm / mflac / mgg / ncm…）在取链层就判为无效地址；AVPlayer 解不了，以前还会因此把脚本拉黑。
+- LX 脚本全部失败时，播放信息不再写「官方音源」，改为「已询问导入的脚本，没有一个返回可播放的地址」。
+
+---
+
 ## 0.3.75 - 2026-12-06
 
 ### Fixed

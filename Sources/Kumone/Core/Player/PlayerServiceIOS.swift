@@ -1138,6 +1138,12 @@ final class PlayerService: ObservableObject {
         isPlaying = false
         engine.replaceCurrentItem(with: nil)
         releaseCurrentPlaybackResources()
+        // 失败后把「坏脚本」名单清掉：用户再点一次播放就是一次干净的重试。
+        // 否则名单里攒满脚本后，每次解析都在取链入口被排除掉（「已试 0 次」），
+        // 只能杀掉进程重来。
+        lxFailedScriptIDs.removeAll()
+        lxScriptForCurrentItem = nil
+        itemRetryGeneration = nil
         persistState()
     }
 

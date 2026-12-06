@@ -43,6 +43,17 @@ final class LxPlaybackService {
             lastError = LxError.noSource.localizedDescription
             return nil
         }
+        // 上一次的失败文案不能带进这一次：调用方在返回 nil 时用 `lastError`
+        // 覆盖界面，陈旧的值会让「已试 0 次」一直挂在播放信息里。
+        lastError = nil
+        // 排除集盖住了全部脚本时清空重来。调用方会把「给了地址但播放器
+        // 打不开」的脚本拉黑，单脚本用户第一次直链失败就会把唯一脚本
+        // 排除掉——之后每次解析都在循环里 continue，一次都不问脚本，
+        // 界面显示「所有音源均不可用（已试 0 次）」且没有原因。
+        var excluded = excluding
+        if !scripts.isEmpty, scripts.allSatisfy({ excluded.contains($0.id) }) {
+            excluded = []
+        }
 
         // 整首歌的总预算。以前每个脚本 × 每档音质都等满 20 秒，脚本接口
         // 一挂，用户要盯着转圈一两分钟才看到失败。宁可明确报「音源超时」。
@@ -56,7 +67,7 @@ final class LxPlaybackService {
         rounds: for round in 0..<2 {
             for script in scripts {
                 if Task.isCancelled { return nil }
-                if excluding.contains(script.id) { continue }
+                if excluded.contains(script.id) { continue }
                 if ContinuousClock.now >= deadline {
                     lastError = String(localized: "音源响应超时，请检查脚本或网络")
                     break rounds
@@ -66,6 +77,9 @@ final class LxPlaybackService {
                 do {
                     engine = try await loadEngine(for: script)
                 } catch {
+                    // 初始化失败也要计数：以前这里不计，脚本全部加载超时
+                    // 时界面会报「已试 0 次」，看起来像一次都没试过。
+                    attempts += 1
                     lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                     failedScripts.insert(script.id)
                     PlaybackDiagnostics.shared.note(
@@ -124,7 +138,11 @@ final class LxPlaybackService {
 
             if round == 0 {
                 // 第二轮前把已加载的脚本丢掉，重新执行（有的脚本会缓存 token）。
+                // 必须先 shutdown：只 removeAll 会让旧引擎的微任务泵、定时器
+                // 和 HTTP 任务继续跑，反复失败后越积越多，最后连主线程都被拖住。
+                engines.values.forEach { $0.shutdown() }
                 engines.removeAll()
+                loadingTasks.removeAll()
             }
         }
 
@@ -132,7 +150,14 @@ final class LxPlaybackService {
             self.lastError = String(
                 localized: "所有音源均不可用（已试 \(attempts) 次）：\(lastError)")
         } else {
-            self.lastError = String(localized: "所有音源均不可用（已试 \(attempts) 次）")
+            // 一次请求都没发出去。把脚本声明的平台/档位带上，否则界面
+            // 只有一个「0 次」，无法判断卡在哪一步。
+            let capabilities = scripts.compactMap { script in
+                engines[script.id].map { "\(script.name): \($0.capabilitiesDescription)" }
+            }.joined(separator: "；")
+            self.lastError = capabilities.isEmpty
+                ? String(localized: "所有音源均不可用（已试 \(attempts) 次）")
+                : String(localized: "所有音源均不可用（已试 \(attempts) 次）：\(capabilities)")
         }
         return nil
     }
@@ -154,6 +179,17 @@ final class LxPlaybackService {
         var attempts = 0
         var last: String?
         let candidates = qualityCandidates(for: engine, platform: platform, wanted: wantedQuality)
+        if candidates.isEmpty {
+            // 兜底：无论如何都要让「0 次」带上原因，别让界面只剩一个数字。
+            let declared = engine.qualities(for: platform).joined(separator: "/")
+            let message = declared.isEmpty
+                ? String(localized: "脚本没有为\(platformLabel(platform))声明音质")
+                : String(localized: "脚本只声明了 \(declared)，无法匹配请求档位")
+            PlaybackDiagnostics.shared.note(
+                trackID: track.id, script: script.name,
+                quality: "\(platformLabel(platform)) -", error: message)
+            return QualityAttempt(resolved: nil, attempts: 0, scriptFailed: false, error: message)
+        }
 
         for quality in candidates {
             if Task.isCancelled {
@@ -291,8 +327,11 @@ final class LxPlaybackService {
     private func qualityCandidates(
         for engine: LxEngine, platform: String, wanted: String
     ) -> [String] {
-        let declared = Set(engine.qualities(for: platform))
-        let preferred = wanted
+        // 脚本上报的档位大小写并不统一（`FLAC` / `320K` 都见过），先归一化。
+        // 以前严格按小写比对：声明写成大写时 `declared` 与 qualityRank
+        // 没有任何交集，list 为空 → 一次都不问脚本 → 「已试 0 次」。
+        let declared = Set(engine.qualities(for: platform).map { $0.lowercased() })
+        let preferred = wanted.lowercased()
         var list = Self.qualityRank.filter { declared.isEmpty || declared.contains($0) }
         if !list.contains(preferred), declared.isEmpty || declared.contains(preferred) {
             list.insert(preferred, at: 0)
@@ -303,6 +342,10 @@ final class LxPlaybackService {
             let filtered = lower.filter { list.contains($0) }
             if !filtered.isEmpty { return filtered }
         }
+        // 声明的档位与我们的名单完全没有交集（非标准写法、别家平台的
+        // 档位名）：宁可按偏好问一次，让脚本自己决定给不给，也不能返回
+        // 空数组把整条取链短路。
+        if list.isEmpty { return [preferred] }
         return list
     }
 
@@ -412,6 +455,19 @@ final class LxPlaybackService {
     private func normalized(_ raw: String) -> URL? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.hasPrefix("http"), text.count <= 4096 else { return nil }
-        return URL(string: text.replacingOccurrences(of: "http://", with: "https://"))
+        let url = URL(string: text.replacingOccurrences(of: "http://", with: "https://"))
+        // 加密容器（酷狗 kgm、QQ mflac/mgg、网易 ncm…）AVPlayer 解不了。
+        // 交给播放器只会失败一次、把脚本记进黑名单，然后整条链路降级；
+        // 在取链层就当作无效地址，直接换下一档/下一个脚本。
+        if let ext = url?.pathExtension.lowercased(), Self.encryptedExtensions.contains(ext) {
+            return nil
+        }
+        return url
     }
+
+    private static let encryptedExtensions: Set<String> = [
+        "mflac", "mflac0", "mgg", "mgg0", "mgg1", "ncm",
+        "kgm", "kgma", "kgg", "vpr", "kwm", "kwl", "kwb",
+        "kwmv", "kwac", "kwring", "kwshort",
+    ]
 }

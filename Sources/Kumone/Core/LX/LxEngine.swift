@@ -176,6 +176,16 @@ final class LxEngine {
         sources[platform]?.qualities ?? []
     }
 
+    /// 脚本声明的平台与档位，取链失败时拼进报错。
+    /// 没有它，界面只剩一个「已试 0 次」，分不清是脚本没声明音源、
+    /// 还是声明的档位和请求的档位对不上。
+    var capabilitiesDescription: String {
+        sources.keys.sorted().map { platform in
+            let qualities = sources[platform]?.qualities ?? []
+            return "\(platform)[\(qualities.joined(separator: "/"))]"
+        }.joined(separator: " ")
+    }
+
     // MARK: - 取直链
 
     /// 向脚本要直链。走官方协议：JS 侧的 `lx.on('request')` 处理器。

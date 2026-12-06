@@ -313,6 +313,9 @@ struct PlaybackInfoView: View {
     }
 
     private func sourceTitle(_ report: PlaybackDiagnostics.Report) -> String {
+        if report.route == .official, report.failure != nil, report.attemptedLx {
+            return "LX 音源 · 未取到地址"
+        }
         switch report.route {
         case .official:
             return report.fallbackReason == nil ? "官方音源" : "官方音源 · 兜底"
@@ -325,6 +328,9 @@ struct PlaybackInfoView: View {
 
     private func sourceSubtitle(_ report: PlaybackDiagnostics.Report, noSource: Bool) -> String {
         if noSource { return "官方接口直接返回播放地址" }
+        if report.route == .official, report.failure != nil, report.attemptedLx {
+            return "已询问导入的脚本，没有一个返回可播放的地址"
+        }
         switch report.route {
         case .official:
             return report.fallbackReason == nil
