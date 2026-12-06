@@ -227,10 +227,13 @@ final class PlayerService: ObservableObject {
     private var lxScriptForCurrentItem: String?
     /// 本次播放里已经证明「给的地址放不出来」的脚本。
     private var lxFailedScriptIDs: Set<String> = []
-    /// LX 全失败后已经回过一次官方，避免官方也失败时来回打转。
-    /// The resolve generation that already spent its one reload after a
-    /// failed item, so a reload that fails too gives up instead of looping.
-    private var itemRetryGeneration: Int?
+    /// 这一首歌已经自动恢复过几次（换 CDN / 换脚本）。
+    ///
+    /// 以前用 `itemRetryGeneration` 判断「是不是第一次失败」，但 LX 换源
+    /// 分支会把它清空——于是「取到地址 → 播放失败 → 换源 → 又取到地址 →
+    /// 又失败」可以无限转下去：音源状态在官方/LX 之间来回闪，主线程被
+    /// 一串解析和 item 重建拖死，看起来就是软件卡死。
+    private var itemRetryCount = 0
     /// Set when a failure skips to the next song, so that skip keeps counting
     /// toward the stop after five in a row instead of resetting it.
     private var scrobbled = false
@@ -827,6 +830,7 @@ final class PlayerService: ObservableObject {
         resolveGeneration += 1
         let generation = resolveGeneration
         consecutiveFailures = 0
+        itemRetryCount = 0
 
         NowPlayingManager.shared.updateMetadata(for: track, duration: track.duration)
         persistState()
@@ -1149,7 +1153,7 @@ final class PlayerService: ObservableObject {
         // 只能杀掉进程重来。
         lxFailedScriptIDs.removeAll()
         lxScriptForCurrentItem = nil
-        itemRetryGeneration = nil
+        itemRetryCount = 0
         persistState()
     }
 
@@ -1471,13 +1475,11 @@ final class PlayerService: ObservableObject {
 
         // LX 给的地址放不出来（CDN 403、格式不支持、签名过期）：把脚本记进
         // 黑名单，后面的 resolveAndLoad 就会自动去要下一个脚本的地址。
-        // 这一步必须放在「只重试一次」的判断之前，否则换源会被当成重试用光。
         if let lxID = lxScriptForCurrentItem {
             lxFailedScriptIDs.insert(lxID)
             lxScriptForCurrentItem = nil
             let name = unblockSource ?? "LX"
             unblockSource = nil
-            itemRetryGeneration = nil
             PlaybackDiagnostics.shared.note(
                 trackID: track.id,
                 script: name,
@@ -1486,22 +1488,17 @@ final class PlayerService: ObservableObject {
             )
         }
 
-        guard itemRetryGeneration != generation else {
+        // 一首歌最多自动恢复两次（换 CDN 一次、换脚本一次）。再多说明
+        // 拿到的地址或播放器本身有问题，继续换只会无限循环。
+        guard itemRetryCount < 2 else {
             if connectivity {
                 handleConnectivityItemFailure(track: track, generation: generation)
                 return
             }
-            Task {
-                guard SettingsManager.shared.canResolveUnblockedTracks,
-                      await resolveAndLoadUnblocked(track, generation: generation) else {
-                    guard generation == resolveGeneration else { return }
-                    handleUnplayable(track)
-                    return
-                }
-            }
+            handleUnplayable(track)
             return
         }
-        itemRetryGeneration = generation
+        itemRetryCount += 1
         let twin = remoteURL.flatMap { url in
             error.flatMap { CDNHost.failover(from: url, after: $0) }
         }
@@ -1545,22 +1542,31 @@ final class PlayerService: ObservableObject {
 
     /// Resolves the asset's audio track, giving up after `timeout` so a slow or
     /// uncooperative source delays playback no longer than it would today.
+    ///
+    /// 不能用 `withTaskGroup`：它在退出时会等待所有子任务，而
+    /// `asset.tracks` 是同步阻塞、不可取消的调用——自定义 loader 一旦卡在
+    /// 网络或解码上，整个 group 永远不返回，播放协程和界面一起冻住。
+    /// 这里用 continuation 做超时竞争，到点直接 cancelLoading 并返回 nil。
     private func loadAudioTrack(from asset: AVURLAsset, timeout: TimeInterval) async -> AVAssetTrack? {
-        await withTaskGroup(of: AVAssetTrack?.self) { group in
-            group.addTask {
-                // 同步 API：AVFoundation 的 async loadTracks 桥接在
-                // LiveContainer 这类非标准宿主里会 BRK 闪退（取链成功后
-                // 第一次走到这里）。deprecated 但稳定；跑在后台任务里，
-                // 不卡主线程，超时仍由下面的 sleep 任务兜底。
-                asset.tracks(withMediaType: .audio).first
+        await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var finished = false
+            let finish: (AVAssetTrack?) -> Void = { track in
+                lock.lock()
+                defer { lock.unlock() }
+                guard !finished else { return }
+                finished = true
+                continuation.resume(returning: track)
             }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                return nil
+            DispatchQueue.global(qos: .userInitiated).async {
+                let track = asset.tracks(withMediaType: .audio).first
+                finish(track)
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                // 让阻塞中的 tracks 尽快返回，别把线程一直占着。
+                asset.cancelLoading()
+                finish(nil)
+            }
         }
     }
 

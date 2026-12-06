@@ -7,6 +7,22 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.80 - 2026-12-06
+
+### Fixed
+
+- A failed LX URL can no longer loop forever: auto-recovery is now a per-song counter capped at two attempts (one CDN failover, one script switch) instead of a generation flag that the script-switch path kept clearing. That loop is what made the source label flip between "Official" and "LX" and eventually froze the app.
+- Audio-track probing now really honours its 2-second timeout: the old task group waited on the non-cancellable `asset.tracks` call, so a stuck loader could hang playback and the UI. The probe now races a timer and calls `cancelLoading` when it expires.
+
+---
+
+### 修复
+
+- LX 地址播放失败不会再无限循环：自动恢复改为每首歌最多两次（一次换 CDN、一次换脚本），不再用会被换源分支清空的重试标记。之前正是这个循环让音源标签在「官方音源」和「LX 音源」之间来回闪，最后把软件拖死。
+- 音轨探测现在真的会在 2 秒后放弃：旧实现用 task group，退出时要等不可取消的 `asset.tracks`，loader 一卡就把播放和界面一起挂住；改成超时竞争，到点 `cancelLoading` 并返回。
+
+---
+
 ## 0.3.79 - 2026-12-06
 
 ### Fixed
