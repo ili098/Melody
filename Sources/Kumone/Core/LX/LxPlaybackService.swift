@@ -39,7 +39,8 @@ final class LxPlaybackService {
     ///   地址但播放器放不出来」时会把它加进来，再要一次，就能换到下一个脚本。
     func resolveURL(for track: Track, excluding: Set<String> = [],
                     quality requestedQuality: String? = nil,
-                    silent: Bool = false) async -> LxResolvedURL? {
+                    silent: Bool = false,
+                    validates: Bool = false) async -> LxResolvedURL? {
         let wantedQuality = requestedQuality ?? preferredQuality
         LxScriptStore.shared.load()
         let scripts = orderedScripts()
@@ -99,7 +100,8 @@ final class LxPlaybackService {
             let attempt = await tryQualities(
                 engine: engine, script: script, platform: "wy",
                 info: musicInfo(for: track), track: track,
-                wantedQuality: wantedQuality, silent: silent)
+                wantedQuality: wantedQuality, silent: silent,
+                validates: validates)
             attempts += attempt.attempts
             if var hit = attempt.resolved {
                 scriptPenalty[script.id] = 0
@@ -143,7 +145,8 @@ final class LxPlaybackService {
     private func tryQualities(
         engine: LxEngine, script: LxScript, platform: String,
         info: [String: Any], track: Track, wantedQuality: String,
-        silent: Bool = false
+        silent: Bool = false,
+        validates: Bool = false
     ) async -> QualityAttempt {
         let candidates = qualityCandidates(for: engine, platform: platform, wanted: wantedQuality)
         guard !candidates.isEmpty else {
@@ -170,6 +173,18 @@ final class LxPlaybackService {
                     engine, platform: platform, info: info, quality: quality)
                 guard let url = normalized(raw) else {
                     last = LxError.noURL("地址不合法").localizedDescription
+                    if !silent {
+                        PlaybackDiagnostics.shared.note(
+                            trackID: track.id, script: script.name,
+                            quality: "\(platformLabel(platform)) \(quality)", error: last)
+                    }
+                    continue
+                }
+                // 对齐 LX-Y：进入失败策略后，每个候选地址都要先验证能不能播。
+                // 首次取链不验（多一次往返会拖慢起播），只有「上一档地址
+                // 打不开」的重试才验——这时的目的就是把死链挡在播放器外面。
+                if validates, !(await Self.isPlayable(url)) {
+                    last = String(localized: "地址不可播放")
                     if !silent {
                         PlaybackDiagnostics.shared.note(
                             trackID: track.id, script: script.name,
@@ -224,6 +239,26 @@ final class LxPlaybackService {
 
         return QualityAttempt(
             resolved: nil, attempts: attempts, scriptFailed: true, error: last)
+    }
+
+    /// 地址能否播放：HEAD 探测，2xx/3xx 可播，405 视为支持。
+    ///
+    /// 对齐 LX-Y 的 `validateAudioUrl`。只在失败策略里用，不参与首次
+    /// 取链，所以不会拖慢正常起播。
+    private static func isPlayable(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        request.timeoutInterval = 3
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return false }
+            if http.statusCode == 405 { return true }
+            return (200..<400).contains(http.statusCode)
+        } catch {
+            // 超时不判死：网络抖一下就丢掉候选地址，反而会让本该能播的
+            // 歌被判失败。交给播放器去试。
+            return true
+        }
     }
 
     /// 单次取链的硬超时。

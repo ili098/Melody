@@ -7,6 +7,20 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.102 - 2026-12-07
+
+### Fixed
+
+- The failure path now follows lx-y-music's strategy order literally: lowerQuality walks the whole ladder (master → flac → 320k → 192k → 128k) before toggleSource, and source switching allows 5 attempts, matching `player.toggleSourceMaxRetry`.
+- Each candidate address is validated with a HEAD request during the failure path (lx-y-music's `validateAudioUrl`), so a dead CDN link is skipped instead of being handed to the player.
+
+---
+
+### 修复
+
+- 失败路径严格按 lx-y-music 的策略顺序执行：lowerQuality 走完整阶梯（母带 → flac → 320k → 192k → 128k）之后才 toggleSource，换源次数对齐 `player.toggleSourceMaxRetry` 的默认值 5。
+- 失败路径里的每个候选地址都用 HEAD 验证（对应 lx-y-music 的 `validateAudioUrl`），死链直接跳过，不再交给播放器试。
+
 ## 0.3.101 - 2026-12-07
 
 ### Fixed

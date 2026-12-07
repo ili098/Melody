@@ -202,9 +202,10 @@ final class PlayerService: ObservableObject {
     private var statusObservation: NSKeyValueObservation?
     private var itemStatusObservation: NSKeyValueObservation?
     private var resolveGeneration = 0
-    /// 这首歌是否已经因为「地址打不开」降过一次音质。
-    /// 对齐 LX-Y 的 lowerQuality 策略：先降档，再换源；每首歌只降一次。
-    private var loweredQualityOnce = false
+    /// 这首歌已经因为「地址打不开」降过几次档。
+    /// 对齐 LX-Y 的 lowerQuality 策略：从当前档位一路往下试，试到
+    /// 128k 才换源；上限 4 次覆盖 flac→320k→192k→128k 全阶梯。
+    private var lowerQualityAttempts = 0
     /// 当前这一首的解析任务。切歌时必须取消：每次 `startPlaying` 都会新建
     /// 一个任务，旧任务只靠 generation 判断自己是否过期——判断发生在每个
     /// await 之后，而 LX 脚本解析一次要串行跑两轮脚本 × 若干音质档，中间
@@ -852,7 +853,7 @@ final class PlayerService: ObservableObject {
         // 而 resolveAndLoad 在「过期任务」「直接播本地文件」等路径上会
         // 提前返回，报告就停在上一首——用户打开播放信息，看到的是上一首
         // 的音源，route 还是默认的「官方音源」。
-        loweredQualityOnce = false
+        lowerQualityAttempts = 0
         PlaybackDiagnostics.shared.begin(
             track: track, requestedQuality: SettingsManager.shared.audioQuality)
         lyricsCursor.activeIndex = nil
@@ -1008,11 +1009,13 @@ final class PlayerService: ObservableObject {
             }
 
             var triedScripts = lxFailedScriptIDs
-            // 最多换三个脚本。第一次失败往往只是脚本 A 的接口挂了，换 B
-            // 就能放；再往后多半是整条网络或账号的问题，继续试只是拖时间。
-            for _ in 0..<3 {
+            // 换源次数对齐 LX-Y 的 `player.toggleSourceMaxRetry` 默认值 5。
+            for _ in 0..<5 {
                 guard let lx = await LxPlaybackService.shared.resolveURL(
-                    for: track, excluding: triedScripts, quality: lxQualityOverride
+                    for: track, excluding: triedScripts, quality: lxQualityOverride,
+                    // 降档重试属于 LX-Y 所说的「失败策略」，这一轮的每个
+                    // 候选地址都要先验证可播；首次取链不验，避免拖慢起播。
+                    validates: qualityOverride != nil
                 ) else { break }
                 guard generation == resolveGeneration else { return }
 
@@ -1680,8 +1683,9 @@ final class PlayerService: ObservableObject {
             // 同一个地址打不开通常是这一档的 CDN 拒绝（flac 403、签名过期），
             // 换脚本未必有用，降一档往往立刻能播。每首歌只降一次，避免和
             // 后面的换源叠成死循环。
-            if !loweredQualityOnce, let lower = Self.lowerQuality(after: servedQuality) {
-                loweredQualityOnce = true
+            if lowerQualityAttempts < 4,
+               let lower = Self.lowerQuality(after: servedQuality) {
+                lowerQualityAttempts += 1
                 let name = LxScriptStore.shared.enabledScripts
                     .first { $0.id == lxID }?.name ?? (unblockSource ?? "LX")
                 lxScriptForCurrentItem = nil
