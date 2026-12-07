@@ -1679,10 +1679,10 @@ final class PlayerService: ObservableObject {
         // 失败 → 换源 → 又取到 → 又失败」会无限循环，界面在官方/LX 之间闪，
         // 主线程被拖死。保留它，每首歌最多自动恢复一次。
         if let lxID = lxScriptForCurrentItem {
-            // 对齐 LX-Y 的失败策略：先 lowerQuality，再 toggleSource。
+            // 对齐 LX-Y 的失败策略：先 lowerQuality（逐级到底），再 toggleSource。
             // 同一个地址打不开通常是这一档的 CDN 拒绝（flac 403、签名过期），
-            // 换脚本未必有用，降一档往往立刻能播。每首歌只降一次，避免和
-            // 后面的换源叠成死循环。
+            // 换脚本未必有用，降一档往往立刻能播。上限 4 次覆盖
+            // flac → 320k → 192k → 128k，不会和换源叠成死循环。
             if lowerQualityAttempts < 4,
                let lower = Self.lowerQuality(after: servedQuality) {
                 lowerQualityAttempts += 1

@@ -164,7 +164,8 @@ final class LxPlaybackService {
 
         var attempts = 0
         var last: String?
-        // 同一个源内最多降一档（偏好档 → 下一档），仍不行就换源。
+        // 同源内逐级降档（对应 LX-Y 的 qualities.slice(1) 递归），
+        // 只有限流会提前跳出、交给换源。
         for quality in candidates {
             if Task.isCancelled { break }
             attempts += 1
