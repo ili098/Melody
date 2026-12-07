@@ -1040,9 +1040,10 @@ final class PlayerService: ObservableObject {
             for _ in 0..<5 {
                 guard let lx = await LxPlaybackService.shared.resolveURL(
                     for: track, excluding: triedScripts, quality: lxQualityOverride,
-                    // 降档重试属于 LX-Y 所说的「失败策略」，这一轮的每个
-                    // 候选地址都要先验证可播；首次取链不验，避免拖慢起播。
-                    validates: qualityOverride != nil
+                    // 一旦进入失败策略（降过档 / 延迟重试过 / 已跳过下一首），
+                    // 这一轮的每个候选地址都要先验证可播，对齐 LX-Y 的
+                    // validateAudioUrl；首次取链不验，避免拖慢起播。
+                    validates: qualityOverride != nil || lowerQualityAttempts > 0 || didDelayRetry
                 ) else { break }
                 guard generation == resolveGeneration else { return }
 

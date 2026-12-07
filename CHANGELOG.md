@@ -7,6 +7,18 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.110 - 2026-12-07
+
+### Fixed
+
+- Every candidate URL inside the failure path is now validated before playback, not just the downgrade retries: once any strategy has run (a lower quality, a delayed retry), `resolveURL` switches to validation mode for the rest of that track.
+
+---
+
+### 修复
+
+- 失败策略里的每个候选地址都会先验证可播，不再只覆盖降档重试：只要已经执行过任一策略（降档或延迟重试），这首歌后续的取链都会开启地址验证。
+
 ## 0.3.109 - 2026-12-07
 
 ### Changed
