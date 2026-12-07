@@ -7,6 +7,28 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.109 - 2026-12-07
+
+### Changed
+
+- The failure path now follows lx-y-music's default order literally: `lowerQuality` → `playNext` → `toggleSource`. `togglePlatform` is skipped because the scripts only declare NetEase (wy).
+- `delayRetry`: when every script fails, wait 2–6 seconds (random) and resolve once more before declaring the song unplayable.
+- `addLoadTimeout`: if nothing is audible 30 seconds after playback starts, advance to the next track.
+- `triedUrls`: URLs already attempted are never tried twice within one resolve.
+- Resolved URLs are cached by `trackID_quality` in `url-cache.json` (30-minute TTL, 200 entries), matching `getMusicUrl` / `saveMusicUrl`; a cached URL that fails to play is removed.
+- Per-request plugin timeout lowered from 10 s to 8 s, matching `PLUGIN_TIMEOUT_MS`.
+
+---
+
+### 变更
+
+- 失败路径严格按 lx-y-music 的默认顺序：`lowerQuality` → `playNext` → `toggleSource`。`togglePlatform` 跳过，脚本只声明网易云。
+- `delayRetry`：所有脚本都失败时，随机等 2–6 秒再取一次，之后才判这首歌播不了。
+- `addLoadTimeout`：开播 30 秒还没有声音，切下一首。
+- `triedUrls`：一次解析里已经试过的地址不重复试。
+- 解析出的地址按 `歌曲id_音质` 存进 `url-cache.json`（30 分钟有效，最多 200 条），对应 `getMusicUrl` / `saveMusicUrl`；缓存地址播放失败会被删掉。
+- 单次请求超时从 10 秒降到 8 秒，对齐 `PLUGIN_TIMEOUT_MS`。
+
 ## 0.3.108 - 2026-12-07
 
 ### Added

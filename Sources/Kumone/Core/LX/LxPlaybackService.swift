@@ -12,6 +12,7 @@ final class LxPlaybackService {
 
     /// 最近一次成功的脚本，下次优先用它。
     private var lastGoodScriptID: String?
+    private var lastGoodScriptName: String?
     /// 本次会话里连续超时/限流的次数。达到 2 次的脚本排到队尾，
     /// 避免每首歌都先陪它等一个完整超时。
     private var scriptPenalty: [String: Int] = [:]
@@ -50,6 +51,22 @@ final class LxPlaybackService {
         }
         // 上一次的失败文案不能带进这一次。
         if !silent { lastError = nil }
+
+        // 地址缓存（对齐 lx-y-music 的 getStoreMusicUrl）：同一个 id + 音质
+        // 解析过就先用存下的地址，省掉一次脚本往返。
+        if let cached = MusicURLCache.url(trackID: track.id, quality: wantedQuality) {
+            let hit = LxResolvedURL(
+                url: cached,
+                scriptName: lastGoodScriptName ?? String(localized: "地址缓存"),
+                scriptID: lastGoodScriptID ?? "",
+                platform: "wy",
+                quality: wantedQuality,
+                switched: false,
+                degraded: false,
+                attemptCount: 0
+            )
+            return commit(hit, track: track, silent: silent)
+        }
         // 排除集盖住全部脚本时清空：单脚本用户第一次直链播放失败就会被
         // 拉黑，不清空的话之后每次解析一次都不问脚本。
         var excluded = excluding
@@ -68,6 +85,7 @@ final class LxPlaybackService {
         var failedScripts: Set<String> = []
         var attempts = 0
         var failure: String?
+        var seenURLs: Set<String> = []
 
         for script in candidates {
             if Task.isCancelled { return nil }
@@ -101,12 +119,17 @@ final class LxPlaybackService {
                 engine: engine, script: script, platform: "wy",
                 info: musicInfo(for: track), track: track,
                 wantedQuality: wantedQuality, silent: silent,
-                validates: validates)
+                validates: validates, seen: seenURLs)
             attempts += attempt.attempts
             if var hit = attempt.resolved {
                 scriptPenalty[script.id] = 0
                 hit.switched = !failedScripts.isEmpty
                 hit.previousFailure = failure
+                // 成功才写地址缓存，键是「请求档位」，对齐 LX-Y 的 id_quality。
+                if !silent {
+                    MusicURLCache.store(
+                        trackID: track.id, quality: wantedQuality, url: hit.url)
+                }
                 return commit(hit, track: track, silent: silent)
             }
             if let error = attempt.error { failure = error }
@@ -146,7 +169,8 @@ final class LxPlaybackService {
         engine: LxEngine, script: LxScript, platform: String,
         info: [String: Any], track: Track, wantedQuality: String,
         silent: Bool = false,
-        validates: Bool = false
+        validates: Bool = false,
+        seen: Set<String> = []
     ) async -> QualityAttempt {
         let candidates = qualityCandidates(for: engine, platform: platform, wanted: wantedQuality)
         guard !candidates.isEmpty else {
@@ -191,6 +215,11 @@ final class LxPlaybackService {
                             trackID: track.id, script: script.name,
                             quality: "\(platformLabel(platform)) \(quality)", error: last)
                     }
+                    continue
+                }
+                // 同一个地址不重复试（对齐 LX-Y 的 triedUrls）。
+                if seen.contains(url.absoluteString) {
+                    last = String(localized: "地址重复")
                     continue
                 }
                 let servedRank = PlaybackDiagnostics.Report.rank(quality)
@@ -266,7 +295,7 @@ final class LxPlaybackService {
     ///
     /// 脚本内部的 HTTP 超时由脚本自己定（聆澜 15 秒、聚合源还会串行试
     /// 好几个接口）。JSC 在串行队列上同步执行，请求一旦挂住，调用方只能
-    /// 干等——用户看到的就是「点了播放，十几秒没动静」。这里给 10 秒上限，
+    /// 干等——用户看到的就是「点了播放，十几秒没动静」。这里给 8 秒上限，
     /// 到点就当作这个源失败，立刻换下一个。底层请求会在后台自然结束，
     /// 不再阻塞播放。
     private static func requestURL(
@@ -285,7 +314,8 @@ final class LxPlaybackService {
                     gate.resume(continuation, with: .failure(message))
                 }
             }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
+            // LX-Y 的 PLUGIN_TIMEOUT_MS 是 8000。
+            DispatchQueue.global().asyncAfter(deadline: .now() + 8) {
                 gate.resume(continuation, with: .failure("请求超时"))
             }
         }
@@ -309,6 +339,7 @@ final class LxPlaybackService {
         // 「播放信息」里那行脚本名会突然变成下一首的源，用户看起来就像
         // 当前歌曲换了音源。
         lastGoodScriptID = hit.scriptID
+        lastGoodScriptName = hit.scriptName
         guard !silent else { return hit }
         lastUsedScriptName = hit.scriptName
         lastUsedQuality = hit.quality

@@ -206,6 +206,12 @@ final class PlayerService: ObservableObject {
     /// 对齐 LX-Y 的 lowerQuality 策略：从当前档位一路往下试，试到
     /// 128k 才换源；上限 4 次覆盖 flac→320k→192k→128k 全阶梯。
     private var lowerQualityAttempts = 0
+    /// 失败策略里的 playNext 是否已经用过（每首歌一次）。
+    private var didAutoAdvanceOnFailure = false
+    /// 取链失败后是否已经做过 2–6 秒的延迟重试（每首歌一次）。
+    private var didDelayRetry = false
+    /// 30 秒还没出声就切下一首（对齐 LX-Y 的 addLoadTimeout）。
+    private var loadTimeoutTask: Task<Void, Never>?
     /// 当前这一首的解析任务。切歌时必须取消：每次 `startPlaying` 都会新建
     /// 一个任务，旧任务只靠 generation 判断自己是否过期——判断发生在每个
     /// await 之后，而 LX 脚本解析一次要串行跑两轮脚本 × 若干音质档，中间
@@ -849,11 +855,22 @@ final class PlayerService: ObservableObject {
         // 唱到第五句，逐字还停在前一句」。
         currentTrack = track
         isPlaying = true
+        // 对齐 LX-Y 的 addLoadTimeout：30 秒还没出声就切下一首。
+        loadTimeoutTask?.cancel()
+        loadTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            guard let self, !Task.isCancelled else { return }
+            guard self.currentTrack?.id == track.id, !self.isAudiblyPlaying else { return }
+            guard self.nextCandidates().first?.track.id != track.id else { return }
+            self.next()
+        }
         // 一换歌就重置报告。以前这次重置写在 resolveAndLoad 开头，
         // 而 resolveAndLoad 在「过期任务」「直接播本地文件」等路径上会
         // 提前返回，报告就停在上一首——用户打开播放信息，看到的是上一首
         // 的音源，route 还是默认的「官方音源」。
         lowerQualityAttempts = 0
+        didAutoAdvanceOnFailure = false
+        didDelayRetry = false
         PlaybackDiagnostics.shared.begin(
             track: track, requestedQuality: SettingsManager.shared.audioQuality)
         lyricsCursor.activeIndex = nil
@@ -1010,8 +1027,11 @@ final class PlayerService: ObservableObject {
                     generation: generation, resumeAt: resumeAt)
                 if case .loaded = result { return }
                 guard generation == resolveGeneration else { return }
-                // 存下来的地址失效（签名过期 / CDN 换节点）：记进黑名单，
+                // 存下来的地址失效（签名过期 / CDN 换节点）：删掉这条缓存，
                 // 继续走正常解析，别在同一首上反复用同一个死链。
+                MusicURLCache.remove(
+                    trackID: track.id,
+                    quality: SettingsManager.shared.audioQuality.rawValue)
                 lxFailedScriptIDs.insert(cached.scriptID)
             }
 
@@ -1068,6 +1088,20 @@ final class PlayerService: ObservableObject {
             guard generation == resolveGeneration else { return }
             lastResolveFailure = LxPlaybackService.shared.lastError ?? lastResolveFailure
                 ?? String(localized: "所有音源均不可用")
+            // 对齐 LX-Y 的 delayRetry：取链失败后随机等 2–6 秒再取一次。
+            // 多数是脚本侧瞬时超时，隔几秒就能拿到。
+            if !didDelayRetry {
+                didDelayRetry = true
+                let delay = Double.random(in: 2...6)
+                PlaybackDiagnostics.shared.note(
+                    trackID: track.id, script: "LX", quality: "-",
+                    error: String(localized: "取链失败，\(Int(delay)) 秒后重试"))
+                try? await Task.sleep(for: .seconds(delay))
+                guard generation == resolveGeneration, currentTrack?.id == track.id else { return }
+                return await resolveAndLoad(
+                    track, generation: generation,
+                    resumeAt: resumeAt, qualityOverride: qualityOverride)
+            }
             PlaybackDiagnostics.shared.failed(
                 trackID: track.id, reason: lastResolveFailure ?? "")
             handleUnplayable(track)
@@ -1387,6 +1421,8 @@ final class PlayerService: ObservableObject {
             resumeAt: resumeAt
         )
         if case .loaded = result, !isTrial, generation == resolveGeneration {
+            loadTimeoutTask?.cancel()
+            loadTimeoutTask = nil
             let source: AudioCacheSource = unblockSource.map(AudioCacheSource.unblock) ?? .origin
             BackgroundAudioCache.shared.enqueue(
                 track: track, url: remote, quality: servedQuality, source: source)
@@ -1688,6 +1724,22 @@ final class PlayerService: ObservableObject {
                 }
                 return
             }
+            // 2. togglePlatform：脚本只声明 wy，这一档对我们没有可选项。
+            // 3. playNext：LX-Y 的默认顺序里它在 toggleSource 之前。
+            if !didAutoAdvanceOnFailure {
+                didAutoAdvanceOnFailure = true
+                PlaybackDiagnostics.shared.note(
+                    trackID: track.id, script: "LX", quality: "-",
+                    error: String(localized: "地址无法播放，按失败策略播下一首"))
+                Task { @MainActor [weak self] in
+                    guard let self, generation == self.resolveGeneration else { return }
+                    // 队列只有这一首时 next() 会回到自己，别自转。
+                    guard self.nextCandidates().first?.track.id != track.id else { return }
+                    self.next()
+                }
+                return
+            }
+            // 4. toggleSource：走到这里说明下一首也放不出来，再换脚本。
             lxFailedScriptIDs.insert(lxID)
             lxScriptForCurrentItem = nil
             let name = unblockSource ?? "LX"
