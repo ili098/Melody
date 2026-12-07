@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 /// 播放地址缓存：`歌曲id_音质` → URL。
@@ -86,4 +85,3 @@ enum MusicURLCache {
         try? data.write(to: fileURL, options: .atomic)
     }
 }
-#endif
