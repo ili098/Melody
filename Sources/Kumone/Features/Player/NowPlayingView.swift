@@ -3082,9 +3082,6 @@ struct NowPlayingScrubber: View {
 
     /// 拖动中的位置（秒）。松手前不写回播放器，避免每次移动都触发 seek。
     @State private var dragging: Double?
-    /// 一次拖动的起点：当时的位置比例和手指的 x。拖动按位移算，不跳到手指
-    /// 落点——从远离进度条的地方按下去不会让歌曲瞬间跳走；点击才跳转。
-    @State private var origin: (fraction: Double, x: CGFloat)?
 
     private var total: Double { max(player.duration, 0) }
     private var position: Double {
@@ -3116,26 +3113,27 @@ struct NowPlayingScrubber: View {
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
+                        // 位置映射，不做位移换算。
+                        //
+                        // 以前按「起点比例 + 位移」算：手指落在进度条上时，
+                        // 起点取的是**当前播放位置**（不是触点），于是点一下
+                        // 中段不跳；稍微一动又被当成拖动，松手 seek 回原处，
+                        // 看起来就是「跑到奇怪的位置再弹回来」。直接按
+                        // x / width 算，点哪跳哪，拖到哪跟到哪。
                         .onChanged { value in
                             guard canSeek, width > 0 else { return }
                             if dragging == nil { player.isScrubbing = true }
-                            let start = origin ?? (fraction, value.startLocation.x)
-                            origin = start
-                            let moved = Double((value.location.x - start.x) / width)
-                            dragging = min(max(0, (start.fraction + moved) * total), total)
+                            let x = min(max(0, value.location.x), width)
+                            dragging = Double(x / width) * total
                         }
                         .onEnded { value in
                             defer {
                                 dragging = nil
-                                origin = nil
                                 player.isScrubbing = false
                             }
                             guard canSeek, width > 0 else { return }
-                            let tapped = hypot(value.translation.width, value.translation.height) < 6
-                            let target = tapped
-                                ? min(max(0, Double(value.startLocation.x / width)), 1) * total
-                                : (dragging ?? position)
-                            player.seek(to: target)
+                            let x = min(max(0, value.location.x), width)
+                            player.seek(to: Double(x / width) * total)
                         }
                 )
                 // 松手后 7pt、拖动时 12pt，只动画粗细，不改变占位高度。

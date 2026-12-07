@@ -7,6 +7,18 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.111 - 2026-12-07
+
+### Fixed
+
+- The progress bar maps the finger position directly to the track position. Dragging used to be computed as "start fraction + movement", where the start fraction was the current playback position rather than the finger's landing point: tapping the middle did not jump, and a small movement was treated as a drag that seeked back to where it started — the bar appeared to jump to the end, then snap back.
+
+---
+
+### 修复
+
+- 进度条改成手指位置直接映射歌曲位置。以前按「起点比例 + 位移」算，起点取的是**当前播放位置**而不是触点：点中段不跳，手指稍微一动又被当成拖动、松手 seek 回原处，表现就是「先跑到满格再弹回去」。
+
 ## 0.3.110 - 2026-12-07
 
 ### Fixed
