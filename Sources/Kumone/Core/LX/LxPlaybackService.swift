@@ -328,7 +328,7 @@ final class LxPlaybackService {
     /// 之前把超时也当成「源不可用」直接换源，等于跳过了 LX-Y 的降档链，
     /// 反而更容易播不了。
     static func isFatalForScript(_ message: String?) -> Bool {
-        let text = message?.lowercased() ?? 
+        let text = message?.lowercased() ?? ""
         return text.contains("频繁") || text.contains("限流")
             || text.contains("rate limit") || text.contains("429")
             || text.contains("too many")
