@@ -69,12 +69,22 @@ struct StorageSpaceView: View {
                     Text("不限").tag(Int64(0))
                 }
                 #else
-                // 播放不再写音频文件，与 lx-y-music 一致（它只缓存播放地址）。
-                // 保留这一行是为了让用户知道「为什么这里没有缓存上限了」。
-                LabeledContent("歌曲缓存", value: "已停用")
-                Text("播放只缓存解析出的地址，不再把音频写到本机。手动下载的歌仍可离线播放。")
+                Toggle("歌曲缓存", isOn: $settings.enableAudioCache)
+                Text("播放时不写盘：整首下载在起播 30 秒后由后台队列串行完成，和 WellMusic 一致。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if settings.enableAudioCache {
+                    Picker("上限", selection: cacheLimitSelection) {
+                        if let automaticLimitMB {
+                            Text("自动（\(format(Int64(automaticLimitMB) * 1_000_000))）").tag(0)
+                        } else {
+                            Text("自动").tag(0)
+                        }
+                        ForEach(manualCacheLimitsMB, id: \.self) { megabytes in
+                            Text(format(Int64(megabytes) * 1_000_000)).tag(megabytes)
+                        }
+                    }
+                }
                 #endif
                 Button(role: .destructive) { Task { await model.clear(.musicCache) } } label: {
                     HStack {

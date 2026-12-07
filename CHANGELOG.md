@@ -7,6 +7,18 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.108 - 2026-12-07
+
+### Added
+
+- Background audio cache queue, modelled on WellMusic's `AudioCacheManager`: the player only enqueues after playback starts; a serial drain downloads one whole track at a time, waits 30 seconds from enqueue before touching the network, skips work already downloading or already cached, and backs off for 10 minutes after a failure. Entries under 512 KB are treated as invalid responses instead of being stored.
+
+---
+
+### 新增
+
+- 后台音频缓存队列，照 WellMusic 的 `AudioCacheManager` 实现：播放成功后只入队，由串行队列一次下载一整首；从入队起等 30 秒才碰网络，正在下载或已有完整文件的跳过，失败后冷却 10 分钟不再重试；小于 512 KB 的响应视为无效，不写入缓存。
+
 ## 0.3.107 - 2026-12-07
 
 ### Fixed

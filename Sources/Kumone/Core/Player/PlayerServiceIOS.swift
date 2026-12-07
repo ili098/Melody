@@ -1376,8 +1376,8 @@ final class PlayerService: ObservableObject {
 
         let asset = Self.makeAsset(url: remote, quality: servedQuality)
         // 不再挂 CachingAudioResourceLoader：播放器只读网络，不往磁盘写。
-        // 缓存由后台/下载侧负责，播放这条链路保持干净。
-        return await installResolvedAsset(
+        // 缓存由后台队列负责（见 BackgroundAudioCache），播放这条链路保持干净。
+        let result = await installResolvedAsset(
             asset,
             for: track,
             generation: generation,
@@ -1386,6 +1386,12 @@ final class PlayerService: ObservableObject {
             resourceLoader: nil,
             resumeAt: resumeAt
         )
+        if case .loaded = result, !isTrial, generation == resolveGeneration {
+            let source: AudioCacheSource = unblockSource.map(AudioCacheSource.unblock) ?? .origin
+            BackgroundAudioCache.shared.enqueue(
+                track: track, url: remote, quality: servedQuality, source: source)
+        }
+        return result
     }
 
     private func loadFallbackCache(
