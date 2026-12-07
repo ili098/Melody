@@ -7,6 +7,22 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.101 - 2026-12-07
+
+### Fixed
+
+- Every URL request now has a hard 10-second deadline. Scripts set their own HTTP timeouts (15 s for some, and aggregators try several endpoints in sequence); a stuck request used to block playback with no feedback.
+- When a resolved URL refuses to play, the player now lowers the quality by one tier before switching scripts, matching lx-y-music's `lowerQuality` → `toggleSource` order. One downgrade per track.
+- The downgrade ladder is explicit: master/hi-res → flac → 320k → 192k → 128k, and stops at the bottom.
+
+---
+
+### 修复
+
+- 每次取链加 10 秒硬超时。脚本自己的 HTTP 超时是 15 秒，聚合源还会串行试多个接口；请求挂住时播放没有任何反馈。
+- 地址打不开时先降一档音质再换脚本，与 lx-y-music 的 `lowerQuality` → `toggleSource` 顺序一致；每首歌只降一次。
+- 降档阶梯写死：母带 / Hi-Res → flac → 320k → 192k → 128k，到底为止。
+
 ## 0.3.100 - 2026-12-07
 
 ### Improved

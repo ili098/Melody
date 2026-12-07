@@ -202,6 +202,9 @@ final class PlayerService: ObservableObject {
     private var statusObservation: NSKeyValueObservation?
     private var itemStatusObservation: NSKeyValueObservation?
     private var resolveGeneration = 0
+    /// 这首歌是否已经因为「地址打不开」降过一次音质。
+    /// 对齐 LX-Y 的 lowerQuality 策略：先降档，再换源；每首歌只降一次。
+    private var loweredQualityOnce = false
     /// 当前这一首的解析任务。切歌时必须取消：每次 `startPlaying` 都会新建
     /// 一个任务，旧任务只靠 generation 判断自己是否过期——判断发生在每个
     /// await 之后，而 LX 脚本解析一次要串行跑两轮脚本 × 若干音质档，中间
@@ -849,6 +852,7 @@ final class PlayerService: ObservableObject {
         // 而 resolveAndLoad 在「过期任务」「直接播本地文件」等路径上会
         // 提前返回，报告就停在上一首——用户打开播放信息，看到的是上一首
         // 的音源，route 还是默认的「官方音源」。
+        loweredQualityOnce = false
         PlaybackDiagnostics.shared.begin(
             track: track, requestedQuality: SettingsManager.shared.audioQuality)
         lyricsCursor.activeIndex = nil
@@ -881,13 +885,16 @@ final class PlayerService: ObservableObject {
     private func resolveAndLoad(_ track: Track, generation: Int,
                                 localLease: OfflinePlaybackLease? = nil,
                                 skipsLocalCopies: Bool = false,
-                                resumeAt: TimeInterval = 0) async {
+                                resumeAt: TimeInterval = 0,
+                                qualityOverride: String? = nil) async {
         // 过期或已被取消的解析任务什么都不该改：下面的状态都是共享的，
         // 旧任务晚一步醒来会把新歌的失败原因、音质、诊断一起覆盖掉。
         guard !Task.isCancelled, generation == resolveGeneration else { return }
         activeResolveCount += 1
         defer { activeResolveCount -= 1 }
-        let quality = SettingsManager.shared.audioQuality.rawValue
+        let quality = qualityOverride ?? SettingsManager.shared.audioQuality.rawValue
+        // 降档重试要把 LX 档位（320k）传给取链层；正常路径用用户偏好。
+        let lxQualityOverride = qualityOverride.map { LxPlaybackService.lxQuality(from: $0) }
         // 云盘歌只走官方：那是用户自己上传的文件，脚本本来也拿不到，
         // 更不该在官方失败后去命中带「第三方源」标记的缓存。
         let allowsUnblock = SettingsManager.shared.canResolveUnblockedTracks && !track.isCloud
@@ -1005,7 +1012,7 @@ final class PlayerService: ObservableObject {
             // 就能放；再往后多半是整条网络或账号的问题，继续试只是拖时间。
             for _ in 0..<3 {
                 guard let lx = await LxPlaybackService.shared.resolveURL(
-                    for: track, excluding: triedScripts
+                    for: track, excluding: triedScripts, quality: lxQualityOverride
                 ) else { break }
                 guard generation == resolveGeneration else { return }
 
@@ -1301,6 +1308,17 @@ final class PlayerService: ObservableObject {
         }
         let firstLine = message.split(separator: "\n").first.map(String.init) ?? message
         return firstLine.count > 24 ? String(firstLine.prefix(24)) + "…" : firstLine
+    }
+
+    /// 下一个更低的档位。`nil` 表示已经到底，不能再降。
+    static func lowerQuality(after quality: String?) -> String? {
+        switch quality?.lowercased() {
+        case "master", "jymaster", "flac24bit", "hires": return "flac"
+        case "flac", "lossless": return "320k"
+        case "320k", "exhigh": return "192k"
+        case "192k", "higher": return "128k"
+        default: return nil
+        }
     }
 
     static func qualityText(_ quality: String?) -> String {
@@ -1658,6 +1676,27 @@ final class PlayerService: ObservableObject {
         // 失败 → 换源 → 又取到 → 又失败」会无限循环，界面在官方/LX 之间闪，
         // 主线程被拖死。保留它，每首歌最多自动恢复一次。
         if let lxID = lxScriptForCurrentItem {
+            // 对齐 LX-Y 的失败策略：先 lowerQuality，再 toggleSource。
+            // 同一个地址打不开通常是这一档的 CDN 拒绝（flac 403、签名过期），
+            // 换脚本未必有用，降一档往往立刻能播。每首歌只降一次，避免和
+            // 后面的换源叠成死循环。
+            if !loweredQualityOnce, let lower = Self.lowerQuality(after: servedQuality) {
+                loweredQualityOnce = true
+                let name = LxScriptStore.shared.enabledScripts
+                    .first { $0.id == lxID }?.name ?? (unblockSource ?? "LX")
+                lxScriptForCurrentItem = nil
+                unblockSource = nil
+                PlaybackDiagnostics.shared.note(
+                    trackID: track.id, script: name, quality: "-",
+                    error: String(localized: "地址无法播放，降到 \(Self.qualityText(lower)) 重试"))
+                let resumeAt = progress > 1 ? progress : 0
+                Task {
+                    await resolveAndLoad(
+                        track, generation: generation,
+                        resumeAt: resumeAt, qualityOverride: lower)
+                }
+                return
+            }
             lxFailedScriptIDs.insert(lxID)
             lxScriptForCurrentItem = nil
             let name = unblockSource ?? "LX"

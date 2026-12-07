@@ -166,8 +166,8 @@ final class LxPlaybackService {
             if Task.isCancelled { break }
             attempts += 1
             do {
-                let raw = try await engine.musicURL(
-                    platform: platform, info: info, quality: quality)
+                let raw = try await Self.requestURL(
+                    engine, platform: platform, info: info, quality: quality)
                 guard let url = normalized(raw) else {
                     last = LxError.noURL("地址不合法").localizedDescription
                     if !silent {
@@ -224,6 +224,35 @@ final class LxPlaybackService {
 
         return QualityAttempt(
             resolved: nil, attempts: attempts, scriptFailed: true, error: last)
+    }
+
+    /// 单次取链的硬超时。
+    ///
+    /// 脚本内部的 HTTP 超时由脚本自己定（聆澜 15 秒、聚合源还会串行试
+    /// 好几个接口）。JSC 在串行队列上同步执行，请求一旦挂住，调用方只能
+    /// 干等——用户看到的就是「点了播放，十几秒没动静」。这里给 10 秒上限，
+    /// 到点就当作这个源失败，立刻换下一个。底层请求会在后台自然结束，
+    /// 不再阻塞播放。
+    private static func requestURL(
+        _ engine: LxEngine, platform: String, info: [String: Any], quality: String
+    ) async throws -> String {
+        let gate = LxRequestGate()
+        return try await withCheckedThrowingContinuation { continuation in
+            Task {
+                do {
+                    let value = try await engine.musicURL(
+                        platform: platform, info: info, quality: quality)
+                    gate.resume(continuation, with: .success(value))
+                } catch {
+                    let message = (error as? LocalizedError)?.errorDescription
+                        ?? error.localizedDescription
+                    gate.resume(continuation, with: .failure(message))
+                }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
+                gate.resume(continuation, with: .failure("请求超时"))
+            }
+        }
     }
 
     /// 这个错误是不是「源当前不可用」，而不是「这首歌这个档位没有」。
@@ -482,3 +511,24 @@ final class LxPlaybackService {
         "kwmv", "kwac", "kwring", "kwshort",
     ]
 }
+
+/// 取链请求的一次性闸门：超时和真实结果只会生效一次。
+private final class LxRequestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var finished = false
+
+    func resume(
+        _ continuation: CheckedContinuation<String, Error>,
+        with result: Result<String, String>
+    ) {
+        lock.lock()
+        if finished {
+            lock.unlock()
+            return
+        }
+        finished = true
+        lock.unlock()
+        continuation.resume(with: result.mapError { LxError.noURL($0) })
+    }
+}
+
