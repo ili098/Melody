@@ -7,6 +7,18 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.104 - 2026-12-07
+
+### Fixed
+
+- The album card on an artist page is a `NavigationLink` again, as before. The previous change routed it through `openDestination`, which also dismissed the now-playing screen and de-duplicated the path — not what an in-page album tap should do.
+
+---
+
+### 修复
+
+- 歌手页的专辑卡片改回 `NavigationLink`，恢复原来的跳转行为。上一版改成 `openDestination` 会顺带关闭播放页、并对路径去重，不是页内点专辑该有的行为。
+
 ## 0.3.103 - 2026-12-07
 
 ### Fixed
