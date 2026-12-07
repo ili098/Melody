@@ -58,13 +58,11 @@ struct SettingsView: View {
     @Environment(\.openDestination) private var openDestination
     #if os(iOS)
     @ObservedObject private var tabBar = TabBarSettings.shared
+    @State private var showsPlaybackDiagnostics = false
     #endif
     #if os(macOS)
     @AppStorage(SettingsManager.Keys.menuBarPlayer) private var showMenuBarPlayer = false
     @State private var navigationPath: [SettingsPage] = []
-    #if os(iOS)
-    @State private var showsPlaybackDiagnostics = false
-    #endif
     #endif
 
     fileprivate enum SettingsPage: Hashable {
