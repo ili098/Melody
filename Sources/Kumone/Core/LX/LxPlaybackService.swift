@@ -12,6 +12,9 @@ final class LxPlaybackService {
 
     /// 最近一次成功的脚本，下次优先用它。
     private var lastGoodScriptID: String?
+    /// 本次会话里连续超时/限流的次数。达到 2 次的脚本排到队尾，
+    /// 避免每首歌都先陪它等一个完整超时。
+    private var scriptPenalty: [String: Int] = [:]
     /// 已加载的脚本实例，避免每首歌都重新执行一遍脚本。
     private var engines: [String: LxEngine] = [:]
     private var loadingTasks: [String: Task<LxEngine, Error>] = [:]
@@ -99,11 +102,18 @@ final class LxPlaybackService {
                 wantedQuality: wantedQuality, silent: silent)
             attempts += attempt.attempts
             if var hit = attempt.resolved {
+                scriptPenalty[script.id] = 0
                 hit.switched = !failedScripts.isEmpty
+                hit.previousFailure = failure
                 return commit(hit, track: track, silent: silent)
             }
             if let error = attempt.error { failure = error }
             if attempt.scriptFailed { failedScripts.insert(script.id) }
+            if attempt.fatal {
+                scriptPenalty[script.id, default: 0] += 1
+            } else {
+                scriptPenalty[script.id] = 0
+            }
         }
 
         // 预解析（silent）不能写 lastError：解析的是下一首，写进去会让
@@ -122,6 +132,9 @@ final class LxPlaybackService {
         var resolved: LxResolvedURL?
         var attempts: Int
         var scriptFailed: Bool
+        /// 超时、限流、连不上——这个源当前就是不可用，再问下一档只会
+        /// 再等一个完整超时。这类失败还会让脚本站时降权。
+        var fatal: Bool = false
         var error: String?
     }
 
@@ -197,12 +210,30 @@ final class LxPlaybackService {
                         trackID: track.id, script: script.name,
                         quality: "\(platformLabel(platform)) \(quality)", error: last)
                 }
+                // 超时/限流/连不上：换下一档只会再等一个完整超时。万象
+                // 单次就是 15 秒，两档 30 秒，用户听到的是「点了半天不响」。
+                // 这类失败直接换源，让下一个脚本立刻有机会。
+                if Self.isFatalForScript(last) {
+                    return QualityAttempt(
+                        resolved: nil, attempts: attempts, scriptFailed: true,
+                        fatal: true, error: last)
+                }
                 continue
             }
         }
 
         return QualityAttempt(
             resolved: nil, attempts: attempts, scriptFailed: true, error: last)
+    }
+
+    /// 这个错误是不是「源当前不可用」，而不是「这首歌这个档位没有」。
+    static func isFatalForScript(_ message: String) -> Bool {
+        let text = message.lowercased()
+        return text.contains("超时") || text.contains("timeout")
+            || text.contains("频繁") || text.contains("rate limit")
+            || text.contains("429") || text.contains("限流")
+            || text.contains("连不上") || text.contains("网络连接")
+            || text.contains("无法连接") || text.contains("请求失败")
     }
 
     private func commit(_ hit: LxResolvedURL, track: Track, silent: Bool = false) -> LxResolvedURL {
@@ -260,9 +291,20 @@ final class LxPlaybackService {
     // MARK: - 内部
 
     private func orderedScripts() -> [LxScript] {
-        // 严格按用户在音源链里排的顺序试，不做「最近成功优先」的隐式重排：
-        // 界面上标着「第 1 顺位」的脚本就必须是真正第一个被请求的。
-        LxScriptStore.shared.enabledScripts
+        // 基本按用户排的顺序，但把「本次会话连续超时 2 次」的脚本挪到
+        // 队尾：万象这类源单次超时 15 秒，每首歌都先问它一遍，用户就是
+        // 一直在等。只做临时降权，不改存储里的顺序；它成功一次立刻恢复。
+        let scripts = LxScriptStore.shared.enabledScripts
+        var healthy: [LxScript] = []
+        var penalized: [LxScript] = []
+        for script in scripts {
+            if (scriptPenalty[script.id] ?? 0) >= 2 {
+                penalized.append(script)
+            } else {
+                healthy.append(script)
+            }
+        }
+        return healthy + penalized
     }
 
     private func loadEngine(for script: LxScript) async throws -> LxEngine {

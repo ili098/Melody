@@ -1256,6 +1256,7 @@ final class PlayerService: ObservableObject {
                 trackID: track.id, route: .lx, script: lx.scriptName,
                 quality: lx.quality, degraded: lx.degraded, url: lx.url
             )
+            announceLxSwitch(lx)
             if case .loaded = await loadResolvedURL(
                 track, url: lx.url, durationMS: nil,
                 generation: generation, resumeAt: resumeAt
@@ -1271,13 +1272,35 @@ final class PlayerService: ObservableObject {
     /// 只会以为是「音源没用」。
     private func announceLxSwitch(_ lx: LxResolvedURL) {
         let label = Self.qualityText(lx.quality)
-        if lx.switched, lx.degraded {
+        // 换源必须说清楚：上一个源为什么失败、换到了谁、音质掉没掉。
+        // 只报「已换到 xxx」，用户不知道是网络问题还是脚本挂了。
+        let reason = lx.previousFailure.map { Self.shortFailure($0) }
+        if lx.switched, let reason, lx.degraded {
+            ToastCenter.shared.show(String(localized: "上一个音源\(reason)，已换到 \(lx.scriptName) · \(label)"))
+        } else if lx.switched, let reason {
+            ToastCenter.shared.show(String(localized: "上一个音源\(reason)，已换到 \(lx.scriptName)"))
+        } else if lx.switched, lx.degraded {
             ToastCenter.shared.show(String(localized: "已换到 \(lx.scriptName)，音质降至 \(label)"))
         } else if lx.switched {
             ToastCenter.shared.show(String(localized: "已换到 \(lx.scriptName)"))
         } else if lx.degraded {
             ToastCenter.shared.show(String(localized: "已降低音质到 \(label)"))
         }
+    }
+
+    /// 把脚本的长错误压成一句能放进 toast 的话。
+    private static func shortFailure(_ message: String) -> String {
+        if message.contains("超时") || message.lowercased().contains("timeout") {
+            return String(localized: "超时")
+        }
+        if message.contains("频繁") || message.contains("限流") || message.contains("429") {
+            return String(localized: "被限流")
+        }
+        if message.contains("没有给出播放地址") {
+            return String(localized: "拿不到地址")
+        }
+        let firstLine = message.split(separator: "\n").first.map(String.init) ?? message
+        return firstLine.count > 24 ? String(firstLine.prefix(24)) + "…" : firstLine
     }
 
     static func qualityText(_ quality: String?) -> String {
@@ -1845,27 +1868,34 @@ final class PlayerService: ObservableObject {
         armNextTrackPreload(for: current.id)
     }
 
-    /// 预加载的计时器：一首歌只装一次。开播 1.5 秒后就开始解析下一首直链
-    /// （一次没成功会退避重试），随后把下一首歌词也解析好放进缓存。
+    /// 预加载的计时器：一首歌只装一次。
     ///
-    /// 原来固定等第 6 秒：用户听三四秒就切歌时永远来不及；而且第一次撞上
-    /// 主播放还在解析时 `preloadNextTrackURL` 会直接跳过，之后不再补——
-    /// 于是「预加载一直没生效，切歌还要等几秒」。现在三次机会，任意一次
-    /// 成功就停。
+    /// 必须等当前这首真正出声之后再向脚本要下一首。JSC 的执行是同步的，
+    /// 主播放还在取链时再发一个请求，两个请求会在同一个脚本的队列上排队，
+    /// 表现就是「点播放先卡几秒」。等出声、进度过 2 秒、并且没有主解析
+    /// 在跑，才启动预解析——用户感知不到，也不会抢手机性能。
     private func armNextTrackPreload(for trackID: Int) {
         guard preloadArmTrackID != trackID else { return }
         preloadArmTrackID = trackID
         preloadTask?.cancel()
         preloadTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            for delay in [1.5, 3.0, 6.0, 12.0] as [Double] {
-                try? await Task.sleep(for: .seconds(delay))
+            // 最多等 20 秒；一直没出声（取链失败/用户暂停）就不预解析了。
+            var waited = 0.0
+            while waited < 20 {
+                try? await Task.sleep(for: .seconds(0.5))
+                waited += 0.5
                 guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
-                let ready = await self.preloadNextTrackURL()
-                if ready { break }
+                if self.isAudiblyPlaying, self.progress >= 2, self.activeResolveCount == 0 {
+                    break
+                }
             }
-            // 歌词比直链更早被需要（切歌瞬间就要用），别等十秒。
-            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
+            guard self.isAudiblyPlaying, self.progress >= 2 else { return }
+            _ = await self.preloadNextTrackURL()
+
+            // 歌词比直链更早被需要（切歌瞬间就要用），出声后再多等一拍。
+            try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
             await self.preloadNextLyrics()
         }

@@ -7,6 +7,24 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.100 - 2026-12-07
+
+### Improved
+
+- A timing-out or rate-limited script is dropped immediately instead of being asked for a second quality tier. One script could burn two full 15-second timeouts before the next one was even tried.
+- Scripts that time out twice in a row are moved to the back of the chain for the rest of the session; one success restores their position. The saved order is untouched.
+- Preloading the next track now waits until the current song is actually audible (2 s of progress) and no main resolve is running. Two requests never sit in the same script's execution queue at once.
+- Switching sources now says why: "previous source timed out, switched to lx-cit · lossless" instead of just naming the new script.
+
+---
+
+### 改进
+
+- 超时或被限流的脚本直接跳过，不再向它要第二档音质。以前一个脚本能先耗掉两个完整的 15 秒超时，才轮到下一个。
+- 连续超时两次的脚本在本次会话里挪到音源链队尾，成功一次立即恢复；存储里的顺序不变。
+- 下一首预解析改为等当前歌曲真正出声（进度 2 秒）且没有主解析在跑时才启动，两个请求不会再同时压在同一个脚本的执行队列上。
+- 换源提示带上原因：「上一个音源超时，已换到 lx-cit · 无损」，不再只报新脚本名。
+
 ## 0.3.99 - 2026-12-07
 
 ### Fixed

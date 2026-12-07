@@ -74,4 +74,7 @@ struct LxResolvedURL {
     var degraded: Bool = false
     /// 本次一共试了几次（含失败）。
     var attemptCount: Int = 1
+    /// 切换到这个源之前，上一个源失败的原因。换源提示要用它说清
+    /// 「为什么换了」，否则用户只看到音源突然变了。
+    var previousFailure: String?
 }
