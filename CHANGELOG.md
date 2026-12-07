@@ -7,6 +7,30 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.97 - 2026-12-07
+
+### Fixed
+
+- A normal song is no longer treated as a cloud upload just because the response carries a `pc` key. Only a payload with a real `fileName` counts, so songs that used to be pushed onto the official source (which gives non-members a trial or nothing at all) go through the imported LX scripts again.
+- The cloud marker survives persistence: encoding writes a `fileName` placeholder instead of an empty object, which used to decode back as "not cloud".
+- When the official source returns no URL, or only a 30-second trial, the player now asks the imported scripts for a full address before giving up.
+
+### Added
+
+- Settings → Diagnostics → Playback Diagnostics: one tap collects the current track, cloud flag, privilege, playback state, every resolve attempt, the script list and the quality preferences into a plain-text report you can copy and send.
+
+---
+
+### 修复
+
+- 普通歌曲不再因为响应里带了 `pc` 键就被当成云盘：只有带真实 `fileName` 的 payload 才算。之前被误判的歌会被推去官方音源，非会员只能拿到试听或干脆拿不到地址，表现就是整首播不了；现在会重新走导入的 LX 脚本。
+- 云盘标记可以正确持久化：编码时写入带 `fileName` 的占位，不再写空对象——空对象在下次启动解码回来是「非云盘」。
+- 官方接口没给地址、或只给 30 秒试听时，先用导入的脚本要一次完整地址，拿不到才判失败。
+
+### 新增
+
+- 设置 → 诊断 → 播放诊断：一键收集当前歌曲、云盘标记、权限、播放状态、每一次取链尝试、脚本列表和音质偏好，生成纯文本报告，复制即可发送。
+
 ## 0.3.96 - 2026-12-07
 
 ### Fixed

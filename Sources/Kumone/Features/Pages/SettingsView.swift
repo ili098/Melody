@@ -62,6 +62,9 @@ struct SettingsView: View {
     #if os(macOS)
     @AppStorage(SettingsManager.Keys.menuBarPlayer) private var showMenuBarPlayer = false
     @State private var navigationPath: [SettingsPage] = []
+    #if os(iOS)
+    @State private var showsPlaybackDiagnostics = false
+    #endif
     #endif
 
     fileprivate enum SettingsPage: Hashable {
@@ -301,6 +304,19 @@ struct SettingsView: View {
                 }
             }
 
+            #if os(iOS)
+            Section("诊断") {
+                Button {
+                    showsPlaybackDiagnostics = true
+                } label: {
+                    Label("播放诊断", systemImage: "stethoscope")
+                }
+                Text("播放不了时点这里，复制整段诊断发出来即可定位是音源、脚本还是播放器的问题")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            #endif
+
             #if os(macOS)
             Section("通用") {
                 Toggle("在菜单栏显示", isOn: $showMenuBarPlayer)
@@ -368,6 +384,11 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        #if os(iOS)
+        .sheet(isPresented: $showsPlaybackDiagnostics) {
+            PlaybackDiagnosticsView()
+        }
+        #endif
         #if os(macOS)
         .navigationDestination(for: SettingsPage.self) { page in
             Group {

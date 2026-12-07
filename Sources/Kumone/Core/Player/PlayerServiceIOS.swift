@@ -215,7 +215,8 @@ final class PlayerService: ObservableObject {
     /// Why the last playback URL request failed, when it failed in transit
     /// or the service refused it, rather than answering with no URL. Named
     /// in the 无法播放 toast, as on macOS (#209).
-    private var lastResolveFailure: String?
+    /// 诊断面板要读，所以只放开读权限。
+    private(set) var lastResolveFailure: String?
     /// The code the service answered with when it gave no URL, named only
     /// when the song itself shows no reason it can't be played.
     private var lastRefusalCode: Int?
@@ -1100,6 +1101,14 @@ final class PlayerService: ObservableObject {
             lastRefusalCode = code
         }
 
+        // 只给试听：先问脚本要完整版。官方对非会员只放 30 秒，而用户
+        // 导入脚本就是为了听完整首——不能拿试听当成功。
+        if data?.freeTrialInfo != nil,
+           await resolveFromLxFallback(track, generation: generation, resumeAt: resumeAt) {
+            return
+        }
+        guard generation == resolveGeneration else { return }
+
         // The service refused, or offers only a trial: a copy already cached,
         // of the service's own at another quality or of a third-party source,
         // plays before third-party sources are asked again. Trials are never
@@ -1118,6 +1127,16 @@ final class PlayerService: ObservableObject {
 
         // The cache was already searched above, before third-party sources.
         guard let url = resolvedURL else {
+            // 官方不给地址时，最后再用脚本试一次。
+            //
+            // 这条路径本来只有云盘歌才会走到。但“云盘”是接口字段推出来的：
+            // 有些接口给普通歌也带 `pc`，一旦标错，用户点播放就只看到
+            // 「官方音源 · 未知音质」，然后整首播不出来——而他明明导入了
+            // 五个音源。脚本能给地址就用脚本，别在这里判死。
+            if await resolveFromLxFallback(track, generation: generation, resumeAt: resumeAt) {
+                return
+            }
+            guard generation == resolveGeneration else { return }
             let refusal = lastRefusalCode.map { String(localized: "网易云未给出播放地址（\($0)）") }
             let reason = lastResolveFailure ?? refusal ?? String(localized: "官方接口没有给出播放地址")
             PlaybackDiagnostics.shared.failed(trackID: track.id, reason: reason)
@@ -1161,6 +1180,45 @@ final class PlayerService: ObservableObject {
         resumeAt: TimeInterval = 0
     ) async -> Bool {
         _ = (track, generation, requiresActivePlayback, resumeAt)
+        return false
+    }
+
+    /// 官方路径的最后一跳：用导入的脚本再取一次地址。
+    ///
+    /// 只给试听、或干脆不给地址时调用。成功装上返回 true；脚本也没辙
+    /// 就返回 false，交给调用方走原来的失败处理。
+    @discardableResult
+    private func resolveFromLxFallback(
+        _ track: Track, generation: Int, resumeAt: TimeInterval
+    ) async -> Bool {
+        guard LxPlaybackService.shared.hasEnabledScript else { return false }
+        var excluded = lxFailedScriptIDs
+        for _ in 0..<3 {
+            guard !Task.isCancelled, generation == resolveGeneration else { return false }
+            guard let lx = await LxPlaybackService.shared.resolveURL(
+                for: track, excluding: excluded) else { return false }
+            guard generation == resolveGeneration else { return false }
+
+            servedQuality = lx.quality
+            isTrial = false
+            lxScriptForCurrentItem = lx.scriptID
+            switch lx.platform {
+            case "tx": unblockSource = "\(lx.scriptName) · QQ"
+            case "kw", "kg": unblockSource = "\(lx.scriptName) · 酷狗"
+            default: unblockSource = nil
+            }
+            PlaybackDiagnostics.shared.resolved(
+                trackID: track.id, route: .lx, script: lx.scriptName,
+                quality: lx.quality, degraded: lx.degraded, url: lx.url
+            )
+            if case .loaded = await loadResolvedURL(
+                track, url: lx.url, durationMS: nil,
+                generation: generation, resumeAt: resumeAt
+            ) { return true }
+            guard generation == resolveGeneration else { return false }
+            excluded.insert(lx.scriptID)
+            lxFailedScriptIDs.insert(lx.scriptID)
+        }
         return false
     }
 
