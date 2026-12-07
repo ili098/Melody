@@ -3157,6 +3157,16 @@ struct NowPlayingScrubber: View {
             .frame(height: 22)
             .opacity(canSeek ? 1 : 0.5)
             .allowsHitTesting(canSeek)
+            // 拖到一半歌曲被换掉（自动下一首、外设控制）时手势的 onEnded
+            // 不一定会来；isScrubbing 卡在 true 会停掉进度采样，30 秒加载
+            // 超时就会无限切歌。切歌即复位。
+            .onChange(of: player.currentTrack?.id) { _ in
+                if dragging != nil {
+                    dragging = nil
+                    origin = nil
+                    player.isScrubbing = false
+                }
+            }
             .onChange(of: clock.progress) { newValue in
                 // 播放器报告的位置追上目标了：交还显示权。落在窗口外的
                 // 采样（seek 前的旧位置、或把时长当当前时间的脏值）不认。

@@ -356,7 +356,9 @@ final class PlayerService: ObservableObject {
 
                 // seek 落定窗口内的脏样本直接丢：离目标太远的采样要么是
                 // seek 前的旧位置，要么是 AVPlayer 报出的条目时长。
-                if ContinuousClock.now - lastSeekAt < .seconds(1.2),
+                // duration(to:) 是 InstantProtocol 的必需成员，比运算符
+                // 重载可靠。
+                if lastSeekAt.duration(to: .now) < .seconds(1.2),
                    abs(seconds - lastSeekTarget) > 1.5 {
                     return
                 }
@@ -1051,9 +1053,7 @@ final class PlayerService: ObservableObject {
                 guard generation == resolveGeneration else { return }
                 // 存下来的地址失效（签名过期 / CDN 换节点）：删掉这条缓存，
                 // 继续走正常解析，别在同一首上反复用同一个死链。
-                MusicURLCache.remove(
-                    trackID: track.id,
-                    quality: SettingsManager.shared.audioQuality.rawValue)
+                MusicURLCache.removeAll(forTrackID: track.id)
                 lxFailedScriptIDs.insert(cached.scriptID)
             }
 
@@ -1725,6 +1725,10 @@ final class PlayerService: ObservableObject {
         // 失败 → 换源 → 又取到 → 又失败」会无限循环，界面在官方/LX 之间闪，
         // 主线程被拖死。保留它，每首歌最多自动恢复一次。
         if let lxID = lxScriptForCurrentItem {
+            // 这条地址打不开了：把这首歌的全部地址缓存条目清掉。缓存
+            // 命中会绕过脚本黑名单，不在这里清，同一条死链会在降档和
+            // 换源之间被反复命中，表现就是「对着同一个音源一直换源」。
+            MusicURLCache.removeAll(forTrackID: track.id)
             // 对齐 LX-Y 的失败策略：先 lowerQuality（逐级到底），再 toggleSource。
             // 同一个地址打不开通常是这一档的 CDN 拒绝（flac 403、签名过期），
             // 换脚本未必有用，降一档往往立刻能播。上限 4 次覆盖

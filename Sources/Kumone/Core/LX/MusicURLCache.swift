@@ -11,6 +11,9 @@ enum MusicURLCache {
     private struct Entry: Codable {
         var url: String
         var savedAt: Date
+        /// 产出这个地址的脚本。命中时如果它已在黑名单里，说明这条地址
+        /// 已经死过一次——直接删掉当未命中处理。
+        var scriptID: String = ""
     }
 
     private static let ttl: TimeInterval = 30 * 60
@@ -22,14 +25,28 @@ enum MusicURLCache {
         "\(trackID)_\(quality.lowercased())"
     }
 
-    static func url(trackID: Int, quality: String) -> URL? {
+    /// 查缓存。`excluding` 是播放器维护的脚本黑名单：命中的条目如果
+    /// 出自黑名单脚本，这条地址必然死过一次，删掉并按未命中处理——
+    /// 否则换源永远绕不开同一条死链，表现就是「对着同一个音源反复换源」。
+    static func lookup(
+        trackID: Int, quality: String, excluding: Set<String>
+    ) -> (url: URL, scriptID: String)? {
         loadIfNeeded()
-        guard let entry = storage?[key(trackID, quality)] else { return nil }
+        let k = key(trackID, quality)
+        guard let entry = storage?[k] else { return nil }
         guard Date().timeIntervalSince(entry.savedAt) < ttl else {
-            storage?[key(trackID, quality)] = nil
+            storage?[k] = nil
             return nil
         }
-        return URL(string: entry.url)
+        if !excluding.isEmpty, excluding.contains(entry.scriptID) {
+            storage?[k] = nil
+            return nil
+        }
+        guard let url = URL(string: entry.url) else {
+            storage?[k] = nil
+            return nil
+        }
+        return (url, entry.scriptID)
     }
 
     static func remove(trackID: Int, quality: String) {
@@ -38,9 +55,21 @@ enum MusicURLCache {
         save()
     }
 
-    static func store(trackID: Int, quality: String, url: URL) {
+    /// 清掉这首歌的全部音质条目。地址打不开时调用：哪条缓存是死的
+    /// 就绝不再让它被第二次命中。
+    static func removeAll(forTrackID trackID: Int) {
         loadIfNeeded()
-        storage?[key(trackID, quality)] = Entry(url: url.absoluteString, savedAt: Date())
+        let prefix = "\(trackID)_"
+        let dead = storage?.keys.filter { $0.hasPrefix(prefix) } ?? []
+        guard !dead.isEmpty else { return }
+        dead.forEach { storage?[$0] = nil }
+        save()
+    }
+
+    static func store(trackID: Int, quality: String, url: URL, scriptID: String = "") {
+        loadIfNeeded()
+        storage?[key(trackID, quality)] = Entry(
+            url: url.absoluteString, savedAt: Date(), scriptID: scriptID)
         prune()
         save()
     }

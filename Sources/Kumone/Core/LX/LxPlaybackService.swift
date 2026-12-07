@@ -54,11 +54,16 @@ final class LxPlaybackService {
 
         // 地址缓存（对齐 lx-y-music 的 getStoreMusicUrl）：同一个 id + 音质
         // 解析过就先用存下的地址，省掉一次脚本往返。
-        if let cached = MusicURLCache.url(trackID: track.id, quality: wantedQuality) {
+        //
+        // 命中必须过黑名单：黑名单里的脚本上次给的地址播放失败，若缓存
+        // 还把它原样吐回来，换源就永远绕不开这条死链——「对着同一个音源
+        // 反复换源、只有重启才好」就是它。lookup 会在这种命中时直接删条目。
+        if let cached = MusicURLCache.lookup(
+            trackID: track.id, quality: wantedQuality, excluding: excluding) {
             let hit = LxResolvedURL(
-                url: cached,
+                url: cached.url,
                 scriptName: lastGoodScriptName ?? String(localized: "地址缓存"),
-                scriptID: lastGoodScriptID ?? "",
+                scriptID: cached.scriptID.isEmpty ? (lastGoodScriptID ?? "") : cached.scriptID,
                 platform: "wy",
                 quality: wantedQuality,
                 switched: false,
@@ -128,7 +133,8 @@ final class LxPlaybackService {
                 // 成功才写地址缓存，键是「请求档位」，对齐 LX-Y 的 id_quality。
                 if !silent {
                     MusicURLCache.store(
-                        trackID: track.id, quality: wantedQuality, url: hit.url)
+                        trackID: track.id, quality: wantedQuality, url: hit.url,
+                        scriptID: script.id)
                 }
                 return commit(hit, track: track, silent: silent)
             }

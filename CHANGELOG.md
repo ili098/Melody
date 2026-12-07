@@ -19,6 +19,20 @@
 
 - 进度条改成手指位置直接映射歌曲位置。以前按「起点比例 + 位移」算，起点取的是**当前播放位置**而不是触点：点中段不跳，手指稍微一动又被当成拖动、松手 seek 回原处，表现就是「先跑到满格再弹回去」。
 
+## 2.0.2 - 2026-12-07
+
+### Fixed
+
+- The source-switch loop is dead: the resolved-URL cache now records which script produced each entry, and a lookup whose entry belongs to a blacklisted script deletes the entry and misses instead of serving the same dead URL forever. `handleItemFailure` also purges every cache entry for the track the moment an LX address fails to play, and the preload-hit failure path purges the whole track too. This was the "keeps switching against the same source, other songs keep switching and never play, only a full restart recovers" loop.
+- The seek-settle window uses `duration(to:)`, a required `InstantProtocol` member, instead of the subtraction operator.
+
+---
+
+### 修复
+
+- 换源死循环根除：地址缓存条目记录产出脚本；命中时如果脚本在黑名单里，条目直接删除、按未命中处理。地址播放失败时，`handleItemFailure` 立刻清掉这首歌的全部地址缓存，预加载命中失败同样整歌清除。这就是「一直对着同一个音源换源、其他歌也一直换源不播放、只有大退才好」的根因。
+- seek 落定窗口改用 `InstantProtocol` 必需成员 `duration(to:)`，不再依赖减法运算符。
+
 ## 2.0.1 - 2026-12-07
 
 ### Build fix
