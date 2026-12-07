@@ -2042,38 +2042,42 @@ private struct CompactTransportControls: View {
     @EnvironmentObject private var player: PlayerService
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack {
+            Spacer()
             Button(action: player.isFMMode ? player.fmTrash : player.previous) {
                 Image(systemName: player.isFMMode ? "trash" : "backward.fill")
-                    .font(.system(size: 25, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .font(.system(size: 30, weight: .semibold))
+                    .frame(width: 72, height: 72)
+                    // 只让图标附近可以点：整框都是热区的话，离按钮很远
+                    // 的误触也会触发切歌（Yingxia #4064 同款修法）。
+                    .contentShape(Rectangle().inset(by: 14))
             }
             .accessibilityLabel(player.isFMMode ? "不喜欢" : "上一首")
-
+            Spacer()
             Button(action: player.togglePlayPause) {
-                // 两个图标叠着，切换只改透明度。之前用 contentTransition
-                // 做 SF Symbol 替换，暂停/播放交替的那一帧两套字形会同时
-                // 在场，白色粗笔画叠出一层灰影。
-                ZStack {
-                    Image(systemName: "pause.fill")
-                        .opacity(player.isPlaying ? 1 : 0)
-                    Image(systemName: "play.fill")
-                        .opacity(player.isPlaying ? 0 : 1)
-                }
-                .font(.system(size: 36, weight: .bold))
-                .frame(maxWidth: .infinity, minHeight: 64)
-                .contentShape(Rectangle())
-                .animation(nil, value: player.isPlaying)
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 44, weight: .semibold))
+                    .frame(width: 72, height: 72)
+                    .contentShape(Rectangle().inset(by: 14))
+                    // 对齐 Yingxia：SF Symbol 替换动画。以前手写 ZStack
+                    // 双图标叠透明度，是为了绕开旧 contentTransition 的
+                    // 重影；symbolEffect(.replace) 是专门的替换动画，
+                    // 不会出现两套字形同帧叠加。
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(.smooth(duration: 0.22), value: player.isPlaying)
             }
             .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
-
+            Spacer()
             Button(action: player.next) {
                 Image(systemName: "forward.fill")
-                    .font(.system(size: 25, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .font(.system(size: 30, weight: .semibold))
+                    .frame(width: 72, height: 72)
+                    .contentShape(Rectangle().inset(by: 14))
             }
             .accessibilityLabel("下一首")
+            Spacer()
         }
+        .frame(height: 84)
         .foregroundStyle(.white)
         // 只变暗、不缩放：缩放中的白色图标会拖出一层半透明的外轮廓。
         .buttonStyle(ImmersiveTransportButtonStyle())
@@ -3080,12 +3084,20 @@ struct NowPlayingScrubber: View {
     @EnvironmentObject private var player: PlayerService
     @ObservedObject private var clock = PlayerService.shared.clock
 
-    /// 拖动中的位置（秒）。松手前不写回播放器，避免每次移动都触发 seek。
+    /// 拖动中的位置（比例 0…1）。松手前不写回播放器，避免每次移动都触发 seek。
     @State private var dragging: Double?
+    /// 一次拖动的起点：当时的比例和手指的 x。拖动按位移算；点击（位移
+    /// 小于 6pt）才直接跳到落点。
+    @State private var origin: (fraction: Double, x: CGFloat)?
+    /// seek 的目标位置。松手后进度条停在这里，等播放器报告的位置追上来
+    /// 再交还显示权——AVPlayer 在 seek 落定前的采样不可信，直接照它显示，
+    /// 进度条会先跳满（采样把条目时长当成当前时间）再弹回原处。
+    @State private var seekingTo: Double?
 
     private var total: Double { max(player.duration, 0) }
     private var position: Double {
-        if let dragging { return dragging }
+        if let dragging { return dragging * total }
+        if let seekingTo { return seekingTo }
         // 时长未知（total = 0）时保留原始进度，别把时间显示成 0:00。
         return total > 0 ? min(clock.progress, total) : clock.progress
     }
@@ -3113,27 +3125,30 @@ struct NowPlayingScrubber: View {
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
-                        // 位置映射，不做位移换算。
-                        //
-                        // 以前按「起点比例 + 位移」算：手指落在进度条上时，
-                        // 起点取的是**当前播放位置**（不是触点），于是点一下
-                        // 中段不跳；稍微一动又被当成拖动，松手 seek 回原处，
-                        // 看起来就是「跑到奇怪的位置再弹回来」。直接按
-                        // x / width 算，点哪跳哪，拖到哪跟到哪。
+                        // 原样对齐 Yingxia 的 MusicScrubber：拖动从「按下的
+                        // 比例 + 手指位移」算（视频播放器的做法），点击才跳。
                         .onChanged { value in
                             guard canSeek, width > 0 else { return }
                             if dragging == nil { player.isScrubbing = true }
-                            let x = min(max(0, value.location.x), width)
-                            dragging = Double(x / width) * total
+                            let start = origin ?? (fraction, value.startLocation.x)
+                            origin = start
+                            dragging = min(1, max(0, start.fraction + Double((value.location.x - start.x) / width)))
                         }
                         .onEnded { value in
                             defer {
                                 dragging = nil
+                                origin = nil
                                 player.isScrubbing = false
                             }
                             guard canSeek, width > 0 else { return }
-                            let x = min(max(0, value.location.x), width)
-                            player.seek(to: Double(x / width) * total)
+                            let tapped = hypot(value.translation.width, value.translation.height) < 6
+                            let target = tapped
+                                ? min(1, max(0, Double(value.startLocation.x / width)))
+                                : dragging
+                            if let target {
+                                seekingTo = target * total
+                                player.seek(to: target * total)
+                            }
                         }
                 )
                 // 松手后 7pt、拖动时 12pt，只动画粗细，不改变占位高度。
@@ -3142,6 +3157,13 @@ struct NowPlayingScrubber: View {
             .frame(height: 22)
             .opacity(canSeek ? 1 : 0.5)
             .allowsHitTesting(canSeek)
+            .onChange(of: clock.progress) { newValue in
+                // 播放器报告的位置追上目标了：交还显示权。落在窗口外的
+                // 采样（seek 前的旧位置、或把时长当当前时间的脏值）不认。
+                if let seekingTo, abs(newValue - seekingTo) < 0.8 {
+                    self.seekingTo = nil
+                }
+            }
 
             HStack {
                 Text(Formatters.duration(position))

@@ -153,6 +153,10 @@ final class PlayerService: ObservableObject {
     /// surfaced as "Recently Played" in the Dock menu.
     @Published private(set) var recentContexts: [PlayContext] = []
     @Published private(set) var lyrics: ParsedLyrics?
+    /// 当前 `lyrics` 属于哪首歌。切歌瞬间 currentTrack 已换成新歌而
+    /// lyrics 还是旧值（或 nil）——歌词渲染层靠这个字段判断「这份歌词
+    /// 到底能不能装」，任何异步时序交错下都不会再把上一首的歌词装上去。
+    @Published private(set) var lyricsTrackID: Int?
     /// 歌词加载阶段：播放页据此在「加载中」和「暂无歌词」之间分流。
     @Published private(set) var lyricsPhase: LyricsLoadPhase = .idle
     /// 当前歌词来自哪个平台、是不是逐字，歌词页角标和播放信息读它。
@@ -350,6 +354,13 @@ final class PlayerService: ObservableObject {
                 let seconds = time.seconds
                 guard seconds.isFinite else { return }
 
+                // seek 落定窗口内的脏样本直接丢：离目标太远的采样要么是
+                // seek 前的旧位置，要么是 AVPlayer 报出的条目时长。
+                if ContinuousClock.now - lastSeekAt < .seconds(1.2),
+                   abs(seconds - lastSeekTarget) > 1.5 {
+                    return
+                }
+
                 // Lyrics need this cadence to stay in sync; the cursor itself
                 // only publishes when the line actually changes.
                 self.updateLyricsCursor(at: seconds)
@@ -391,6 +402,14 @@ final class PlayerService: ObservableObject {
 
     /// Set while the user drags the seek bar so the time observer doesn't fight the thumb.
     var isScrubbing = false
+    /// 最近一次 seek 的目标位置与时刻。
+    ///
+    /// AVPlayer 在 seek 落定前的采样不可信：可能报出 seek 前的旧位置，
+    /// 甚至把条目时长当成当前时间——进度条会先跳满再弹回，歌词游标也
+    /// 会跟着乱跳一帧。落定窗口（1.2 秒）内的采样若离目标超过 1.5 秒，
+    /// 一律丢弃。
+    private var lastSeekTarget: TimeInterval = 0
+    private var lastSeekAt = ContinuousClock.Instant.distantPast
 
     #if os(iOS)
     private var wasPlayingBeforeInterruption = false
@@ -525,6 +544,8 @@ final class PlayerService: ObservableObject {
 
     func seek(to seconds: TimeInterval, completion: (@MainActor () -> Void)? = nil) {
         progress = seconds
+        lastSeekTarget = seconds
+        lastSeekAt = .now
         updateLyricsCursor(at: seconds)
         engine.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero) { _ in
@@ -843,6 +864,7 @@ final class PlayerService: ObservableObject {
         itemStatusObservation?.invalidate()
         itemStatusObservation = nil
         isTrial = false
+        lyricsTrackID = nil
         lyrics = nil
         lyricsPhase = .loading
         lyricOrigin = nil
@@ -1836,6 +1858,7 @@ final class PlayerService: ObservableObject {
         let scope = offlineAccountScope
         if let scope, let saved = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope) {
             guard !Task.isCancelled, generation == resolveGeneration else { return }
+            lyricsTrackID = track.id
             lyrics = LyricsParser.parse(saved)
             lyricOrigin = LyricOrigin(
                 platform: .netease,
@@ -1856,6 +1879,7 @@ final class PlayerService: ObservableObject {
             if lyrics?.isEmpty != false { lyricsPhase = .empty }
             return
         }
+        lyricsTrackID = track.id
         lyrics = resolved.lyrics
         lyricOrigin = resolved.origin
         updateLyricsCursor(at: progress)

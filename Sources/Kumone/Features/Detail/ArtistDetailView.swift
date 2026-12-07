@@ -295,6 +295,9 @@ struct ArtistDetailView: View {
             )
         }
         .buttonStyle(.interactiveCard)
+        // 横向滚动会复用单元格；不绑定稳定身份时，点击命中可能落到
+        // 复用前的旧视图上，触发相邻链接的跳转。
+        .id(album.id)
     }
 
     private func toggleFollow() {

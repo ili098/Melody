@@ -19,6 +19,26 @@
 
 - 进度条改成手指位置直接映射歌曲位置。以前按「起点比例 + 位移」算，起点取的是**当前播放位置**而不是触点：点中段不跳，手指稍微一动又被当成拖动、松手 seek 回原处，表现就是「先跑到满格再弹回去」。
 
+## 2.0.1 - 2026-12-07
+
+### Fixed
+
+- Lyrics: a document is only installed when the player itself says it belongs to the current track (`lyricsTrackID`). Every cross-track timing gap — the moment the new lyrics arrive while the old document is still referenced — used to install the stale document with its ~1 s entry animation, which looked like the previous song's lyrics flashing on screen.
+- Navigation: a single tap can now advance the stack by at most one page per frame. The album card on an artist page sits in a horizontal scroll view where `NavigationLink(value:)` occasionally double-fires, pushing the same artist page again on top of the album; the duplicate push inside the same frame is now dropped, so the album you tapped is what appears.
+- Progress bar: ported Yingxia's `MusicScrubber` verbatim, including the piece that was missing — after releasing, the bar holds at the seek target (`seekingTo`) until the reported position catches up. AVPlayer's samples between seek start and settle are unreliable (they can report the item duration as the current time, which filled the bar instantly and then snapped back); the player now also drops samples more than 1.5 s away from the seek target during the 1.2 s settle window, which protects the lyrics cursor too.
+- Immersive transport: play/pause, previous and next are ported from Yingxia's player — 30/44/30 pt glyphs in uniform 72 pt frames, hit area inset to the glyph, `symbolEffect(.replace)` on the play/pause swap. No loading spinner: the play/pause button stays as-is.
+- Removed the playback diagnostics entry from Settings and its two support files.
+
+---
+
+### 修复
+
+- 歌词：只有播放器认定「这份歌词属于当前这首歌」时才装载（新增 `lyricsTrackID` 归属校验）。切歌瞬间新歌词到达、旧文档还挂在引用上的任何时序交错，以前都会把旧文档装进去并带约一秒的入场动画——表现就是新歌词出来时上一首闪了一下。
+- 导航：一次点击每帧最多推进一页。歌手页的专辑卡片在横向滚动区里，`NavigationLink(value:)` 偶发双触发，把同一个歌手页又盖在专辑上；同一帧内混进来的重复 push 现在直接丢弃，点到的专辑就是看到的页面。
+- 进度条：按 Yingxia 的 `MusicScrubber` 原样移植，补上了之前缺的一块——松手后进度条停在 seek 目标（`seekingTo`）上，等播放器报告的位置追上来再交还。AVPlayer 在 seek 落定前的采样不可信（可能把条目时长当成当前时间，进度条瞬间跳满再弹回）；播放器同时在 1.2 秒落定窗口内丢弃离目标超过 1.5 秒的采样，歌词游标也一并受保护。
+- 沉浸页控制键：播放/暂停、上一首、下一首按 Yingxia 的播放器移植——30/44/30 pt 字形、统一 72 pt 框、热区收到图标附近、播放/暂停切换用 `symbolEffect(.replace)`。不加缓冲转圈，按钮保持原样。
+- 移除设置页的播放诊断入口及其两个支撑文件。
+
 ## 2.0.0 - 2026-12-07
 
 ### Changed

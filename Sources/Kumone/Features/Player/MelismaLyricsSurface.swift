@@ -279,6 +279,26 @@ final class MelismaLyricsModel: ObservableObject {
 
     /// 歌词、时长或显示选项变化时才重建文档；其余时候只让时钟推进。
     func reload(_ lyrics: ParsedLyrics?, duration: TimeInterval, force: Bool = false) {
+        // 所有权校验：只有播放器认定「这份歌词属于当前这首歌」才允许装载。
+        //
+        // 切歌是一个多字段、跨异步的交接：currentTrack 先换，lyrics 要等
+        // 匹配器返回才落地。任何一次 reload 如果拿到的还是上一首的旧文档，
+        // 装进去就会带一整段约一秒的入场动画——用户看到的就是「新歌词
+        // 出来时上一首闪了一下」。不归属当前歌的歌词一律只清不装。
+        let currentID = PlayerService.shared.currentTrack?.id
+        let owned = PlayerService.shared.lyricsTrackID == currentID
+        guard owned else {
+            installedLyrics = nil
+            installedTrackKey = currentID.map(String.init)
+            installedDuration = duration
+            installedVerbatim = SettingsManager.shared.verbatimLyrics
+            installedTranslation = SettingsManager.shared.showLyricsTranslation
+            lyricsView.clear(time: 0, playing: false)
+            lyricsView.setNeedsLayout()
+            lyricsView.layoutIfNeeded()
+            return
+        }
+
         let verbatim = SettingsManager.shared.verbatimLyrics
         let translation = SettingsManager.shared.showLyricsTranslation
         let trackKey = PlayerService.shared.currentTrack.map { "\($0.id)" } ?? ""

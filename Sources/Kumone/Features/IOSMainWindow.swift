@@ -38,6 +38,14 @@ public struct IOSMainWindow: View {
     /// 清空。这样播放页看起来被新页面盖住（像关闭了），返回一步又回到
     /// 播放页，播放不中断。
     @State private var playerNavPath: [Destination] = []
+    /// 同一帧内是否还接受新的 push。
+    ///
+    /// 横向滚动区里的 `NavigationLink(value:)` 偶发双触发：点一张专辑，
+    /// 专辑和相邻的链接在同一个 runloop 里先后入栈，最上面盖出一张
+    /// 重复的歌手页，左滑返回才看得到真正要去的专辑。这里对「纯追加
+    /// 一页」做帧内合并——一帧里已经 push 过就丢弃后续的；后退（数量
+    /// 减少）、整段替换（状态恢复、popToRoot）不经过这个闸门。
+    @State private var acceptsNavigationPush = true
 
     public init() {}
 
@@ -220,7 +228,7 @@ public struct IOSMainWindow: View {
             usesSystemInteractiveDismissal: usesSystemInteractiveDismissal,
             dismissAnimation: nil
         ) {
-            NavigationStack(path: $playerNavPath) {
+            NavigationStack(path: pushGated($playerNavPath)) {
                 NowPlayingView(onOpenDestination: openDestinationInPlayer)
                     .environmentObject(player)
                     .environmentObject(account)
@@ -360,7 +368,7 @@ public struct IOSMainWindow: View {
             return
         }
 
-        let path = binding(for: selectedTab)
+        let path = pushGatedBinding(for: selectedTab)
         var destinations = path.wrappedValue
         destinations.appendIfNotCurrent(destination)
         path.wrappedValue = destinations
@@ -377,7 +385,7 @@ public struct IOSMainWindow: View {
         _ tab: IOSTab,
         @ViewBuilder _ content: () -> Content
     ) -> some View {
-        NavigationStack(path: binding(for: tab)) {
+        NavigationStack(path: pushGatedBinding(for: tab)) {
             content().appDestinations()
         }
         .publishesWindowHorizontalInsets()
@@ -394,7 +402,11 @@ public struct IOSMainWindow: View {
             .zIndex(selectedTab == tab ? 1 : 0)
     }
 
-    private func binding(for tab: IOSTab) -> Binding<[Destination]> {
+    private func pushGatedBinding(for tab: IOSTab) -> Binding<[Destination]> {
+        pushGated(rawBinding(for: tab))
+    }
+
+    private func rawBinding(for tab: IOSTab) -> Binding<[Destination]> {
         switch tab {
         case .home: return $homePath
         case .explore: return $explorePath
@@ -402,6 +414,24 @@ public struct IOSMainWindow: View {
         case .search: return $searchPath
         case .library: return $libraryPath
         }
+    }
+
+    /// 纯追加一页时做帧内合并；其余写法（pop、整段恢复）原样放行。
+    private func pushGated(_ base: Binding<[Destination]>) -> Binding<[Destination]> {
+        Binding(
+            get: { base.wrappedValue },
+            set: { newValue in
+                let old = base.wrappedValue
+                let isSingleAppend = newValue.count == old.count + 1
+                    && newValue.prefix(old.count).elementsEqual(old)
+                if isSingleAppend {
+                    guard acceptsNavigationPush else { return }
+                    acceptsNavigationPush = false
+                    DispatchQueue.main.async { self.acceptsNavigationPush = true }
+                }
+                base.wrappedValue = newValue
+            }
+        )
     }
 }
 
