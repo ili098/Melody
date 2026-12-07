@@ -579,7 +579,21 @@ final class SettingsManager: ObservableObject {
     private init() {
         let defaults = UserDefaults.standard
         audioQuality = defaults.string(forKey: Keys.quality).flatMap(AudioQuality.init) ?? .exhigh
-        enableAudioCache = defaults.object(forKey: Keys.enableAudioCache) as? Bool ?? true
+        // 音频文件缓存默认关闭。
+        //
+        // 它会整段保存播放过的音频，出过的问题都很难查：半截文件被当成
+        // 完整副本、清理任务长期占住 AudioCache 这个 actor、损坏条目让
+        // 播放停在「解析中」。lx-y-music 只缓存播放地址（id_音质 → URL），
+        // 不碰音频本体，所以这里对齐它。离线仍然可用——用户手动下载的
+        // 歌走 DownloadManager，和这个缓存无关。
+        let audioCacheDisabled = "settings.audioCache.disabledByDefault.v1"
+        if defaults.bool(forKey: audioCacheDisabled) {
+            enableAudioCache = defaults.object(forKey: Keys.enableAudioCache) as? Bool ?? false
+        } else {
+            enableAudioCache = false
+            defaults.set(false, forKey: Keys.enableAudioCache)
+            defaults.set(true, forKey: audioCacheDisabled)
+        }
         preloadsNextTrack = defaults.object(forKey: Keys.preloadsNextTrack) as? Bool ?? true
         // A size somebody chose stays chosen; the untouched default becomes automatic.
         audioCacheAutomatic = defaults.object(forKey: Keys.audioCacheAutomatic) as? Bool

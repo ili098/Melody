@@ -7,6 +7,18 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.105 - 2026-12-07
+
+### Changed
+
+- Audio-file caching is off by default, with a one-time migration for existing installs. It stores whole tracks on disk, and the failures it caused — truncated files treated as complete, cleanup holding the `AudioCache` actor, damaged entries freezing playback at "resolving" — all pointed at the same workaround: clear the song cache. lx-y-music only caches the resolved URL (keyed by `id_quality`), never the audio itself; this now matches that. Downloaded songs still play offline through DownloadManager.
+
+---
+
+### 变更
+
+- 音频文件缓存改为默认关闭，并对已安装用户做一次性迁移。它把整首歌存到本机，出过的问题都指向同一个解法——清缓存：半截文件被当成完整副本、清理任务长期占住 `AudioCache`、损坏条目让播放停在「解析中」。lx-y-music 只缓存解析出的播放地址（`id_音质` 作为键），不缓存音频本体；现在与它一致。手动下载的歌仍可离线播放，走 DownloadManager。
+
 ## 0.3.104 - 2026-12-07
 
 ### Fixed
