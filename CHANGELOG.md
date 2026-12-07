@@ -7,6 +7,20 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.99 - 2026-12-07
+
+### Fixed
+
+- Playback no longer hangs on the cache layer: the audio-cache lookup and the offline-copy lookup now have a two-second soft deadline. If either is still busy (a large cache directory, a cleanup pass holding the actor), the player treats it as a miss and resolves over the network instead of sitting at "resolving" with 0 attempts and zero progress.
+- Clearing the song cache used to be the only workaround; it is no longer required.
+
+---
+
+### 修复
+
+- 播放不再卡在缓存层：音频缓存查询和离线副本查询加了 2 秒软超时。任一查询仍被占着（缓存目录太大、清理任务正占着 actor），就当作没有缓存，直接走网络解析，不再停在「解析中、0 次尝试、进度 0」。
+- 以前只能靠「清理歌曲缓存」恢复，现在不需要了。
+
 ## 0.3.98 - 2026-12-07
 
 ### Fixed

@@ -896,7 +896,8 @@ final class PlayerService: ObservableObject {
         lastRefusalCode = nil
 
         // A downloaded copy beats the network, and is all there is without one.
-        if !skipsLocalCopies, let lease = await acquireOfflineLease(for: track, generation: generation, reusing: localLease) {
+        if !skipsLocalCopies, let lease = await offlineLeaseWithDeadline(
+            for: track, generation: generation, reusing: localLease) {
             PlaybackDiagnostics.shared.localFile(
                 trackID: track.id, route: .download, quality: quality, size: nil
             )
@@ -912,7 +913,7 @@ final class PlayerService: ObservableObject {
                 // the song, often for a moment, and would otherwise stand in
                 // for it from then on. It is still played below, once the
                 // service refuses again.
-                if let cached = try await AudioCache.shared.entry(
+                if let cached = await cacheEntryWithDeadline(
                     for: track.id,
                     requestedQuality: quality,
                     allowsUnblock: false
@@ -1173,6 +1174,50 @@ final class PlayerService: ObservableObject {
 
     /// 解灰已下线。保留入口只为让失败重试链路保持原样：
     /// 永远返回 false，由调用方走「无法播放」分支。
+    /// 缓存层的查询加一道软超时。
+    ///
+    /// 清理歌曲缓存后播放恢复正常，说明卡住的是这一层：`AudioCache` 是
+    /// actor，里面的文件操作既不能取消，也不会因为调用方超时而提前结束；
+    /// 缓存目录里条目一多（或某次清理/校验正好占着 actor），`entry()` 就
+    /// 会把整条播放链路一直挡在「解析中」，用户看到的是进度 0、永远不响。
+    /// 这里到点就当成没有缓存，直接走网络解析——宁可多一次请求，也不能
+    /// 因为缓存把歌卡死。
+    private func cacheEntryWithDeadline(
+        for trackID: Int, requestedQuality: String, allowsUnblock: Bool
+    ) async -> AudioCacheEntry? {
+        await withCheckedContinuation { continuation in
+            let gate = OnceContinuation<AudioCacheEntry?>()
+            Task {
+                let value = (try? await AudioCache.shared.entry(
+                    for: trackID,
+                    requestedQuality: requestedQuality,
+                    allowsUnblock: allowsUnblock
+                )) ?? nil
+                gate.resume(continuation, with: value)
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2.0) {
+                gate.resume(continuation, with: nil)
+            }
+        }
+    }
+
+    /// 离线副本的查询同理：下载库扫描同样可能被大目录拖住。
+    private func offlineLeaseWithDeadline(
+        for track: Track, generation: Int, reusing existing: OfflinePlaybackLease?
+    ) async -> OfflinePlaybackLease? {
+        await withCheckedContinuation { continuation in
+            let gate = OnceContinuation<OfflinePlaybackLease?>()
+            Task {
+                let value = await acquireOfflineLease(
+                    for: track, generation: generation, reusing: existing)
+                gate.resume(continuation, with: value)
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2.0) {
+                gate.resume(continuation, with: nil)
+            }
+        }
+    }
+
     private func resolveAndLoadUnblocked(
         _ track: Track,
         generation: Int,
@@ -2264,6 +2309,25 @@ final class PlayerService: ObservableObject {
             .appendingPathComponent("Kumone", isDirectory: true)
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         return support.appendingPathComponent("player-state.json")
+    }
+}
+/// 一次性的 continuation 闸门：`resume` 只会生效一次。
+///
+/// 用于「软超时」——定时器和真实结果可能同时到达，而 Swift 的
+/// CheckedContinuation 被 resume 两次会直接崩溃。
+private final class OnceContinuation<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var finished = false
+
+    func resume(_ continuation: CheckedContinuation<Value, Never>, with value: Value) {
+        lock.lock()
+        if finished {
+            lock.unlock()
+            return
+        }
+        finished = true
+        lock.unlock()
+        continuation.resume(returning: value)
     }
 }
 #endif
