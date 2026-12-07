@@ -899,7 +899,14 @@ final class PlayerService: ObservableObject {
         // 云盘歌只走官方：那是用户自己上传的文件，脚本本来也拿不到，
         // 更不该在官方失败后去命中带「第三方源」标记的缓存。
         let allowsUnblock = SettingsManager.shared.canResolveUnblockedTracks && !track.isCloud
-        let cacheEnabled = SettingsManager.shared.enableAudioCache && !skipsLocalCopies
+        // 播放链路不参与音频文件缓存。
+        //
+        // lx-y-music 从头到尾只缓存「解析出的播放地址」（key 是
+        // `歌曲id_音质`，见 utils/data.ts 的 getMusicUrl / saveMusicUrl），
+        // 从不把音频写到本地。我们的 AudioCache 是自研的整段文件缓存，
+        // 出过的问题全部指向同一个解法——清缓存。这里直接关掉，和它一致。
+        // 用户手动下载的歌仍走 DownloadManager，离线播放不受影响。
+        let cacheEnabled = false
         lastResolveFailure = nil
         lastRefusalCode = nil
 

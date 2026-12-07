@@ -7,6 +7,18 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.106 - 2026-12-07
+
+### Changed
+
+- Playback no longer reads or writes the audio-file cache at all. lx-y-music only stores the resolved URL (keyed by `musicId_quality` in `utils/data.ts`); it never keeps the audio. The player now matches that: the cache path is a compile-time `false`, the storage screen shows "disabled" instead of a toggle, and only downloaded tracks stay offline.
+
+---
+
+### 变更
+
+- 播放链路完全不读写音频文件缓存。lx-y-music 只保存解析出的播放地址（`utils/data.ts` 里以 `歌曲id_音质` 为键），从不保留音频本体；播放器现在与它一致：缓存分支恒为 `false`，存储页显示「已停用」而不是开关，只有手动下载的歌保持离线可用。
+
 ## 0.3.105 - 2026-12-07
 
 ### Changed
