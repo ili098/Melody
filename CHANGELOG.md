@@ -7,6 +7,20 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.107 - 2026-12-07
+
+### Fixed
+
+- Playback only reads the audio cache now, never writes it. The write path moved out of the player: WellMusic's AudioCacheManager queues whole-file downloads on a separate serial queue with a 30-second start delay, while our CachingAudioResourceLoader wrote while streaming — the source of truncated files, damaged entries and a stuck actor.
+- New lyrics force a document reinstall from the persistent layer. When a track changed, the lyric page's opacity/layout transition could skip the inner subscription, leaving the previous song's lyrics (or a blank page) until the now-playing screen was closed and reopened.
+
+---
+
+### 修复
+
+- 播放只读缓存，不再边播边写。写入从播放器里摘掉了：WellMusic 的 AudioCacheManager 是把整首下载放进独立串行队列、还延迟 30 秒才开始，而我们的 CachingAudioResourceLoader 是边播边写——半截文件、损坏条目、actor 被占住都出在这里。
+- 新歌词到达时从常驻层强制重装文档。切歌时歌词页有 opacity/布局切换，子层订阅可能被跳过，表现就是上一首的歌词（或空白）一直留着，退出播放页再进来才出现。
+
 ## 0.3.106 - 2026-12-07
 
 ### Changed

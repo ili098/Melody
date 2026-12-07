@@ -899,14 +899,14 @@ final class PlayerService: ObservableObject {
         // 云盘歌只走官方：那是用户自己上传的文件，脚本本来也拿不到，
         // 更不该在官方失败后去命中带「第三方源」标记的缓存。
         let allowsUnblock = SettingsManager.shared.canResolveUnblockedTracks && !track.isCloud
-        // 播放链路不参与音频文件缓存。
+        // 播放链路只「读」缓存，不「写」缓存。
         //
-        // lx-y-music 从头到尾只缓存「解析出的播放地址」（key 是
-        // `歌曲id_音质`，见 utils/data.ts 的 getMusicUrl / saveMusicUrl），
-        // 从不把音频写到本地。我们的 AudioCache 是自研的整段文件缓存，
-        // 出过的问题全部指向同一个解法——清缓存。这里直接关掉，和它一致。
-        // 用户手动下载的歌仍走 DownloadManager，离线播放不受影响。
-        let cacheEnabled = false
+        // 对齐 WellMusic 的 AudioCacheManager：它把缓存写入放在独立的后台
+        // 下载队列里（还强制延迟 30 秒，避免和播放抢带宽），播放路径只做
+        // `cachedFileURL` 命中。我们过去的 CachingAudioResourceLoader 是
+        // 边播边写，半截文件、损坏条目、清理占住 actor 都出在这里——所以
+        // 写的那一侧摘掉，命中这一侧保留。
+        let cacheEnabled = SettingsManager.shared.enableAudioCache && !skipsLocalCopies
         lastResolveFailure = nil
         lastRefusalCode = nil
 
@@ -1374,42 +1374,16 @@ final class PlayerService: ObservableObject {
         // Skip a CDN host that just failed to connect (see CDNHost).
         let remote = CDNHost.preferred(for: url)
 
-        var asset = Self.makeAsset(url: remote, quality: servedQuality)
-        var resourceLoader: CachingAudioResourceLoader?
-        if SettingsManager.shared.enableAudioCache, !isTrial {
-            let cacheLimitMB = await SettingsManager.shared.effectiveAudioCacheSizeMB()
-            guard generation == resolveGeneration else { return .superseded }
-            let source: AudioCacheSource = unblockSource.map(AudioCacheSource.unblock) ?? .origin
-            do {
-                let loader = try CachingAudioResourceLoader(
-                    remoteURL: remote,
-                    trackID: track.id,
-                    requestedQuality: SettingsManager.shared.audioQuality.rawValue,
-                    servedQuality: servedQuality,
-                    source: source,
-                    maximumCacheSizeMB: cacheLimitMB
-                )
-                guard generation == resolveGeneration else {
-                    loader.cancel()
-                    return .superseded
-                }
-                let cachedAsset = Self.makeAsset(url: loader.assetURL, quality: servedQuality)
-                loader.attach(to: cachedAsset)
-                pendingAudioResourceLoader = loader
-                resourceLoader = loader
-                asset = cachedAsset
-            } catch {
-                print("Audio source will play without caching: \(error)")
-            }
-        }
-
+        let asset = Self.makeAsset(url: remote, quality: servedQuality)
+        // 不再挂 CachingAudioResourceLoader：播放器只读网络，不往磁盘写。
+        // 缓存由后台/下载侧负责，播放这条链路保持干净。
         return await installResolvedAsset(
             asset,
             for: track,
             generation: generation,
             durationMS: durationMS,
             remoteURL: remote,
-            resourceLoader: resourceLoader,
+            resourceLoader: nil,
             resumeAt: resumeAt
         )
     }

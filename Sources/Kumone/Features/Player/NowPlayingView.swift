@@ -1835,9 +1835,15 @@ private struct IOSImmersiveLyricsColumn: View {
                 }
             }
         }
-        // 时钟与文档驱动统一放在 MelismaLyricsSurface 里（它才是常驻的
-        // 那一层）。这里再订阅一遍会在切歌时和它抢顺序：一边 hardReset，
-        // 另一边 reload，谁后到谁说了算，偶尔就清空了没再装。
+        // 新歌词到达时再强制重装一次。
+        //
+        // 只靠 MelismaLyricsSurface 内部的订阅不够：歌词页在切歌时会经历
+        // opacity / 布局切换，子层可能整块被跳过，表现就是「下一首已经
+        // 唱了，歌词还停在上一首或空白，退出播放页再进来才出现」。
+        // 这里在外层常驻层再驱动一次，force 保证文档真的换掉。
+        .onReceive(player.$lyrics) { lyrics in
+            melisma.reload(lyrics, duration: player.duration, force: true)
+        }
     }
 
     private var hasLyrics: Bool {
