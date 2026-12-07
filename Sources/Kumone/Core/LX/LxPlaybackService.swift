@@ -307,16 +307,16 @@ final class LxPlaybackService {
                 do {
                     let value = try await engine.musicURL(
                         platform: platform, info: info, quality: quality)
-                    gate.resume(continuation, with: .success(value))
+                    gate.resume(continuation, value: value, failureReason: nil)
                 } catch {
                     let message = (error as? LocalizedError)?.errorDescription
                         ?? error.localizedDescription
-                    gate.resume(continuation, with: .failure(message))
+                    gate.resume(continuation, value: nil, failureReason: message)
                 }
             }
             // LX-Y 的 PLUGIN_TIMEOUT_MS 是 8000。
             DispatchQueue.global().asyncAfter(deadline: .now() + 8) {
-                gate.resume(continuation, with: .failure("请求超时"))
+                gate.resume(continuation, value: nil, failureReason: "请求超时")
             }
         }
     }
@@ -587,7 +587,8 @@ private final class LxRequestGate: @unchecked Sendable {
 
     func resume(
         _ continuation: CheckedContinuation<String, Error>,
-        with result: Result<String, String>
+        value: String?,
+        failureReason: String?
     ) {
         lock.lock()
         if finished {
@@ -596,7 +597,13 @@ private final class LxRequestGate: @unchecked Sendable {
         }
         finished = true
         lock.unlock()
-        continuation.resume(with: result.mapError { LxError.noURL($0) })
+        // `Result<String, String>` 会撞上「String 不是 Error」的编译错误，
+        // 这里直接按参数收发，失败在闸门里包成 LxError（对 `Error`）。
+        if let value {
+            continuation.resume(returning: value)
+        } else {
+            continuation.resume(throwing: LxError.noURL(failureReason ?? "未知错误"))
+        }
     }
 }
 

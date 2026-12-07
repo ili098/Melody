@@ -19,6 +19,20 @@
 
 - 进度条改成手指位置直接映射歌曲位置。以前按「起点比例 + 位移」算，起点取的是**当前播放位置**而不是触点：点中段不跳，手指稍微一动又被当成拖动、松手 seek 回原处，表现就是「先跑到满格再弹回去」。
 
+## 2.0.0 - 2026-12-07
+
+### Changed
+
+- Display version becomes 2.0.0 with an incrementing build number. From this tag on the marketing version is fixed at 2.0.0 while `CFBundleVersion` keeps growing with the commit count.
+- Fixed a build failure introduced with the request gate: `Result<String, String>` is not accepted by `CheckedContinuation.resume(with:)` because `String` is not an `Error`. The gate now takes the value and failure reason as plain strings and wraps the failure itself.
+
+---
+
+### 变更
+
+- 显示版本从 2.0.0 开始，构建号继续递增。从这个 tag 起 `CFBundleShortVersionString` 固定为 2.0.0，`CFBundleVersion` 按提交数增长。
+- 修复取链闸门导致的编译失败：`CheckedContinuation.resume(with:)` 不接受 `Result<String, String>`，因为 `String` 不是 `Error`。闸门改为直接收「值 + 失败原因」两个字符串，失败在闸门内部包成 `LxError`。
+
 ## 0.3.110 - 2026-12-07
 
 ### Fixed
