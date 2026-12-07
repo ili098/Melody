@@ -290,14 +290,17 @@ final class LxPlaybackService {
         }
     }
 
-    /// 这个错误是不是「源当前不可用」，而不是「这首歌这个档位没有」。
+    /// 这个错误是否必须立刻换源。
+    ///
+    /// 对齐 LX-Y 的 `tryGetMusicUrlWithFallback`：只有 `tooManyRequests`
+    /// 会直接抛出、交给换源逻辑；**超时和其它失败都要继续降档试**。
+    /// 之前把超时也当成「源不可用」直接换源，等于跳过了 LX-Y 的降档链，
+    /// 反而更容易播不了。
     static func isFatalForScript(_ message: String) -> Bool {
         let text = message.lowercased()
-        return text.contains("超时") || text.contains("timeout")
-            || text.contains("频繁") || text.contains("rate limit")
-            || text.contains("429") || text.contains("限流")
-            || text.contains("连不上") || text.contains("网络连接")
-            || text.contains("无法连接") || text.contains("请求失败")
+        return text.contains("频繁") || text.contains("限流")
+            || text.contains("rate limit") || text.contains("429")
+            || text.contains("too many")
     }
 
     private func commit(_ hit: LxResolvedURL, track: Track, silent: Bool = false) -> LxResolvedURL {
@@ -414,13 +417,11 @@ final class LxPlaybackService {
             let filtered = lower.filter { list.contains($0) }
             if !filtered.isEmpty { list = filtered }
         }
-        // 偏好档 + 下一档：flac 拿不到时降到 320k 再问一次，仍不行才换源。
-        // 只保留两档——中转源按请求数限流，全阶梯打一遍会把额度吃光。
-        guard let first = list.first else { return [preferred] }
-        if let second = list.dropFirst().first, second != first {
-            return [first, second]
-        }
-        return [first]
+        // 对齐 LX-Y 的 getPlayQuality + tryGetMusicUrlWithFallback：
+        // 从偏好档开始，把脚本声明支持的更低档全部排进去，逐级试到成功。
+        // 以前只留两档是自创的折中，结果 flac 和 320k 都失败时直接换源，
+        // 而 LX-Y 会继续试 192k / 128k——同一首歌它放得出来，我们放不出来。
+        return list.isEmpty ? [preferred] : list
     }
 
     /// kumone 的音质档位映射成 LX 的码率标识。

@@ -7,6 +7,18 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.103 - 2026-12-07
+
+### Fixed
+
+- Quality fallback now matches lx-y-music's `tryGetMusicUrlWithFallback` literally: the chain walks every lower tier the script declares (flac → 320k → 192k → 128k) before giving up. Only a rate-limit error leaves the chain immediately, exactly like its `tooManyRequests` branch. Treating a timeout as "source unavailable" skipped tiers that would have played.
+
+---
+
+### 修复
+
+- 音质降级严格对齐 lx-y-music 的 `tryGetMusicUrlWithFallback`：脚本声明支持的更低档位逐级试完（flac → 320k → 192k → 128k）才算失败。只有限流会立即跳出，对应它的 `tooManyRequests` 分支。之前把超时也当成「源不可用」，跳过了本可以播的档位。
+
 ## 0.3.102 - 2026-12-07
 
 ### Fixed
