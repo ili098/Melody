@@ -409,7 +409,7 @@ final class PlayerService: ObservableObject {
     /// 会跟着乱跳一帧。落定窗口（1.2 秒）内的采样若离目标超过 1.5 秒，
     /// 一律丢弃。
     private var lastSeekTarget: TimeInterval = 0
-    private var lastSeekAt = ContinuousClock.Instant.distantPast
+    private var lastSeekAt = ContinuousClock.now
 
     #if os(iOS)
     private var wasPlayingBeforeInterruption = false
@@ -545,7 +545,7 @@ final class PlayerService: ObservableObject {
     func seek(to seconds: TimeInterval, completion: (@MainActor () -> Void)? = nil) {
         progress = seconds
         lastSeekTarget = seconds
-        lastSeekAt = .now
+        lastSeekAt = ContinuousClock.now
         updateLyricsCursor(at: seconds)
         engine.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero) { _ in

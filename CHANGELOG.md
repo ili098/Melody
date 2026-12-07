@@ -21,6 +21,11 @@
 
 ## 2.0.1 - 2026-12-07
 
+### Build fix
+
+- `ContinuousClock.Instant` has no `distantPast`; the seek-settle anchor initialises with the current clock time instead (the settle window is long expired by the first seek).
+
+
 ### Fixed
 
 - Lyrics: a document is only installed when the player itself says it belongs to the current track (`lyricsTrackID`). Every cross-track timing gap — the moment the new lyrics arrive while the old document is still referenced — used to install the stale document with its ~1 s entry animation, which looked like the previous song's lyrics flashing on screen.
