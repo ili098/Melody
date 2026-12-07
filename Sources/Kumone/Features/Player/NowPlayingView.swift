@@ -26,6 +26,11 @@ struct NowPlayingView: View {
     @State private var isUserScrolling = false
     @State private var showLyricsOnMobile = false
     @State private var showQueueOnMobile = false
+    /// 播放页这一次打开是否已经做过「进入即大封面」的复位。
+    ///
+    /// 不能只用 onAppear：播放页里点歌手/专辑会 push 新页面，返回时
+    /// onAppear 会再触发一次，把用户刚切到的歌词页又打回大封面。
+    @State private var preparedEntryState = false
     /// Lyrics or comments in the regular page's right column (macOS, iPad).
     @State private var regularColumnPage = RegularColumnPage.lyrics
     #if os(iOS)
@@ -155,8 +160,19 @@ struct NowPlayingView: View {
         .onAppear {
             // 进播放页先给大封面：沉浸模式的主角是封面，用户想看歌词
             // 再点一下（或上滑）进去。以前一进来就是歌词，等于跳过了封面。
+            //
+            // 只在本次打开时做一次。从歌词页点进专辑、再返回时 onAppear
+            // 会重新触发，若无条件复位，用户会看到歌词页莫名其妙变回
+            // 大封面。
+            guard !preparedEntryState else { return }
+            preparedEntryState = true
             showLyricsOnMobile = false
             showQueueOnMobile = false
+        }
+        .onDisappear {
+            // 只有播放页真的关闭（不是被 push 的页面盖住）才清掉标记，
+            // 下次打开仍然从大封面开始。
+            if !player.showNowPlaying { preparedEntryState = false }
         }
         .onChange(of: settings.nowPlayingMode) { _ in
             showLyricsOnMobile = false

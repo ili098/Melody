@@ -844,6 +844,12 @@ final class PlayerService: ObservableObject {
         // 唱到第五句，逐字还停在前一句」。
         currentTrack = track
         isPlaying = true
+        // 一换歌就重置报告。以前这次重置写在 resolveAndLoad 开头，
+        // 而 resolveAndLoad 在「过期任务」「直接播本地文件」等路径上会
+        // 提前返回，报告就停在上一首——用户打开播放信息，看到的是上一首
+        // 的音源，route 还是默认的「官方音源」。
+        PlaybackDiagnostics.shared.begin(
+            track: track, requestedQuality: SettingsManager.shared.audioQuality)
         lyricsCursor.activeIndex = nil
         // Before the URL is even resolved: holds the bars still rather than
         // letting them fall back to the decorative animation for the moment it
@@ -887,7 +893,6 @@ final class PlayerService: ObservableObject {
         let cacheEnabled = SettingsManager.shared.enableAudioCache && !skipsLocalCopies
         lastResolveFailure = nil
         lastRefusalCode = nil
-        PlaybackDiagnostics.shared.begin(track: track, requestedQuality: SettingsManager.shared.audioQuality)
 
         // A downloaded copy beats the network, and is all there is without one.
         if !skipsLocalCopies, let lease = await acquireOfflineLease(for: track, generation: generation, reusing: localLease) {

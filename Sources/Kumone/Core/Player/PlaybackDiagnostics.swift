@@ -54,6 +54,11 @@ final class PlaybackDiagnostics: ObservableObject {
         let durationMS: Int
         let startedAt: Date
         let requestedQuality: String
+        /// 解析阶段。`begin` 之后到 `resolved` / `failed` 之前，`route`
+        /// 还停在默认值 `.official`——界面照它写「官方音源」，就出现了
+        /// 「明明在用导入的音源，播放信息却显示官方」这种误报。
+        var phase: Phase = .resolving
+        enum Phase { case resolving, resolved, failed }
         var route: Route = .official
         var scriptName: String?
         var servedQuality: String?
@@ -180,6 +185,7 @@ final class PlaybackDiagnostics: ObservableObject {
         if let format, !format.isEmpty { current.format = format.uppercased() }
         current.host = url?.host
         current.failure = nil
+        current.phase = .resolved
         report = current
         announce(current)
         // 接口已经给了大小就不再发请求；只缺格式也值得探一次，
@@ -200,6 +206,7 @@ final class PlaybackDiagnostics: ObservableObject {
     func failed(trackID: Int, reason: String) {
         guard var current = report, current.trackID == trackID else { return }
         current.failure = reason
+        current.phase = .failed
         report = current
     }
 
@@ -211,6 +218,7 @@ final class PlaybackDiagnostics: ObservableObject {
         current.byteSize = size
         current.host = nil
         current.failure = nil
+        current.phase = .resolved
         report = current
     }
 

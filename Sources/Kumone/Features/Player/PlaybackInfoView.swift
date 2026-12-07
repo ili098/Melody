@@ -13,8 +13,13 @@ struct PlaybackInfoView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let report = diagnostics.report {
+                if let report = diagnostics.report,
+                   report.trackID == player.currentTrack?.id {
                     content(report)
+                } else if diagnostics.report != nil, player.currentTrack != nil {
+                    // 报告还停在上一首：这条路径以前会照旧渲染，于是出现
+                    // 「正在放这首，播放信息却是上一首的音源和音质」。
+                    resolvingState
                 } else {
                     emptyState
                 }
@@ -85,7 +90,7 @@ struct PlaybackInfoView: View {
         let noSource = report.route == .official && lxStore.enabledScripts.isEmpty
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: routeIcon(report.route))
+                Image(systemName: routeIcon(report))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 2) {
@@ -283,6 +288,22 @@ struct PlaybackInfoView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    /// 报告还没轮到当前这首歌（或刚 begin、还没拿到地址）。
+    private var resolvingState: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+                .controlSize(.regular)
+            Text("正在解析播放地址…")
+                .font(.subheadline.weight(.medium))
+            Text("拿到地址后这里会显示实际音质、码率和来源脚本")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(32)
+    }
+
     private var emptyState: some View {
         VStack(spacing: 12) {
             Image(systemName: "waveform.badge.magnifyingglass")
@@ -302,8 +323,9 @@ struct PlaybackInfoView: View {
 
     // MARK: - 文案
 
-    private func routeIcon(_ route: PlaybackDiagnostics.Route) -> String {
-        switch route {
+    private func routeIcon(_ report: PlaybackDiagnostics.Report) -> String {
+        if report.phase == .resolving { return "hourglass" }
+        switch report.route {
         case .official: return "music.note.house"
         case .cloud: return "cloud"
         case .lx: return "bolt.horizontal.circle"
@@ -313,6 +335,7 @@ struct PlaybackInfoView: View {
     }
 
     private func sourceTitle(_ report: PlaybackDiagnostics.Report) -> String {
+        if report.phase == .resolving { return "正在解析播放地址" }
         // 失败时不要写「官方音源」：iOS 上非云盘歌根本不会去请求官方接口，
         // route 停在 .official 只是默认值。只要导入过脚本，就按 LX 失败来写。
         if report.route == .official, report.failure != nil,
@@ -330,6 +353,11 @@ struct PlaybackInfoView: View {
     }
 
     private func sourceSubtitle(_ report: PlaybackDiagnostics.Report, noSource: Bool) -> String {
+        if report.phase == .resolving {
+            return LxScriptStore.shared.enabledScripts.isEmpty
+                ? "正在请求网易云官方接口"
+                : "已向导入的 \(LxScriptStore.shared.enabledScripts.count) 个音源发出请求"
+        }
         if noSource { return "官方接口直接返回播放地址" }
         if report.route == .official, report.failure != nil,
            !LxScriptStore.shared.enabledScripts.isEmpty {

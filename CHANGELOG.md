@@ -7,6 +7,26 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## 0.3.96 - 2026-12-07
+
+### Fixed
+
+- Playback info no longer reports "Official source" while a song is still being resolved: the report now carries an explicit phase, and the panel shows "Resolving playback address" until a source actually answers.
+- The diagnostics report is reset the moment a track changes (in `startPlaying`) instead of inside `resolveAndLoad`, which returns early on stale generations and direct local playback, leaving the previous song's source on screen.
+- Playback info ignores a report that belongs to another track instead of rendering it.
+- Tapping an album on an artist page opens that album. The card is now a plain button routed through `openDestination`; as a `NavigationLink` inside a horizontal scroll view it could resolve to the neighbouring "similar artists" link and push another artist page.
+- Returning from an album or artist page opened inside the now-playing screen keeps the lyrics page you were on. The entry reset now runs once per presentation instead of on every `onAppear`.
+
+---
+
+### 修复
+
+- 歌曲还在解析时，播放信息不再显示「官方音源」：报告新增解析阶段，拿到地址之前显示「正在解析播放地址」。
+- 报告重置从 `resolveAndLoad` 挪到切歌那一刻。`resolveAndLoad` 在过期任务、直接播放本地文件等路径上会提前返回，报告就停在上一首，界面显示的是上一首的音源。
+- 播放信息遇到不属于当前歌曲的报告直接忽略，不再照旧渲染。
+- 歌手页点专辑打开的是该专辑。卡片改成显式按钮、走 `openDestination`；原来在横向滚动里用 `NavigationLink`，命中可能落到相邻的「相似歌手」链接上，于是又 push 出一个歌手页。
+- 在播放页从歌词进入专辑/歌手再返回，保持在歌词页。入口复位改成每次打开只做一次，不再每次 `onAppear` 都打回大封面。
+
 ## 0.3.95 - 2026-12-06
 
 ### Fixed

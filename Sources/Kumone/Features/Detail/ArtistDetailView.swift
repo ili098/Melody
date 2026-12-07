@@ -14,6 +14,7 @@ struct ArtistDetailView: View {
 
     private let player = PlayerService.shared
     @EnvironmentObject private var account: AccountStore
+    @Environment(\.openDestination) private var openDestination
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -287,7 +288,16 @@ struct ArtistDetailView: View {
     }
 
     private func albumCard(_ album: AlbumSummary) -> some View {
-        NavigationLink(value: Destination.album(album.id)) {
+        // 用显式 openDestination，不用 NavigationLink(value:)。
+        //
+        // 这个卡片在横向 ScrollView 里，NavigationLink 在滚动容器中会把
+        // 点击命中和邻近的「相似歌手」链接混在一起：点专辑有时会 push 出
+        // 一个歌手页（用户看到的就是「点专辑又打开了歌手主页」）。
+        // 走环境里的 openDestination 与列表页、搜索页的专辑入口一致，
+        // 目标值只在这一处求值，不会被别的链接替换。
+        Button {
+            openDestination(.album(album.id))
+        } label: {
             CoverCardBody(
                 coverURL: album.picUrl?.resizedImageURL(384),
                 title: album.name,
