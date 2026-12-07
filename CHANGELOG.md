@@ -19,6 +19,18 @@
 
 - 进度条改成手指位置直接映射歌曲位置。以前按「起点比例 + 位移」算，起点取的是**当前播放位置**而不是触点：点中段不跳，手指稍微一动又被当成拖动、松手 seek 回原处，表现就是「先跑到满格再弹回去」。
 
+## 2.0.3 - 2026-12-07
+
+### Build fix
+
+- The seek-settle check reads `lastSeekAt` / `lastSeekTarget` with explicit `self` inside the periodic-time-observer closure.
+
+---
+
+### 构建修复
+
+- 采样闭包里的 `lastSeekAt` / `lastSeekTarget` 补上显式 `self.`。
+
 ## 2.0.2 - 2026-12-07
 
 ### Fixed

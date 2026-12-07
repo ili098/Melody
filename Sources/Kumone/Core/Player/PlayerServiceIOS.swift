@@ -358,8 +358,8 @@ final class PlayerService: ObservableObject {
                 // seek 前的旧位置，要么是 AVPlayer 报出的条目时长。
                 // duration(to:) 是 InstantProtocol 的必需成员，比运算符
                 // 重载可靠。
-                if lastSeekAt.duration(to: .now) < .seconds(1.2),
-                   abs(seconds - lastSeekTarget) > 1.5 {
+                if self.lastSeekAt.duration(to: .now) < .seconds(1.2),
+                   abs(seconds - self.lastSeekTarget) > 1.5 {
                     return
                 }
 
