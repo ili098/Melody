@@ -61,31 +61,8 @@ struct StorageSpaceView: View {
 
             Section {
                 usageRow("歌曲缓存", icon: "music.note", category: .musicCache)
-                #if os(macOS)
-                Picker("上限", selection: $settings.audioCacheLimit) {
-                    Text("512 MB").tag(Int64(512) << 20)
-                    Text("2 GB").tag(Int64(2) << 30)
-                    Text("8 GB").tag(Int64(8) << 30)
-                    Text("不限").tag(Int64(0))
-                }
-                #else
-                Toggle("歌曲缓存", isOn: $settings.enableAudioCache)
-                Text("播放时不写盘：整首下载在起播 30 秒后由后台队列串行完成，和 WellMusic 一致。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if settings.enableAudioCache {
-                    Picker("上限", selection: cacheLimitSelection) {
-                        if let automaticLimitMB {
-                            Text("自动（\(format(Int64(automaticLimitMB) * 1_000_000))）").tag(0)
-                        } else {
-                            Text("自动").tag(0)
-                        }
-                        ForEach(manualCacheLimitsMB, id: \.self) { megabytes in
-                            Text(format(Int64(megabytes) * 1_000_000)).tag(megabytes)
-                        }
-                    }
-                }
-                #endif
+                // 播放链路不再参与歌曲缓存（读也不读），这里只保留清理入口，
+                // 用于冲掉历史版本遗留的缓存文件。
                 Button(role: .destructive) { Task { await model.clear(.musicCache) } } label: {
                     HStack {
                         Text("清除歌曲缓存")
@@ -94,7 +71,7 @@ struct StorageSpaceView: View {
                 }
                     .disabled(busy || (model.snapshot?[.musicCache] ?? 0) == 0)
             } footer: {
-                Text("暂存最近播放的歌曲，不含已下载音乐。")
+                Text("播放不再写入歌曲缓存；这里是历史版本遗留的条目，可手动清除。已下载的音乐不在此列。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

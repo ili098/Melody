@@ -19,6 +19,24 @@
 
 - 进度条改成手指位置直接映射歌曲位置。以前按「起点比例 + 位移」算，起点取的是**当前播放位置**而不是触点：点中段不跳，手指稍微一动又被当成拖动、松手 seek 回原处，表现就是「先跑到满格再弹回去」。
 
+## 2.0.4 - 2026-12-07
+
+### Fixed
+
+- Lyrics no longer vanish after switching tracks. Two compounding causes: the resolve-failure loop kept bumping `resolveGeneration`, which invalidated every pending lyrics task; and the smart-match resolver was hard-cancelled at the 10-second UI timeout, so a slow resolve never finished and never reached the cache. The resolver now runs unstructured — the wait cap (20 s) only hands the UI to the empty state, the resolver keeps running, and a late result is published as soon as it lands while the same track is still current.
+- Preloaded URLs are cached immediately; the HEAD reachability probe moved to the background and purges the entry only when it confirms a dead URL. The probe used to block the write for up to 3 seconds, so switching songs often missed the cache and re-resolved — the "waits several seconds instead of playing instantly" report.
+- The 30-second "no audio, skip to next" timeout is removed. Audio stalling now stays on the song; genuine dead addresses are still handled by the per-track lower-quality / play-next / toggle-source strategy with bounded attempts. This was the direct source of "cannot play, keeps auto-switching songs".
+- Playback no longer participates in the song cache at all — no reads, no writes; only downloaded files play offline. The cache toggle and size limit are removed from the storage screen, which keeps a clear button for leftover entries from older versions.
+
+---
+
+### 修复
+
+- 歌词不再切歌后一直不出现。两个叠加的根因：取链失败循环不断递增 `resolveGeneration`，把所有待处理歌词任务作废；智能匹配解析器在 10 秒 UI 超时处被硬取消，慢解析永远跑不完也进不了缓存。解析器现在无结构化运行——等待上限（20 秒）只负责把界面交给空态，解析器继续跑，迟到结果在这首歌还在当前位置时立即发布。
+- 预解析地址立刻入缓存；HEAD 可达性探测移到后台，确认死链才删条目。探测以前挡在写入前最多 3 秒，切歌时缓存常常还没落，秒播变成「等几秒再解析」。
+- 移除「30 秒无声自动切下一首」。音频卡住就停在原地；真正的死地址仍由每首歌有上限的降档/下一首/换源策略兜底。这就是「无法播放一直自动换歌」的直接来源。
+- 播放链路彻底不参与歌曲缓存——不读不写；只有下载的文件离线可播。存储页的缓存开关与上限一并移除，保留清除按钮用于清理历史版本遗留条目。
+
 ## 2.0.3 - 2026-12-07
 
 ### Build fix

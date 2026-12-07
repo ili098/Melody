@@ -214,8 +214,7 @@ final class PlayerService: ObservableObject {
     private var didAutoAdvanceOnFailure = false
     /// 取链失败后是否已经做过 2–6 秒的延迟重试（每首歌一次）。
     private var didDelayRetry = false
-    /// 30 秒还没出声就切下一首（对齐 LX-Y 的 addLoadTimeout）。
-    private var loadTimeoutTask: Task<Void, Never>?
+    /// （已移除）30 秒无声自动切歌任务。音频卡住时不再跳歌。
     /// 当前这一首的解析任务。切歌时必须取消：每次 `startPlaying` 都会新建
     /// 一个任务，旧任务只靠 generation 判断自己是否过期——判断发生在每个
     /// await 之后，而 LX 脚本解析一次要串行跑两轮脚本 × 若干音质档，中间
@@ -879,15 +878,10 @@ final class PlayerService: ObservableObject {
         // 唱到第五句，逐字还停在前一句」。
         currentTrack = track
         isPlaying = true
-        // 对齐 LX-Y 的 addLoadTimeout：30 秒还没出声就切下一首。
-        loadTimeoutTask?.cancel()
-        loadTimeoutTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(30))
-            guard let self, !Task.isCancelled else { return }
-            guard self.currentTrack?.id == track.id, !self.isAudiblyPlaying else { return }
-            guard self.nextCandidates().first?.track.id != track.id else { return }
-            self.next()
-        }
+        // 不做「30 秒无声自动切歌」。音频卡住时留在原地：真正取到地址但
+        // 打不开的情形已经由 handleItemFailure 的降档/换源策略兜住；剩下
+        // 的纯缓冲卡顿切歌只会让用户永远停在没听过的歌上——表现就是
+        // 「无法播放一直自动换歌」。
         // 一换歌就重置报告。以前这次重置写在 resolveAndLoad 开头，
         // 而 resolveAndLoad 在「过期任务」「直接播本地文件」等路径上会
         // 提前返回，报告就停在上一首——用户打开播放信息，看到的是上一首
@@ -940,14 +934,13 @@ final class PlayerService: ObservableObject {
         // 云盘歌只走官方：那是用户自己上传的文件，脚本本来也拿不到，
         // 更不该在官方失败后去命中带「第三方源」标记的缓存。
         let allowsUnblock = SettingsManager.shared.canResolveUnblockedTracks && !track.isCloud
-        // 播放链路只「读」缓存，不「写」缓存。
+        // 播放链路完全不参与音频文件缓存（读也不读、写更不写）。
         //
-        // 对齐 WellMusic 的 AudioCacheManager：它把缓存写入放在独立的后台
-        // 下载队列里（还强制延迟 30 秒，避免和播放抢带宽），播放路径只做
-        // `cachedFileURL` 命中。我们过去的 CachingAudioResourceLoader 是
-        // 边播边写，半截文件、损坏条目、清理占住 actor 都出在这里——所以
-        // 写的那一侧摘掉，命中这一侧保留。
-        let cacheEnabled = SettingsManager.shared.enableAudioCache && !skipsLocalCopies
+        // 你只允许两种音频落盘：手动下载的歌（走 DownloadManager）和
+        // 半截文件的断点续传。歌曲缓存的 Toggle 也不该出现在设置里——
+        // 它带来的问题（半截文件、坏条目、清缓存才能修的卡死）远大于
+        // 收益。离线副本的查询保留：那是下载文件的正规入口。
+        let cacheEnabled = false
         lastResolveFailure = nil
         lastRefusalCode = nil
 
@@ -1443,13 +1436,6 @@ final class PlayerService: ObservableObject {
             resourceLoader: nil,
             resumeAt: resumeAt
         )
-        if case .loaded = result, !isTrial, generation == resolveGeneration {
-            loadTimeoutTask?.cancel()
-            loadTimeoutTask = nil
-            let source: AudioCacheSource = unblockSource.map(AudioCacheSource.unblock) ?? .origin
-            BackgroundAudioCache.shared.enqueue(
-                track: track, url: remote, quality: servedQuality, source: source)
-        }
         return result
     }
 
@@ -1875,22 +1861,61 @@ final class PlayerService: ObservableObject {
             if lyrics?.isEmpty != false { lyricsPhase = .empty }
             return
         }
-        let resolved = await Self.resolveLyrics(
-            track: track, options: SettingsManager.shared.lyricMatchOptions)
+        // 解析器无结构化运行：UI 等待超时绝不取消它。
+        //
+        // 智能匹配要串好几个平台再逐条校验，十秒经常不够；而被取消的
+        // 解析不进缓存，下一首切回来又要从头慢一遍——「歌词一直不出来」
+        // 就是它。超时只把界面交给空态，解析器继续跑，迟到的结果照样
+        // 发布（这首歌还在当前位置时）。
+        let resolverTask = Task {
+            await LyricResolver.shared.resolve(
+                track: track, options: SettingsManager.shared.lyricMatchOptions)
+        }
+        var resolved = await Self.waitForLyrics(resolverTask, seconds: 20)
         guard !Task.isCancelled, generation == resolveGeneration else { return }
-        guard let resolved else {
-            // 已经有离线缓存的那份就留着，别为了「没搜到更好的」把它清掉。
-            if lyrics?.isEmpty != false { lyricsPhase = .empty }
+        if let resolved {
+            publishLyrics(resolved, track: track, scope: scope)
             return
         }
+        // 已经有离线缓存的那份就留着，别为了「没搜到更好的」把它清掉。
+        if lyrics?.isEmpty != false { lyricsPhase = .empty }
+        // 迟到的结果：解析器没被取消，继续等它跑完。
+        resolved = await resolverTask.value
+        guard !Task.isCancelled, generation == resolveGeneration,
+              currentTrack?.id == track.id else { return }
+        guard let resolved else { return }
+        publishLyrics(resolved, track: track, scope: scope)
+    }
+
+    /// 歌词发布统一出口：归属标记、解析状态、离线留存都在这一处。
+    private func publishLyrics(_ resolved: ResolvedLyric, track: Track, scope: String?) {
         lyricsTrackID = track.id
         lyrics = resolved.lyrics
         lyricOrigin = resolved.origin
         updateLyricsCursor(at: progress)
         lyricsPhase = .loaded
         if let scope, let response = resolved.neteaseResponse,
-           SettingsManager.shared.enableAudioCache || DownloadManager.shared.isDownloaded(trackID: track.id) {
-            await OfflineMetadataStore.shared.keepPlaybackData(track: track, lyrics: response, scope: scope)
+           DownloadManager.shared.isDownloaded(trackID: track.id) {
+            Task {
+                await OfflineMetadataStore.shared.keepPlaybackData(
+                    track: track, lyrics: response, scope: scope)
+            }
+        }
+    }
+
+    /// 等一个任务，最多 `seconds` 秒；超时只取消「等待」，不取消任务本身。
+    private static func waitForLyrics(
+        _ task: Task<ResolvedLyric?, Never>, seconds: Double
+    ) async -> ResolvedLyric? {
+        await withTaskGroup(of: ResolvedLyric?.self) { group in
+            group.addTask { await task.value }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(seconds))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
         }
     }
 
@@ -2038,10 +2063,9 @@ final class PlayerService: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             // 已经切到这首了：让它走正常播放路径，别再塞缓存。
             guard self.currentTrack?.id != next.id else { return }
-            // 脚本给的地址不一定真能打开（CDN 403、签名过期、节点被墙）。
-            // 切歌时才发现的话，只能再解析一次——用户看到的就是「预加载
-            // 没用，还要等几秒」。这里先探一次，把死链挡在缓存之外。
-            guard await Self.probePreloadedURL(lx.url) else { return }
+            // 地址立刻入缓存：探测如果挡在写入前，慢 CDN 一次 HEAD 就能
+            // 吃掉 3 秒——切歌时缓存常常还没落，「秒播」变成「等几秒再
+            // 解析」。可达性验证放后台跑，确认死了再删条目。
             self.preloadedURLs[next.id] = PreloadedURL(
                 url: lx.url, timestamp: Date(),
                 scriptID: lx.scriptID, scriptName: lx.scriptName,
@@ -2050,6 +2074,14 @@ final class PlayerService: ObservableObject {
             if self.preloadedURLs.count > 3,
                let oldest = self.preloadedURLs.min(by: { $0.value.timestamp < $1.value.timestamp })?.key {
                 self.preloadedURLs[oldest] = nil
+            }
+            Task { @MainActor [weak self] in
+                let alive = await Self.probePreloadedURL(lx.url)
+                guard !alive, let self else { return }
+                // 只有还是这条地址时才删：期间可能已经换过一轮解析。
+                if self.preloadedURLs[next.id]?.url == lx.url {
+                    self.preloadedURLs[next.id] = nil
+                }
             }
         }
         preloadURLTask = task
