@@ -135,6 +135,7 @@ final class SettingsManager: ObservableObject {
         static let showsLyricSource = "settings.showsLyricSource"
         static let lyricsFontSize = "settings.lyricsFontSize"
         static let lyricsFontWeight = "settings.lyricsFontWeight"
+        static let lyricsFocusPosition = "settings.lyricsFocusPosition"
         static let duetLeftInset = "settings.lyricsDuetLeftInset"
         static let duetRightInset = "settings.lyricsDuetRightInset"
         static let immersiveControlsOffset = "settings.immersiveControlsOffset"
@@ -349,6 +350,23 @@ final class SettingsManager: ObservableObject {
                 return
             }
             UserDefaults.standard.set(clamped, forKey: Keys.lyricsFontSize)
+        }
+    }
+
+    /// 正在播放的歌词在整页里的垂直位置（0…1，从顶部算）。
+    static let lyricsFocusPositionRange: ClosedRange<Double> = 0.2...0.7
+
+    /// 正在播放的那一行落在屏幕多高的位置（比例）。只作用于沉浸竖屏
+    /// 的整页歌词；控制栏收起时会按高度比反算，保持同一绝对位置。
+    @Published var lyricsFocusPosition: Double {
+        didSet {
+            let clamped = min(max(lyricsFocusPosition, Self.lyricsFocusPositionRange.lowerBound),
+                              Self.lyricsFocusPositionRange.upperBound)
+            guard clamped == lyricsFocusPosition else {
+                lyricsFocusPosition = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Keys.lyricsFocusPosition)
         }
     }
 
@@ -645,6 +663,7 @@ final class SettingsManager: ObservableObject {
         onlineTTMLLyrics = defaults.object(forKey: Keys.onlineTTMLLyrics) as? Bool ?? true
         autoHideImmersiveControls =
             defaults.object(forKey: Keys.autoHideImmersiveControls) as? Bool ?? true
+        lyricsFocusPosition = defaults.object(forKey: Keys.lyricsFocusPosition) as? Double ?? 0.40
         preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
         showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
         // 默认顺序把 QQ、酷狗排在网易云前面：这两家的词基本都带逐字时间，

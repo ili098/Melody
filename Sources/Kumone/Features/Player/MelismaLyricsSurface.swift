@@ -28,6 +28,8 @@ final class MelismaLyricsModel: ObservableObject {
     /// 而不是瞬间平移。只对点击生效，拖动进度条仍是 `.immediate`。
     private var cascadeSeekPending = false
     private var cascadeSeekDeadline = ContinuousClock.now
+    /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
+    private var visibleAlignHeight: CGFloat = 0
     private var installedDuration: TimeInterval = -1
     private var installedVerbatim = true
     private var installedTranslation = true
@@ -182,6 +184,8 @@ final class MelismaLyricsModel: ObservableObject {
             // 安全边距下面。普通歌词不吃这两个值。
             config.duetLeftInset = settings.duetLeftInset
             config.duetRightInset = settings.duetRightInset
+            // 正在唱的那一行落在屏幕多高；控制栏收起时会按高度比反算。
+            config.alignPosition = settings.lyricsFocusPosition
             config.showTranslation = settings.showLyricsTranslation
             // 这一页以前固定开着罗马音 / 注音，设置页的「日文歌词读音」
             // 在沉浸页不生效。TTML 会把 <transliteration> 和 ruby 一起带进来，
@@ -310,6 +314,27 @@ final class MelismaLyricsModel: ObservableObject {
     /// 换歌前的硬重置：把渲染器里的旧图层、旧位图缓存全部丢掉。
     /// `clear` 只拆图层，烘焙缓存还在；同一块区域复用缓存时，上一首的
     /// 高亮残影会跟着新歌词一起浮上来——也就是换歌时那一下「鬼影」。
+    /// 控制栏收起后歌词区会变高，按比例把 alignPosition 反算，
+    /// 让正在唱的那句停在收起前的同一绝对高度。
+    func setChromeHidden(_ hidden: Bool) {
+        if hidden {
+            visibleAlignHeight = lyricsView.bounds.height
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.visibleAlignHeight > 0 else { return }
+                let height = max(1, self.lyricsView.bounds.height)
+                guard height > self.visibleAlignHeight else { return }
+                var config = self.lyricsView.configuration
+                config.alignPosition = min(0.85, SettingsManager.shared.lyricsFocusPosition
+                    * Double(self.visibleAlignHeight) / Double(height))
+                self.lyricsView.configuration = config
+                self.lyricsView.refreshLayout()
+            }
+        } else {
+            visibleAlignHeight = 0
+            applyAppearance()
+        }
+    }
+
     func hardReset() {
         installedLyrics = nil
         installedTTML = nil
@@ -576,6 +601,8 @@ struct MelismaLyricsSurface: View {
     @ObservedObject private var settings = SettingsManager.shared
     /// 上下边缘渐隐。渲染器是硬裁的，滚动时行会贴着边界被切掉半截。
     var edgeFade: Bool = true
+    /// 控制栏是否已收起。收起后歌词区变高，需要补偿聚焦位。
+    var chromeHidden: Bool = false
     /// 底部完全不透明的位置（0…1）。控制栏收起、歌词向下延伸时调到
     /// 0.92，让多出来的几句保持全亮，只在最底边渐隐。
     var bottomOpaque: CGFloat = 0.86
@@ -611,6 +638,7 @@ struct MelismaLyricsSurface: View {
                 model.onSeek = { player.seek(to: $0) }
                 model.onUserScroll = onUserScroll
                 model.onLyricTap = onLyricTap
+                model.setChromeHidden(chromeHidden)
                 model.bind(player: player)
                 // 不要 force：页面反复展开/收起时，强制重装会重放入场动画，
                 // 看起来像歌词整块「闪一下」。内部会按 trackKey + 歌词内容判重。
@@ -634,6 +662,9 @@ struct MelismaLyricsSurface: View {
                 // `player.lyricTTML` 还是上一份。发布新词时播放器紧接着
                 // 会把 TTML 清掉并单独发一次，由下面的订阅接手。
                 model.reload(lyrics, ttml: nil, duration: player.duration)
+            }
+            .onChange(of: chromeHidden) { hidden in
+                model.setChromeHidden(hidden)
             }
             .onReceive(player.$lyricTTML) { ttml in
                 // 后台升级完成：同一首歌内二次装载。所有权、时间轴都走

@@ -41,8 +41,8 @@ struct NowPlayingView: View {
     /// 沉浸竖屏歌词页：控制栏 5 秒无操作自动收起，点歌词/上滑唤出。
     @State private var showsImmersiveControls = true
     @State private var immersiveActivity = 0
-    /// 下滑累计，避免一指轻微抖动就收起。
-    @State private var lyricsScrollDownAccum: CGFloat = 0
+    /// 上滑累计，避免一指轻微抖动就收起。
+    @State private var lyricsScrollUpAccum: CGFloat = 0
     /// Held here rather than by the controls so the panel can sit above the
     /// whole page, with a catcher that closes it on a tap anywhere else.
     @State private var showsVolumeControl = false
@@ -945,7 +945,7 @@ struct NowPlayingView: View {
 
     private func revealImmersiveControls() {
         guard immersiveAutoHidesChrome else { return }
-        lyricsScrollDownAccum = 0
+        lyricsScrollUpAccum = 0
         if !showsImmersiveControls {
             withAnimation(.easeInOut(duration: 0.22)) { showsImmersiveControls = true }
         }
@@ -965,7 +965,7 @@ struct NowPlayingView: View {
         } else if delta > 2 {
             lyricsScrollDownAccum += delta
             if lyricsScrollDownAccum > 24 {
-                lyricsScrollDownAccum = 0
+                lyricsScrollUpAccum = 0
                 hideImmersiveControls()
             }
         }
@@ -1867,6 +1867,7 @@ private struct IOSImmersiveLyricsColumn: View {
             // 看不见——退出播放页重进、布局就绪后才显示出来。
             MelismaLyricsSurface(
                 model: melisma,
+                chromeHidden: chromeHidden,
                 bottomOpaque: chromeHidden ? 0.92 : 0.86,
                 onUserScroll: onUserScroll, onLyricTap: onLyricTap)
                 .accessibilityIdentifier("syncedLyricsScroll")
