@@ -25,7 +25,7 @@ struct LxSourcesView: View {
     /// 发现新版本后弹出的更新提示（底部 sheet，样式对齐应用更新）
     @State private var pendingUpdate: LxPendingUpdate?
     @State private var applyingUpdate = false
-    /// 检查更新模式：每行右侧的启停开关临时换成「检查」按钮
+    /// 检查更新模式：每行右侧的启停开关临时换成「更新」按钮
     @State private var isCheckMode = false
     #if os(iOS)
     // EditMode 在 macOS 上不可用；macOS 的 List 行本来就能直接拖动，
@@ -45,8 +45,8 @@ struct LxSourcesView: View {
     var body: some View {
         List {
             nowPlayingSection
-            scriptsSection
             importSection
+            scriptsSection
             if let errorMessage {
                 Section {
                     Label(errorMessage, systemImage: "exclamationmark.triangle")
@@ -79,15 +79,14 @@ struct LxSourcesView: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if !store.scripts.isEmpty {
-                    Button(isCheckMode ? "退出" : "检查更新") {
+                    Button(isCheckMode ? "退出" : "更新") {
                         withAnimation(AppAnimation.standard) {
                             isCheckMode.toggle()
                         }
                         if isCheckMode {
-                            showToast("点各行右侧的按钮检查更新")
+                            showToast("点各行右侧的「更新」按钮检查更新")
                         }
                     }
-                    .tint(isCheckMode ? Theme.accent : nil)
                     Button(isSorting ? "完成" : "排序") {
                         withAnimation(AppAnimation.standard) {
                             editMode = isSorting ? .inactive : .active
@@ -251,7 +250,7 @@ struct LxSourcesView: View {
             }
         } header: {
             HStack(alignment: .firstTextBaseline) {
-                Text("音源链")
+                Text("音源列表")
                 Spacer()
                 if !store.scripts.isEmpty {
                     Text(sortHint)
@@ -302,10 +301,13 @@ struct LxSourcesView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
-                HStack(spacing: 8) {
-                    if !script.author.isEmpty {
-                        Text(script.author)
-                    }
+                if !script.author.isEmpty {
+                    Text(script.author)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+                HStack(spacing: 6) {
                     if !script.version.isEmpty {
                         Text("v\(script.version)")
                     }
@@ -320,22 +322,28 @@ struct LxSourcesView: View {
             Spacer(minLength: 4)
 
             if isCheckMode {
-                // 检查模式：启停开关临时换成检查按钮
+                // 检查模式：启停开关临时换成更新按钮（胶囊样式，与更新
+                // 弹窗主按钮一致）
                 Button {
                     Task { await checkUpdate(script) }
                 } label: {
-                    if checkingScripts.contains(script.id) {
-                        ProgressView().controlSize(.small)
-                            .frame(minWidth: 52)
-                    } else {
-                        Label("检查", systemImage: "arrow.triangle.2.circlepath")
-                            .font(.caption.weight(.semibold))
-                            .frame(minWidth: 52)
+                    HStack(spacing: 6) {
+                        if checkingScripts.contains(script.id) {
+                            ProgressView().controlSize(.small).tint(.white)
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text("更新")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
                     }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(Theme.accent, in: Capsule())
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .tint(Theme.accent)
+                .buttonStyle(.plain)
+                .disabled(checkingScripts.contains(script.id))
             } else if !isSorting {
                 Toggle("", isOn: Binding(
                     get: { script.enabled },
@@ -350,8 +358,8 @@ struct LxSourcesView: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         #if os(iOS)
-        // iOS 上完全不放 contextMenu：长按是拖动排序的入口，多一个菜单
-        // 只会让两边打架。启停走左滑，删除走右滑。
+        // iOS 上完全不放 contextMenu：长按是拖动排序的入口。停用只走
+        // 行上的开关，右滑删除。
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
                 delete(script)
@@ -359,35 +367,12 @@ struct LxSourcesView: View {
                 Label("删除", systemImage: "trash")
             }
         }
-        .swipeActions(edge: .leading) {
-            Button {
-                Task { await checkUpdate(script) }
-            } label: {
-                Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
-            }
-            .tint(.blue)
-            Button {
-                store.setEnabled(!script.enabled, id: script.id)
-                LxPlaybackService.shared.invalidateEngines()
-            } label: {
-                Label(script.enabled ? "停用" : "启用",
-                      systemImage: script.enabled ? "pause.circle" : "play.circle")
-            }
-            .tint(script.enabled ? .orange : Theme.accent)
-        }
         #else
         .contextMenu {
             Button {
                 Task { await checkUpdate(script) }
             } label: {
                 Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
-            }
-            Button {
-                store.setEnabled(!script.enabled, id: script.id)
-                LxPlaybackService.shared.invalidateEngines()
-            } label: {
-                Label(script.enabled ? "停用" : "启用",
-                      systemImage: script.enabled ? "pause.circle" : "play.circle")
             }
             Divider()
             Button(role: .destructive) {
@@ -443,16 +428,10 @@ struct LxSourcesView: View {
             }
             .disabled(isFetchingURL)
 
-            if !store.scripts.isEmpty {
-                let allEnabled = store.scripts.allSatisfy(\.enabled)
-                Button {
-                    store.setAllEnabled(!allEnabled)
-                    LxPlaybackService.shared.invalidateEngines()
-                } label: {
-                    Label(allEnabled ? "全部停用" : "全部启用",
-                          systemImage: allEnabled ? "pause.circle" : "play.circle")
-                }
-            }
+            Toggle("自动检查", isOn: $settings.autoCheckLxUpdates)
+            Text("每次启动 Kumone 后在后台检查音源更新，发现新版本会提示。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

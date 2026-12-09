@@ -75,6 +75,21 @@ public struct IOSMainWindow: View {
             .environment(\.openDestination, openDestination)
             .modifier(PlaybackLifecycle())
             .task {
+                // 启动音源自动检查：完全在后台进行（脚本引擎的自有队列 +
+                // actor），不阻塞主线程与启动动画；开关在 LX 音源页。
+                if settings.autoCheckLxUpdates {
+                    Task.detached(priority: .utility) {
+                        try? await Task.sleep(nanoseconds: 6_000_000_000)
+                        let scripts = await MainActor.run {
+                            LxScriptStore.shared.enabledScripts
+                        }
+                        for script in scripts {
+                            guard !Task.isCancelled else { return }
+                            await LxPlaybackService.shared.reloadAndWarmup(
+                                scriptID: script.id)
+                        }
+                    }
+                }
                 // 启动预热 LX 脚本。脚本初始化要连 token，冷启动三到八秒；
                 // 等用户点播放再跑，表现就是「点了半天不出声」。放到首帧
                 // 之后单独起一个任务，不拖慢主界面和下载恢复。

@@ -138,6 +138,7 @@ final class SettingsManager: ObservableObject {
         static let lyricsFocusPosition = "settings.lyricsFocusPosition"
         static let hidesLyricsPageIndicator = "settings.hidesLyricsPageIndicator"
         static let animatedArtwork = "settings.animatedArtwork"
+        static let autoCheckLxUpdates = "settings.autoCheckLxUpdates"
         static let duetLeftInset = "settings.lyricsDuetLeftInset"
         static let duetRightInset = "settings.lyricsDuetRightInset"
         static let immersiveControlsOffset = "settings.immersiveControlsOffset"
@@ -363,10 +364,17 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 播放页大封面用 Apple Music 官方动图短片替换静态图。默认关。
+    /// 播放页大封面用动图短片循环播放。默认关。
     @Published var animatedArtwork: Bool {
         didSet {
             UserDefaults.standard.set(animatedArtwork, forKey: Keys.animatedArtwork)
+        }
+    }
+
+    /// 每次启动 Kumone 后在后台检查 LX 音源更新。默认开。
+    @Published var autoCheckLxUpdates: Bool {
+        didSet {
+            UserDefaults.standard.set(autoCheckLxUpdates, forKey: Keys.autoCheckLxUpdates)
         }
     }
 
@@ -685,6 +693,8 @@ final class SettingsManager: ObservableObject {
             defaults.object(forKey: Keys.hidesLyricsPageIndicator) as? Bool ?? false
         animatedArtwork =
             defaults.object(forKey: Keys.animatedArtwork) as? Bool ?? false
+        autoCheckLxUpdates =
+            defaults.object(forKey: Keys.autoCheckLxUpdates) as? Bool ?? true
         preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
         showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
         // 默认顺序把 QQ、酷狗排在网易云前面：这两家的词基本都带逐字时间，

@@ -68,7 +68,9 @@ struct PlaybackInfoView: View {
                 .frame(width: 64, height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text(report.title)
+                Text(report.servedQuality == nil
+                     ? report.title
+                     : "\(report.title) · \(qualityName(report.servedQuality))")
                     .font(.headline)
                     .lineLimit(2)
                 Text(report.artist)
@@ -96,14 +98,14 @@ struct PlaybackInfoView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(noSource ? "官方音源（未导入 LX 音源）" : sourceTitle(report))
                         .font(.subheadline.weight(.semibold))
-                    Text(sourceSubtitle(report, noSource: noSource))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if sourceSubtitle(report, noSource: noSource).isEmpty == false {
+                        Text(sourceSubtitle(report, noSource: noSource))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 0)
-                if report.route == .lx {
-                    Pill(text: "LX", color: Theme.accent)
-                } else if report.route == .cloud {
+                if report.route == .cloud {
                     Pill(text: "云盘", color: .orange)
                 }
             }
@@ -346,7 +348,7 @@ struct PlaybackInfoView: View {
         case .official:
             return report.fallbackReason == nil ? "官方音源" : "官方音源 · 兜底"
         case .cloud: return "云盘 · 官方地址"
-        case .lx: return "LX · \(report.scriptName ?? "未知脚本")"
+        case .lx: return report.scriptName ?? "未知脚本"
         case .cache: return "本地缓存"
         case .download: return "已下载到本机"
         }
@@ -369,7 +371,7 @@ struct PlaybackInfoView: View {
                 ? "网易云官方接口直接返回播放地址"
                 : "非云盘歌曲本应走 LX，脚本全失败后才回退到这里"
         case .cloud: return "用户上传的云盘文件，不受版权限制"
-        case .lx: return "由导入的脚本解析出地址，文件不经过本项目服务器"
+        case .lx: return ""
         case .cache: return "上次播放留下的缓存，没有重新请求音源"
         case .download: return "使用已下载的文件，优先于任何网络音源"
         }

@@ -47,10 +47,11 @@ struct LxUpdateSheet: View {
             }
 
             if let changelog = pending.changelog, !changelog.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .center, spacing: 6) {
                     Text("更新日志")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
                     ScrollView {
                         Text(changelog)
                             .font(.caption)
@@ -68,18 +69,19 @@ struct LxUpdateSheet: View {
                 onApply()
                 dismiss()
             } label: {
-                HStack {
+                HStack(spacing: 8) {
                     if applying {
-                        ProgressView().controlSize(.small)
+                        ProgressView().controlSize(.small).tint(.white)
                     } else {
-                        Image(systemName: "arrow.down.circle.fill")
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 15, weight: .semibold))
                     }
                     Text("更新")
                         .font(.system(size: 15, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Theme.accent, in: Capsule())
                 .foregroundStyle(.white)
             }
             .buttonStyle(.plain)
