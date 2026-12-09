@@ -75,11 +75,24 @@ struct LxSourcesView: View {
         #endif
         #if os(iOS)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
                 if !store.scripts.isEmpty {
+                    Button(isCheckMode ? "退出" : "检查更新") {
+                        withAnimation(AppAnimation.standard) {
+                            isCheckMode.toggle()
+                        }
+                        if isCheckMode {
+                            showToast("点各行右侧的按钮检查更新")
+                        }
+                    }
+                    .tint(isCheckMode ? Theme.accent : nil)
                     Button(isSorting ? "完成" : "排序") {
                         withAnimation(AppAnimation.standard) {
                             editMode = isSorting ? .inactive : .active
+                        }
+                        // 排序与检查互斥：进排序先退出检查模式
+                        if editMode != .inactive {
+                            isCheckMode = false
                         }
                     }
                 }
@@ -290,7 +303,24 @@ struct LxSourcesView: View {
 
             Spacer(minLength: 4)
 
-            if !isSorting {
+            if isCheckMode {
+                // 检查模式：启停开关临时换成检查按钮
+                Button {
+                    Task { await checkUpdate(script) }
+                } label: {
+                    if updateStates[script.id] == .checking {
+                        ProgressView().controlSize(.small)
+                            .frame(minWidth: 52)
+                    } else {
+                        Label("检查", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.caption.weight(.semibold))
+                            .frame(minWidth: 52)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(Theme.accent)
+            } else if !isSorting {
                 Toggle("", isOn: Binding(
                     get: { script.enabled },
                     set: { value in
@@ -426,6 +456,7 @@ struct LxSourcesView: View {
               let url = URL(string: address),
               url.scheme == "http" || url.scheme == "https" else {
             updateStates[script.id] = .noUpdateURL
+            showToast("「\(script.name)」没有更新地址：从 URL 导入或在脚本头部写 @updateUrl")
             return
         }
         updateStates[script.id] = .checking
@@ -446,6 +477,7 @@ struct LxSourcesView: View {
             // 更新地址指向其它音源时拒绝，防止误更新
             guard !meta.name.isEmpty, meta.name == script.name else {
                 updateStates[script.id] = .failed("更新地址指向其它音源")
+                showToast("「\(script.name)」检查失败：更新地址指向其它音源")
                 return
             }
             if LxScript.isNewerVersion(meta.version, than: script.version) {
@@ -461,11 +493,13 @@ struct LxSourcesView: View {
                     raw: raw)
             } else {
                 updateStates[script.id] = .latest
+                showToast("「\(script.name)」已是最新版本" + (script.version.isEmpty ? "" : " v\(script.version)"))
             }
         } catch is CancellationError {
             updateStates[script.id] = nil
         } catch {
             updateStates[script.id] = .failed(error.localizedDescription)
+            showToast("「\(script.name)」检查失败：\(error.localizedDescription)")
         }
     }
 
