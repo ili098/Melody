@@ -192,7 +192,7 @@ struct AnimatedArtwork: View {
 struct MotionCoverVideoLayer: UIViewRepresentable {
     let player: AVPlayer
 
-    private final class LayerView: UIView {
+    final class LayerView: UIView {
         override static var layerClass: AnyClass { AVPlayerLayer.self }
     }
 
@@ -212,7 +212,7 @@ struct MotionCoverVideoLayer: UIViewRepresentable {
 struct MotionCoverVideoLayer: NSViewRepresentable {
     let player: AVPlayer
 
-    private final class LayerView: NSView {
+    final class LayerView: NSView {
         override static var layerClass: AnyClass { AVPlayerLayer.self }
     }
 
