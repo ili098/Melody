@@ -14,12 +14,21 @@ struct LyricMatchingSettingsView: View {
             }
 
             if settings.smartLyricMatching {
-                Section("平台顺序") {
+                Section {
                     ForEach(settings.lyricSourceOrder, id: \.self) { raw in
                         if let platform = LyricPlatform(rawValue: raw) {
-                            platformRow(platform, raw: raw)
+                            platformRow(platform)
                         }
                     }
+                    .onMove { source, destination in
+                        var order = settings.lyricSourceOrder
+                        order.move(fromOffsets: source, toOffset: destination)
+                        settings.lyricSourceOrder = order
+                    }
+                } header: {
+                    Text("平台顺序")
+                } footer: {
+                    Text("长按拖动调整，越靠上越先取词。")
                 }
 
                 Section {
@@ -52,10 +61,12 @@ struct LyricMatchingSettingsView: View {
         .navigationTitle("歌词匹配")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        // 和播放队列一致：不点「编辑」，长按一行抬起来就能上下拖。
+        .environment(\.editMode, .constant(.active))
         #endif
     }
 
-    private func platformRow(_ platform: LyricPlatform, raw: String) -> some View {
+    private func platformRow(_ platform: LyricPlatform) -> some View {
         HStack(spacing: 10) {
             Image(systemName: platform.symbol)
                 .font(.system(size: 14, weight: .semibold))
@@ -63,33 +74,6 @@ struct LyricMatchingSettingsView: View {
                 .frame(width: 20)
             Text(platform.title)
             Spacer()
-            Button {
-                move(raw, by: -1)
-            } label: {
-                Image(systemName: "chevron.up")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 28, height: 24)
-            }
-            .buttonStyle(.borderless)
-            .disabled(settings.lyricSourceOrder.first == raw)
-            Button {
-                move(raw, by: 1)
-            } label: {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 28, height: 24)
-            }
-            .buttonStyle(.borderless)
-            .disabled(settings.lyricSourceOrder.last == raw)
         }
-    }
-
-    private func move(_ raw: String, by offset: Int) {
-        var order = settings.lyricSourceOrder
-        guard let index = order.firstIndex(of: raw) else { return }
-        let target = index + offset
-        guard order.indices.contains(target) else { return }
-        order.swapAt(index, target)
-        settings.lyricSourceOrder = order
     }
 }

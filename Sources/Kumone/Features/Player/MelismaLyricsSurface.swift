@@ -24,6 +24,10 @@ final class MelismaLyricsModel: ObservableObject {
     /// 当前文档时间相对播放时间的偏移。只有 TTML 与基准整体差一个前奏时
     /// 才非 0；平台逐字歌词永远是 0。
     private var installedTTMLShift: TimeInterval = 0
+    /// 用户刚点了某一句：下一次时钟跳变要走 `.cascade` 的双向级联滚动，
+    /// 而不是瞬间平移。只对点击生效，拖动进度条仍是 `.immediate`。
+    private var cascadeSeekPending = false
+    private var cascadeSeekDeadline = ContinuousClock.now
     private var installedDuration: TimeInterval = -1
     private var installedVerbatim = true
     private var installedTranslation = true
@@ -54,6 +58,11 @@ final class MelismaLyricsModel: ObservableObject {
         didSet {
             lyricsView.onSeek = { [weak self] time in
                 guard let self else { return }
+                // 点击是「跳句」，不是拖进度条：紧跟其后的时钟跳变交给
+                // `.cascade`（MelismaKit 文档里点击行的指定动效），
+                // 让新旧两段歌词按阅读方向级联跟进。
+                self.cascadeSeekPending = true
+                self.cascadeSeekDeadline = ContinuousClock.now + .seconds(2)
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
                 // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
                 self.onSeek?(time - self.installedTTMLShift)
@@ -79,9 +88,10 @@ final class MelismaLyricsModel: ObservableObject {
         // 三个点的间奏指示器默认只有正文的 1.15 倍，实机上太小、
         // 几乎看不出那里是「等一拍」。
         config.interludeDotScale = 1.9
-        // 间奏按「正在播放的行」处理：间奏期间上一句退暗、焦点挪到
-        // 三个点下方，三个点以激活色逐个亮起——它们就是当前的歌词。
-        config.interludeTakesFocus = true
+        // 恢复 MelismaKit 原版：间奏点只在两行之间占一个槽位，不接管焦点，
+        // 也不把滚动中心挪到三个点上。之前「间奏即焦点」那次改动会让整页
+        // 在间奏时多滚一段，已按原版行为撤回。
+        config.interludeTakesFocus = false
         config.palette.mainActive = .white
         config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
         config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.45)
@@ -260,10 +270,17 @@ final class MelismaLyricsModel: ObservableObject {
         // 它要求这次的采样真的送到，且播放状态没在切换。偏差超过 1 秒
         // 就直接强制重锚——宁可跳一下，也不能让逐字高亮停在第一句、
         // 人声已经唱到第五句。用户正在手动浏览时不抢，等他点行或超时回来。
-        if lyricsView.isFollowing,
-           abs(time - lyricsView.currentMediaTime) > 1.0 {
+        if cascadeSeekPending, now > cascadeSeekDeadline {
+            cascadeSeekPending = false
+        }
+        // 点击后的跳变门槛放低：相邻两句常常只差零点几秒，用 1 秒的
+        // 阈值会漏掉，点完还是硬切。
+        let drift = abs(time - lyricsView.currentMediaTime)
+        if lyricsView.isFollowing, drift > (cascadeSeekPending ? 0.2 : 1.0) {
+            let motion: LyricsSeekMotion = cascadeSeekPending ? .cascade : .immediate
+            cascadeSeekPending = false
             _ = lyricsView.synchronize(
-                time: time, playing: playing, seek: true, motion: .immediate)
+                time: time, playing: playing, seek: true, motion: motion)
         }
         _ = lyricsView.synchronize(time: time, playing: playing)
     }
@@ -281,6 +298,7 @@ final class MelismaLyricsModel: ObservableObject {
         installedLyrics = nil
         installedTTML = nil
         installedTTMLShift = 0
+        cascadeSeekPending = false
         installedTrackKey = nil
         installedDuration = -1
         lastPushedTime = -1

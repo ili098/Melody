@@ -191,6 +191,11 @@ struct SearchView: View {
                 }
                 PlayerClearanceSpacer()
             }
+            #if os(iOS)
+            // iOS 26 的 search scopes 胶囊直接压着内容，首行几乎贴着它。
+            // 只让出 8pt：再多会把结果整体推低，滚动区显得空。
+            .padding(.top, 8)
+            #endif
         }
     }
 

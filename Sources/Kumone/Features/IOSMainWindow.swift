@@ -46,6 +46,10 @@ public struct IOSMainWindow: View {
     /// 一页」做帧内合并——一帧里已经 push 过就丢弃后续的；后退（数量
     /// 减少）、整段替换（状态恢复、popToRoot）不经过这个闸门。
     @State private var acceptsNavigationPush = true
+    /// 上一次真正落栈的时间。SwiftUI 会把同一个手势再派给旁边复用中的
+    /// NavigationLink，第二次 push 有时晚到一两个 RunLoop 之后——只在
+    /// 同一帧内去重挡不住，表现为「进了专辑又盖出一层歌手页」。
+    @State private var lastNavigationPushAt = ContinuousClock.now - .seconds(10)
 
     public init() {}
 
@@ -426,7 +430,13 @@ public struct IOSMainWindow: View {
                     && newValue.prefix(old.count).elementsEqual(old)
                 if isSingleAppend {
                     guard acceptsNavigationPush else { return }
+                    // 一次跳转后的 0.6 秒内不再接受新的追加：页面切换动画
+                    // 本来就要 0.35 秒左右，真人不可能在这段时间里点开
+                    // 下一页，晚到的追加只可能是同一个手势的幽灵回放。
+                    guard ContinuousClock.now - lastNavigationPushAt > .milliseconds(600)
+                    else { return }
                     acceptsNavigationPush = false
+                    lastNavigationPushAt = .now
                     DispatchQueue.main.async { self.acceptsNavigationPush = true }
                 }
                 base.wrappedValue = newValue

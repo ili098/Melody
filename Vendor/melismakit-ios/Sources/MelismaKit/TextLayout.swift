@@ -118,7 +118,10 @@ final class TextLayoutEngine {
         let size = max(10,config.fontSize)
         let pad = width <= 500 ? 20.0 : size
         let inner = max(20,width-pad*2)
-        let content = max(10,hasDuet ? inner*0.85-size*0.2 : inner-size*0.4)
+        // 对唱两列分别贴左右边界，中间留白靠行本身的长度撑开。
+        // 原来按 0.85 收窄再居中，左右两边各空出近 50pt，看着像两行字
+        // 挤在屏幕中间；这里直接用满可用宽度，左列贴左、右列贴右。
+        let content = max(10,hasDuet ? inner : inner-size*0.4)
         return GroupTextLayout(main:line(group.main,width:content,config:config,dynamic:dynamic,fontSize:size),
                                background:group.background.map { line($0,width:content,config:config,dynamic:dynamic,fontSize:max(10,size*0.7)) },
                                padding:size*0.4,gap:size*0.3,width:width)
