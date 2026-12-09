@@ -957,14 +957,14 @@ struct NowPlayingView: View {
         withAnimation(.easeInOut(duration: 0.22)) { showsImmersiveControls = false }
     }
 
-    /// 手指向下（正位移）滑歌词 → 收起；向上滑 → 唤出。
+    /// 手指向上滑（delta < 0，往后面的歌词翻）→ 收起；向下滑 → 唤出。
     private func handleLyricsScroll(_ delta: CGFloat) {
         guard immersiveAutoHidesChrome else { return }
-        if delta < -2 {
+        if delta > 2 {
             revealImmersiveControls()
-        } else if delta > 2 {
-            lyricsScrollDownAccum += delta
-            if lyricsScrollDownAccum > 24 {
+        } else if delta < -2 {
+            lyricsScrollUpAccum += -delta
+            if lyricsScrollUpAccum > 24 {
                 lyricsScrollUpAccum = 0
                 hideImmersiveControls()
             }
