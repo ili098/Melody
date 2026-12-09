@@ -30,6 +30,8 @@ final class MelismaLyricsModel: ObservableObject {
     private var cascadeSeekDeadline = ContinuousClock.now
     /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
     private var visibleAlignHeight: CGFloat = 0
+    /// 最近一次 reload 的输入，自愈重装时原样重放。
+    private var lastReloadInputs: (lyrics: ParsedLyrics?, ttml: TTMLPresentation?, duration: TimeInterval)?
     private var installedDuration: TimeInterval = -1
     private var installedVerbatim = true
     private var installedTranslation = true
@@ -274,6 +276,18 @@ final class MelismaLyricsModel: ObservableObject {
     /// AVPlayer 的 `timeControlStatus` 有时已经报 .playing，声音却还没出来
     /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
     private func push(_ player: PlayerService) {
+        // 自愈：词已发布、归属也对，但渲染器里没有文档——说明任何一条
+        // 装载路径都没走到。0.2 秒一拍的心跳里原样重放最近一次输入。
+        if player.lyrics?.isEmpty == false,
+           player.lyricsTrackID == player.currentTrack?.id,
+           !lyricsView.hasInstalledDocument,
+           let last = lastReloadInputs {
+            installedLyrics = nil
+            installedTTML = nil
+            installedTrackKey = nil
+            reload(last.lyrics, ttml: last.ttml, duration: last.duration, force: true)
+            return
+        }
         let now = ContinuousClock.now
         // TTML 与基准版本整体差一个前奏时，文档时间 = 播放时间 + 偏移。
         // 平台逐字歌词的偏移恒为 0，这条路径和以前完全一致。
@@ -363,6 +377,7 @@ final class MelismaLyricsModel: ObservableObject {
         duration: TimeInterval,
         force: Bool = false
     ) {
+        lastReloadInputs = (lyrics, ttml, duration)
         // 所有权校验：只有播放器认定「这份歌词属于当前这首歌」才允许装载。
         //
         // 切歌是一个多字段、跨异步的交接：currentTrack 先换，lyrics 要等

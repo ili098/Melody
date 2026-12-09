@@ -112,6 +112,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         }
     }
     public var onSeek: ((Double)->Void)?
+    /// 是否已装载文档。宿主用它做自愈检查：歌词已发布但这里仍是 false，
+    /// 说明装载被任何一条路径漏掉，直接重装即可。
+    public var hasInstalledDocument: Bool { document != nil }
     /// 手动拖动歌词时回调每帧位移（pt）。正值 = 手指向下（往更早的歌词走），
     /// 负值 = 手指向上。宿主用它判断「下滑收起界面 / 上滑唤出」。
     public var onUserScrollDelta: ((CGFloat)->Void)?
