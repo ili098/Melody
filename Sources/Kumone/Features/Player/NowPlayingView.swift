@@ -750,6 +750,7 @@ struct NowPlayingView: View {
                 } else {
                     NowPlayingLyricsPager(isShown: showLyricsOnMobile, horizontalInset: 32) {
                         IOSImmersiveLyricsColumn(
+                            chromeHidden: !showsImmersiveControls,
                             onUserScroll: handleLyricsScroll,
                             onLyricTap: revealImmersiveControls)
                     }
@@ -1840,12 +1841,15 @@ private struct IOSImmersiveLyricsColumn: View {
     // MelismaKit 的原生逐字歌词：解析、排版、弹簧滚动、模糊与扫光都由它负责，
     // 这里只把 kumone 已解析好的歌词映射过去（见 MelismaLyricsSurface.swift）。
     @StateObject private var melisma: MelismaLyricsModel
+    var chromeHidden: Bool = false
     var onUserScroll: ((CGFloat) -> Void)? = nil
     var onLyricTap: (() -> Void)? = nil
 
     init(horizontal: Bool = false,
+         chromeHidden: Bool = false,
          onUserScroll: ((CGFloat) -> Void)? = nil,
          onLyricTap: (() -> Void)? = nil) {
+        self.chromeHidden = chromeHidden
         self.onUserScroll = onUserScroll
         self.onLyricTap = onLyricTap
         // LyricsView 是 UIKit 视图，必须在主线程构造；SwiftUI 的 View init
@@ -1863,6 +1867,7 @@ private struct IOSImmersiveLyricsColumn: View {
             // 看不见——退出播放页重进、布局就绪后才显示出来。
             MelismaLyricsSurface(
                 model: melisma, usesPageStyle: true,
+                bottomOpaque: chromeHidden ? 0.92 : 0.86,
                 onUserScroll: onUserScroll, onLyricTap: onLyricTap)
                 .accessibilityIdentifier("syncedLyricsScroll")
                 .overlay(alignment: .topTrailing) {

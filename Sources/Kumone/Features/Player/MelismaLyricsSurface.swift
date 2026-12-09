@@ -576,6 +576,9 @@ struct MelismaLyricsSurface: View {
     @ObservedObject private var settings = SettingsManager.shared
     /// 上下边缘渐隐。渲染器是硬裁的，滚动时行会贴着边界被切掉半截。
     var edgeFade: Bool = true
+    /// 底部完全不透明的位置（0…1）。控制栏收起、歌词向下延伸时调到
+    /// 0.92，让多出来的几句保持全亮，只在最底边渐隐（对齐 MeloX）。
+    var bottomOpaque: CGFloat = 0.86
     /// 是否套用「歌词页调整」里的左右位置。只有整页歌词打开；
     /// 封面下那块 160pt 高的小窗保持满宽，跟着偏移会明显歪。
     var usesPageStyle: Bool = false
@@ -593,10 +596,11 @@ struct MelismaLyricsSurface: View {
                         stops: [
                             .init(color: .clear, location: 0),
                             .init(color: .black, location: 0.08),
-                            // 底部渐隐整体上移：原来 0.90 才开始淡出，最后一行
-                            // 会一直顶到控制栏边缘。提前到 0.86，并在 0.97
-                            // 收干净，视觉上歌词区底部抬高了一截。
-                            .init(color: .black, location: 0.86),
+                            // 底部渐隐：默认 0.86，控制栏收起、歌词延伸时
+                            // 宿主会把它下移到 0.92（对齐 MeloX），让多出
+                            // 来的几句保持全亮，只在最底边淡出。
+                            .init(color: .black,
+                                  location: min(max(bottomOpaque, 0.5), 0.94)),
                             .init(color: .clear, location: 0.97),
                         ],
                         startPoint: .top,
