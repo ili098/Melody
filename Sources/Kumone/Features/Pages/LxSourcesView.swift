@@ -20,6 +20,7 @@ struct LxSourcesView: View {
     @State private var showURLImport = false
     @State private var urlText = ""
     @State private var isFetchingURL = false
+    @ObservedObject private var settings = SettingsManager.shared
     /// 正在检查更新的音源（按钮上显示进度）
     @State private var checkingScripts: Set<String> = []
     /// 发现新版本后弹出的更新提示（底部 sheet，样式对齐应用更新）
