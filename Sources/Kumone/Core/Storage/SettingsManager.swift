@@ -674,7 +674,7 @@ final class SettingsManager: ObservableObject {
             defaults.object(forKey: Keys.autoHideImmersiveControls) as? Bool ?? true
         lyricsFocusPosition = defaults.object(forKey: Keys.lyricsFocusPosition) as? Double ?? 0.40
         hidesLyricsPageIndicator =
-            defaults.object(forKey: Keys.hidesLyricsPageIndicator) as? Bool ?? true
+            defaults.object(forKey: Keys.hidesLyricsPageIndicator) as? Bool ?? false
         preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
         showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
         // 默认顺序把 QQ、酷狗排在网易云前面：这两家的词基本都带逐字时间，
