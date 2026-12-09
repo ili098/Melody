@@ -98,7 +98,10 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 || c.showRuby != o.showRuby || c.showRomanization != o.showRomanization
                 || c.translationLanguage != o.translationLanguage || c.romanizationLanguage != o.romanizationLanguage
                 || c.surface != o.surface || c.emphasis != o.emphasis || c.obscenity != o.obscenity
-                || c.maskCharacter != o.maskCharacter || c.wordFadeWidth != o.wordFadeWidth {
+                || c.maskCharacter != o.maskCharacter || c.wordFadeWidth != o.wordFadeWidth
+                // 对唱左右边距只影响排版几何，不标脏就不会重排，
+                // 表现为滑杆拖了没反应。
+                || c.duetLeftInset != o.duetLeftInset || c.duetRightInset != o.duetRightInset {
                 layoutDirty = true
                 // Switching a sub-line on or off changes content, not geometry:
                 // the next reflow animates words to their new places.
