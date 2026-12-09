@@ -119,12 +119,12 @@ final class TextLayoutEngine {
     func group(_ group: PreparedGroup, width: Double, config: LyricsConfiguration, dynamic: Bool, hasDuet: Bool) -> GroupTextLayout {
         layoutCount += 1
         let size = max(10,config.fontSize)
-        let pad = width <= 500 ? 20.0 : size
-        // 对唱两列各自贴边：左边距、右边距可由宿主分别配置。非对唱行
-        // 仍走原来的对称 pad，排版结果和改动前完全一致。
-        let cap = width*0.35
-        let leading = hasDuet ? min(max(0, config.duetLeftInset), cap) : pad
-        let trailing = hasDuet ? min(max(0, config.duetRightInset), cap) : pad
+        // 歌词的左右位置由宿主统一给：左对齐的行从 duetLeftInset 开始，
+        // 对唱右列贴 width-duetRightInset。非对唱行也吃左值，这样一套
+        // 滑杆就能同时管普通歌词和两句对唱，不需要再叠一层整页偏移。
+        let cap = width*0.45
+        let leading = min(max(0, config.duetLeftInset), cap)
+        let trailing = min(max(0, config.duetRightInset), cap)
         let inner = max(20,width-leading-trailing)
         let content = max(10,hasDuet ? inner : inner-size*0.4)
         return GroupTextLayout(main:line(group.main,width:content,config:config,dynamic:dynamic,fontSize:size),

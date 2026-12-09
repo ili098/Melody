@@ -19,7 +19,7 @@ struct LyricsAppearanceView: View {
                     LyricsPageCanvas(
                         fontSize: settings.lyricsFontSize,
                         fontWeight: settings.lyricsFontWeight,
-                        horizontalInset: settings.lyricsHorizontalInset,
+                        horizontalInset: settings.duetLeftInset,
                         showTranslation: settings.showLyricsTranslation,
                         lines: previewLines,
                         focus: previewFocus,
@@ -68,17 +68,6 @@ struct LyricsAppearanceView: View {
                 )
             }
 
-            Section("左右位置") {
-                slider(
-                    value: $settings.lyricsHorizontalInset,
-                    range: SettingsManager.lyricsHorizontalInsetRange,
-                    step: 1,
-                    leading: "arrow.left",
-                    trailing: "arrow.right",
-                    readout: insetName
-                )
-            }
-
             Section {
                 slider(
                     value: $settings.duetLeftInset,
@@ -86,7 +75,7 @@ struct LyricsAppearanceView: View {
                     step: 1,
                     leading: "text.alignleft",
                     trailing: "arrow.left",
-                    readout: "左列左边距 \(Int(settings.duetLeftInset)) pt"
+                    readout: "左侧 \(Int(settings.duetLeftInset)) pt"
                 )
                 slider(
                     value: $settings.duetRightInset,
@@ -94,12 +83,12 @@ struct LyricsAppearanceView: View {
                     step: 1,
                     leading: "arrow.right",
                     trailing: "text.alignright",
-                    readout: "右列右边距 \(Int(settings.duetRightInset)) pt"
+                    readout: "右侧 \(Int(settings.duetRightInset)) pt"
                 )
             } header: {
-                Text("对唱位置")
+                Text("歌词左右位置")
             } footer: {
-                Text("只作用于 TTML 对唱歌词：左列贴左边距、右列贴右边距。默认 20pt，和顶部操作按钮对齐。")
+                Text("左侧位置控制左对齐歌词的起点（普通歌词和对唱左列），右侧位置控制对唱右列的右边缘。默认 20pt。")
                     .font(.caption)
             }
 
@@ -179,13 +168,6 @@ struct LyricsAppearanceView: View {
         return (text?.isEmpty == false) ? text : nil
     }
 
-    private var insetName: String {
-        let value = Int(settings.lyricsHorizontalInset.rounded())
-        if value < 0 { return "左移 \(abs(value)) pt" }
-        if value > 0 { return "两侧留白 \(value) pt" }
-        return "居中"
-    }
-
     private func slider(
         value: Binding<Double>,
         range: ClosedRange<Double>,
@@ -233,7 +215,7 @@ private struct LyricsFullPreview: View {
             LyricsPageCanvas(
                 fontSize: settings.lyricsFontSize,
                 fontWeight: settings.lyricsFontWeight,
-                horizontalInset: settings.lyricsHorizontalInset,
+                horizontalInset: settings.duetLeftInset,
                 showTranslation: settings.showLyricsTranslation,
                 lines: lines,
                 focus: focus,
@@ -337,16 +319,33 @@ private struct LyricsFullPreview: View {
 
             VStack(spacing: 4) {
                 HStack {
-                    Text("左右位置")
+                    Text("左侧位置")
                     Spacer()
-                    Text(insetName)
+                    Text("\(Int(settings.duetLeftInset)) pt")
                         .foregroundStyle(.white.opacity(0.6))
                         .monospacedDigit()
                 }
                 .font(.caption)
                 Slider(
-                    value: $settings.lyricsHorizontalInset,
-                    in: SettingsManager.lyricsHorizontalInsetRange,
+                    value: $settings.duetLeftInset,
+                    in: SettingsManager.duetInsetRange,
+                    step: 1
+                )
+                .tint(.white)
+            }
+
+            VStack(spacing: 4) {
+                HStack {
+                    Text("右侧位置")
+                    Spacer()
+                    Text("\(Int(settings.duetRightInset)) pt")
+                        .foregroundStyle(.white.opacity(0.6))
+                        .monospacedDigit()
+                }
+                .font(.caption)
+                Slider(
+                    value: $settings.duetRightInset,
+                    in: SettingsManager.duetInsetRange,
                     step: 1
                 )
                 .tint(.white)
@@ -362,12 +361,6 @@ private struct LyricsFullPreview: View {
         .padding(.bottom, 8)
     }
 
-    private var insetName: String {
-        let value = Int(settings.lyricsHorizontalInset.rounded())
-        if value < 0 { return "左移 \(abs(value)) pt" }
-        if value > 0 { return "两侧留白 \(value) pt" }
-        return "居中"
-    }
 }
 
 /// 一页真实的歌词页版式：顶栏 + 歌词 + 进度条 + 控制条。

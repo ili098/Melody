@@ -571,9 +571,6 @@ struct MelismaLyricsSurface: View {
     var body: some View {
         MelismaKitViewRepresentable(view: model.lyricsView)
             .background(Color.clear)
-            // 正值：两侧一起收窄，整块更居中。
-            .padding(.leading, pageInset > 0 ? pageInset : 0)
-            .padding(.trailing, pageInset > 0 ? pageInset : 0)
             .mask {
                 if edgeFade {
                     LinearGradient(
@@ -626,12 +623,6 @@ struct MelismaLyricsSurface: View {
             }
     }
 
-    private var pageInset: CGFloat {
-        guard usesPageStyle else { return 0 }
-        // 只允许收窄，不允许把整块推出可视区：负偏移会让歌词钻到屏幕
-        // 圆角 / 翻页层下面，看起来像被一层透明的东西盖住。
-        return CGFloat(min(max(settings.lyricsHorizontalInset, 0), 64))
-    }
 }
 
 /// 只放行纵向拖动的 pan；横向的交还给外层 TabView（歌词 ↔ 评论）。

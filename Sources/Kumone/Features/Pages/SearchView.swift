@@ -132,7 +132,9 @@ struct SearchView: View {
     var body: some View {
         Group {
             #if os(iOS)
-            if model.isShowingSuggestions, !model.suggestions.isEmpty {
+            if model.isShowingSuggestions {
+                // 一开始就接管，不等联想请求回来；否则旧结果会先闪一下，
+                // 看起来像「先搜了一次歌，再弹联想」。
                 suggestionList
             } else {
                 searchContent
@@ -172,10 +174,8 @@ struct SearchView: View {
             // 刚点过联想词时 searchText 与 query 相等，不要把联想面板
             // 又弹回来。
             model.isShowingSuggestions = !trimmed.isEmpty && trimmed != model.query
-            guard model.isShowingSuggestions else {
-                if trimmed.isEmpty { model.suggestions = [] }
-                return
-            }
+            model.suggestions = []
+            guard model.isShowingSuggestions else { return }
             Task {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard searchText == newValue else { return }
@@ -190,7 +190,12 @@ struct SearchView: View {
     }
 
     /// 搜索联想词列表：点一条就填进搜索框并立刻搜索。
+    @ViewBuilder
     private var suggestionList: some View {
+        if model.suggestions.isEmpty {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
         List {
             ForEach(model.suggestions, id: \.self) { suggestion in
                 Button {
@@ -215,6 +220,7 @@ struct SearchView: View {
             }
         }
         .listStyle(.plain)
+        }
     }
 
     private func pickSuggestion(_ suggestion: String) {
