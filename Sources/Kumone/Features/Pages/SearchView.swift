@@ -123,6 +123,7 @@ struct SearchView: View {
     @State private var searchText: String = ""
     /// 点联想词后收起键盘。iOS 15+ 的 searchable 环境值。
     @Environment(\.dismissSearch) private var dismissSearch
+    @Environment(\.colorScheme) private var colorScheme
 
     init(query: String) {
         _model = StateObject(wrappedValue: SearchViewModel(query: query))
@@ -204,10 +205,19 @@ struct SearchView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.black)
+                            // 深色下用半透明白，浅色下才是黑色；纯黑在
+                            // 深色列表里等于消失。
+                            .foregroundStyle(
+                                colorScheme == .dark
+                                    ? Color.white.opacity(0.55)
+                                    : Color.black)
                         Text(suggestion)
                             .lineLimit(1)
-                            .foregroundStyle(.secondary)
+                            // 深色下别压成灰字，接近正文亮度但仍低于主标题。
+                            .foregroundStyle(
+                                colorScheme == .dark
+                                    ? Color.white.opacity(0.92)
+                                    : Color.secondary)
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
