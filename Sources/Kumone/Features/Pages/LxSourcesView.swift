@@ -13,7 +13,6 @@ struct LxSourcesView: View {
     @ObservedObject private var diagnostics = PlaybackDiagnostics.shared
     @State private var importing = false
     @State private var errorMessage: String?
-    @State private var toast: String?
     @State private var showPlaybackInfo = false
     /// 「从 URL 导入」弹窗：很多音源以链接分享（gist / 网盘直链），
     /// 粘一个地址就能装，不必先下载成文件再走文件选择器。
@@ -23,9 +22,6 @@ struct LxSourcesView: View {
     @ObservedObject private var settings = SettingsManager.shared
     /// 正在检查更新的音源（按钮上显示进度）
     @State private var checkingScripts: Set<String> = []
-    /// 发现新版本后弹出的更新提示（底部 sheet，样式对齐应用更新）
-    @State private var pendingUpdate: LxPendingUpdate?
-    @State private var applyingUpdate = false
     /// 检查更新模式：每行右侧的启停开关临时换成「更新」按钮
     @State private var isCheckMode = false
     #if os(iOS)
@@ -101,41 +97,8 @@ struct LxSourcesView: View {
             }
         }
         #endif
-        .overlay(alignment: .bottom) {
-            if let toast {
-                Text(toast)
-                    .font(.caption)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.bottom, 16)
-                    .transition(.opacity)
-            }
-        }
         .sheet(isPresented: $showPlaybackInfo) {
             PlaybackInfoView()
-        }
-        .sheet(item: $pendingUpdate) { pending in
-            LxUpdateSheet(
-                pending: pending,
-                applying: applyingUpdate,
-                onApply: { Task { await applyUpdate(pending) } })
-                .presentationDetents([.medium, .large])
-        }
-        .onReceive(store.$scriptUpdateReport) { report in
-            guard let report else { return }
-            // 消费上报：脚本自检发现的新版本，弹更新提示
-            store.scriptUpdateReport = nil
-            checkingScripts.remove(report.scriptID)
-            pendingUpdate = LxPendingUpdate(
-                scriptID: report.scriptID,
-                scriptName: report.scriptName,
-                localVersion: store.scripts.first(where: { $0.id == report.scriptID })?.version ?? "",
-                remoteVersion: nil,
-                changelog: report.log.isEmpty ? nil : report.log,
-                homepage: nil,
-                updateURL: report.updateURL,
-                raw: nil)
         }
         .alert("从 URL 导入音源", isPresented: $showURLImport) {
             TextField("https://example.com/source.js", text: $urlText)
@@ -202,7 +165,7 @@ struct LxSourcesView: View {
         }
         switch report.route {
         case .lx:
-            return "LX · \(report.scriptName ?? "脚本") · \(qualityLabel(report.servedQuality))"
+            return report.scriptName ?? "脚本"
         case .cloud:
             return "云盘 · \(qualityLabel(report.servedQuality))"
         case .official:
@@ -226,6 +189,9 @@ struct LxSourcesView: View {
                 : "播放一首歌后，这里会显示实际音源、音质和文件大小"
         }
         var parts: [String] = [report.title]
+        if let quality = report.servedQuality {
+            parts.append(qualityLabel(quality))
+        }
         if let reason = report.fallbackReason {
             parts.append("LX 全部失败：\(reason)")
         }
@@ -474,7 +440,7 @@ struct LxSourcesView: View {
                 if LxScript.isNewerVersion(meta.version, than: script.version) {
                     let home = meta.homepage.flatMap { URL(string: $0) }
                         ?? (url.scheme == "https" ? url : nil)
-                    pendingUpdate = LxPendingUpdate(
+                    LxUpdateCenter.shared.pending = LxPendingUpdate(
                         scriptID: script.id,
                         scriptName: script.name,
                         localVersion: script.version,
@@ -495,41 +461,6 @@ struct LxSourcesView: View {
         // lx 标准路径：重载脚本，让它跑自带的检查并上报
         await LxPlaybackService.shared.reloadAndWarmup(scriptID: script.id)
         showToast("「\(script.name)」已开始检查，若发现新版本会自动弹出提示")
-    }
-
-    /// 更新提示里点「更新」：脚本已下载的直接替换；脚本上报的先下载
-    /// 再替换。保留启停/顺位/更新地址，完成后音源引擎立即重建。
-    private func applyUpdate(_ pending: LxPendingUpdate) async {
-        applyingUpdate = true
-        defer { applyingUpdate = false }
-        do {
-            let raw: String
-            if let existing = pending.raw {
-                raw = existing
-            } else {
-                guard let address = pending.updateURL,
-                      let url = URL(string: address) else {
-                    showToast("更新失败：没有可用的更新地址")
-                    return
-                }
-                var request = URLRequest(url: url)
-                request.timeoutInterval = 15
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      let text = String(data: data, encoding: .utf8),
-                      text.contains("EVENT_NAMES") else {
-                    showToast("更新失败：下载内容不是有效的 LX 脚本")
-                    return
-                }
-                raw = text
-            }
-            let updated = try store.replace(raw: raw, for: pending.scriptID)
-            LxPlaybackService.shared.invalidateEngines()
-            checkingScripts.remove(pending.scriptID)
-            showToast("已更新：\(updated?.name ?? pending.scriptName)")
-        } catch {
-            showToast("更新失败：\((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)")
-        }
     }
 
     /// 粘贴音源链接直接导入：下载正文按 `.js` 存档，名字取自链接末段。

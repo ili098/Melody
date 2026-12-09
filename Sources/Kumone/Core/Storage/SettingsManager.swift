@@ -371,7 +371,7 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 每次启动 Kumone 后在后台检查 LX 音源更新。默认开。
+    /// 每次启动 Kumone 后在后台检查 LX 音源更新。默认关。
     @Published var autoCheckLxUpdates: Bool {
         didSet {
             UserDefaults.standard.set(autoCheckLxUpdates, forKey: Keys.autoCheckLxUpdates)
@@ -694,7 +694,7 @@ final class SettingsManager: ObservableObject {
         animatedArtwork =
             defaults.object(forKey: Keys.animatedArtwork) as? Bool ?? false
         autoCheckLxUpdates =
-            defaults.object(forKey: Keys.autoCheckLxUpdates) as? Bool ?? true
+            defaults.object(forKey: Keys.autoCheckLxUpdates) as? Bool ?? false
         preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
         showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
         // 默认顺序把 QQ、酷狗排在网易云前面：这两家的词基本都带逐字时间，

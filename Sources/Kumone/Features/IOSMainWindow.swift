@@ -8,6 +8,7 @@ public struct IOSMainWindow: View {
     @StateObject private var toasts = ToastCenter.shared
     @StateObject private var updater = IOSUpdater.shared
     @StateObject private var tabBar = TabBarSettings.shared
+    @StateObject private var updateCenter = LxUpdateCenter.shared
     @StateObject private var artworkStore = NowPlayingArtworkStore()
     @Namespace private var nowPlayingTransition
     @Environment(\.colorScheme) private var systemColorScheme
@@ -74,6 +75,10 @@ public struct IOSMainWindow: View {
             .environment(\.presentSettingsSheet, { showSettings = true })
             .environment(\.openDestination, openDestination)
             .modifier(PlaybackLifecycle())
+            .sheet(item: $updateCenter.pending) { pending in
+                LxUpdateSheet(pending: pending)
+                    .presentationDetents([.medium, .large])
+            }
             .task {
                 // 启动音源自动检查：完全在后台进行（脚本引擎的自有队列 +
                 // actor），不阻塞主线程与启动动画；开关在 LX 音源页。

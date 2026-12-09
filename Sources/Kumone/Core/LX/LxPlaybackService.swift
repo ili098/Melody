@@ -384,6 +384,11 @@ final class LxPlaybackService {
     /// 重新加载并预热指定脚本：脚本 init 时会跑它自带的更新检查
     /// （lx 标准机制：自检发现新版会 send updateAlert 上报宿主）。
     func reloadAndWarmup(scriptID: String) async {
+        // 只有进入检查会话的音源才允许弹更新提示：手动检查、开启自动
+        // 检查后的启动检查会登记；普通预热触发的上报一律静默。
+        await MainActor.run {
+            LxUpdateCenter.shared.beginCheckSession(scriptID: scriptID)
+        }
         unload(scriptID: scriptID)
         let script = LxScriptStore.shared.scripts.first(where: { $0.id == scriptID })
         guard let script else { return }
@@ -431,11 +436,11 @@ final class LxPlaybackService {
             // 存储层的发布属性，设置页监听后弹更新提示。
             engine.onUpdateAlert = { scriptID, scriptName, log, updateURL in
                 Task { @MainActor in
-                    LxScriptStore.shared.scriptUpdateReport = LxScriptUpdateReport(
+                    LxUpdateCenter.shared.handleReport(LxScriptUpdateReport(
                         scriptID: scriptID,
                         scriptName: scriptName,
                         log: log,
-                        updateURL: updateURL)
+                        updateURL: updateURL))
                 }
             }
             // 15 秒对齐旧版播放器：有的源初始化要连拿两三个 token，10 秒
