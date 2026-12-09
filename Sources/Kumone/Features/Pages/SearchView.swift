@@ -316,9 +316,11 @@ struct SearchView: View {
 
     private func artistCards(_ items: some Collection<ArtistSummary>) -> some View {
         ForEach(Array(items)) { artist in
-            NavigationLink {
-                ArtistDetailView(artistID: artist.id)
-            } label: {
+            // 整条栈是 NavigationStack(path:)，这里必须走 value 形式。
+            // 混用 view 形式的链接时，这个页面不在 path 里，后续再按
+            // value 追加专辑会让 SwiftUI 用 path 重建栈，表现就是
+            // 「进专辑又盖出一层歌手页」。
+            NavigationLink(value: Destination.artist(artist.id)) {
                 VStack(spacing: 10) {
                     CachedAsyncImage(url: artist.picUrl?.resizedImageURL(256))
                         .frame(width: 128, height: 128)
@@ -336,9 +338,7 @@ struct SearchView: View {
 
     private func albumCards(_ items: some Collection<AlbumSummary>) -> some View {
         ForEach(Array(items)) { album in
-            NavigationLink {
-                AlbumDetailView(albumID: album.id)
-            } label: {
+            NavigationLink(value: Destination.album(album.id)) {
                 CoverCardBody(
                     coverURL: album.picUrl?.resizedImageURL(384),
                     title: album.name,
@@ -351,9 +351,7 @@ struct SearchView: View {
 
     private func playlistCards(_ items: some Collection<PlaylistSummary>) -> some View {
         ForEach(Array(items)) { playlist in
-            NavigationLink {
-                PlaylistDetailView(playlistID: playlist.id)
-            } label: {
+            NavigationLink(value: Destination.playlist(playlist.id)) {
                 CoverCardBody(
                     coverURL: playlist.coverURL?.resizedImageURL(384),
                     title: playlist.name,
