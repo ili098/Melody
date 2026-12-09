@@ -19,7 +19,7 @@ final class MotionCoverController: NSObject, ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .idle
-    /// 视频层是否可见（`isVisible` 成立后延迟 1 秒才置真）
+    /// 视频层是否可见（`isVisible` 成立后延迟 0.2 秒才置真）
     @Published private(set) var showsVideo = false
 
     private(set) var avPlayer: AVPlayer?
@@ -55,7 +55,7 @@ final class MotionCoverController: NSObject, ObservableObject {
         isVisible = visible
         cancelShow()
         if visible {
-            // 回到大封面：1 秒后再恢复，防止翻页动画期间视频闪现
+            // 回到大封面：稍等 0.2 秒再恢复，避开翻页动画的前半程
             guard phase == .ready else { return }
             scheduleShow()
         } else {
@@ -132,7 +132,7 @@ final class MotionCoverController: NSObject, ObservableObject {
     private func scheduleShow() {
         cancelShow()
         showTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            try? await Task.sleep(nanoseconds: 200_000_000)
             guard !Task.isCancelled else { return }
             guard let self, self.isVisible, self.phase == .ready else { return }
             self.showsVideo = true

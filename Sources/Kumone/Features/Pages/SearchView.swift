@@ -238,16 +238,45 @@ struct SearchView: View {
         // 先写 query 再写 searchText：onChange 里两者相等，
         // 就不会把联想面板再次打开。
         model.setQuery(suggestion)
-        // 直接走绑定写入：文字真的落在搜索框里，和用户自己打上去的
-        // 完全一样。不能调 dismissSearch——它会把搜索框清空，联想词
-        // 就"消失"了；只收键盘，搜索界面和框内文字保留。
+        // 绑定写入 + 底层搜索输入框强写，双保险：SwiftUI 在搜索框
+        // 失焦后可能不同步绑定文本到 UISearchBar，直接把字写进
+        // UISearchTextField 就和手打上去的一模一样。延迟收键盘，让
+        // 文字先在激活状态下上屏。
         searchText = suggestion
+        forceSearchFieldText(suggestion)
         #if os(iOS)
-        UIApplication.shared.sendAction(
-            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
         #endif
         Task { await model.load(tab: model.tab) }
     }
+
+    /// 把文字直接写进当前界面上的搜索输入框（等同手打）
+    private func forceSearchFieldText(_ text: String) {
+        #if os(iOS)
+        for scene in UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                writeSearchField(text: text, in: window)
+            }
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    private func writeSearchField(text: String, in view: UIView) {
+        if let field = view as? UISearchTextField {
+            field.text = text
+            field.sendActions(for: .editingChanged)
+            return
+        }
+        for sub in view.subviews {
+            writeSearchField(text: text, in: sub)
+        }
+    }
+    #endif
 
     @ViewBuilder
     private var searchContent: some View {
