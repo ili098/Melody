@@ -5,6 +5,12 @@ on:
     tags: ["v*"]
   # 手动触发：只产出双端安装包（artifact），不发 Release。
   workflow_dispatch:
+    inputs:
+      ios_only:
+        description: '只构建 iOS（跳过 macOS）'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -16,6 +22,7 @@ env:
 
 jobs:
   macos:
+    if: inputs.ios_only != true
     # Linked against the macOS 27.2 SDK, so the app gets the current window
     # chrome (traffic lights, toolbar) on macOS 27 (#197). The xcode-27 image
     # defaults to Xcode 27.1; DEVELOPER_DIR picks 27.2 for every step.
