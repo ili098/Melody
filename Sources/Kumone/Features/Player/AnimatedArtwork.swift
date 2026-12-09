@@ -47,7 +47,7 @@ final class MotionCoverController: NSObject, ObservableObject {
                 self.phase = .failed
                 return
             }
-            self.mount(fileURL: url)
+            self.mount(url: url)
         }
     }
 
@@ -80,8 +80,8 @@ final class MotionCoverController: NSObject, ObservableObject {
         avPlayer = nil
     }
 
-    private func mount(fileURL: URL) {
-        let item = AVPlayerItem(url: fileURL)
+    private func mount(url: URL) {
+        let item = AVPlayerItem(url: url)
         let newPlayer = AVPlayer(playerItem: item)
         newPlayer.isMuted = true
         avPlayer = newPlayer
@@ -219,11 +219,11 @@ struct MotionCoverVideoLayer: NSViewRepresentable {
             layer.videoGravity = .resizeAspectFill
             return layer
         }
-        override var wantsLayer: Bool { true }
     }
 
     func makeNSView(context: Context) -> LayerView {
         let view = LayerView()
+        view.wantsLayer = true
         (view.layer as? AVPlayerLayer)?.player = player
         return view
     }

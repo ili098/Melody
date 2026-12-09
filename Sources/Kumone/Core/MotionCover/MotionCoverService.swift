@@ -74,7 +74,9 @@ actor MotionCoverService {
 
     // MARK: - 入口
 
-    /// 取当前曲目的动态封面本地文件；无动态封面或失败返回 nil。
+    /// 取当前曲目的动态封面（本地文件或在线地址）；无动态封面或失败返回 nil。
+    /// 顺序：本地已缓存直接用 → 网易在线地址（登录用户，国内直连可用，
+    /// 立即返回，下载转后台供下次命中）→ 匹配并下载（需要可用网络环境）。
     /// 同一首歌并发请求合并成一个任务；切歌后旧任务被取消。
     func resolve(track: Track) async -> URL? {
         guard !track.name.trimmingCharacters(in: .whitespaces).isEmpty,
@@ -106,21 +108,32 @@ actor MotionCoverService {
     private func resolveUncached(_ track: Track, trackKey: String) async throws -> URL? {
         loadRecordsIfNeeded()
 
-        // 专辑键命中：同专辑其他曲目解析过，直接共享结果
         let albumKey = Self.albumKey(track)
+
+        // 已缓存的本地文件直接用（同专辑其他曲目共享同一份）
         if !albumKey.isEmpty, let record = records?[albumKey],
            !expired(record, now: Date().timeIntervalSince1970),
-           let url = record.url, let file = try await ensureFile(url) {
+           let url = record.url, let file = cachedFile(url) {
+            return file
+        }
+        if let record = records?[trackKey],
+           !expired(record, now: Date().timeIntervalSince1970),
+           let url = record.url, let file = cachedFile(url) {
             return file
         }
 
-        // 曲目键：有值直接用，无值（nil）确认过没有；缺记录才去匹配
-        if let record = records?[trackKey],
-           !expired(record, now: Date().timeIntervalSince1970) {
-            guard let url = record.url else { return nil }
-            if let file = try await ensureFile(url) { return file }
+        // 网易动态封面（登录用户，国内直连可用）：拿到在线地址立即返回，
+        // 匹配与下载转后台进行，完成后下次播放命中本地缓存。
+        let amURL = records?[trackKey]?.url
+        if let remote = await MusicAPI.songDynamicCover(songID: track.id),
+           let url = URL(string: remote) {
+            scheduleBackgroundDownload(
+                track: track, trackKey: trackKey, albumKey: albumKey,
+                knownURL: amURL)
+            return url
         }
 
+        // 没有网易动态封面：匹配 + 下载（需要能访问相关服务的网络环境）
         let videoURL = try await matchVideoURL(track)
         save(Record(url: videoURL, at: Date().timeIntervalSince1970), for: trackKey)
         // 专辑名一致才共享到专辑键，避免一首歌的误匹配扩散到整张专辑
@@ -129,6 +142,25 @@ actor MotionCoverService {
         }
         guard let videoURL else { return nil }
         return try await download(videoURL)
+    }
+
+    /// 后台补齐匹配与下载：不阻塞当前播放，下次命中本地缓存
+    private func scheduleBackgroundDownload(
+        track: Track, trackKey: String, albumKey: String, knownURL: String?
+    ) {
+        Task {
+            if let knownURL {
+                _ = try? await self.download(knownURL)
+            } else {
+                guard let videoURL = try? await self.matchVideoURL(track) else { return }
+                let now = Date().timeIntervalSince1970
+                await self.save(Record(url: videoURL, at: now), for: trackKey)
+                if let videoURL, !albumKey.isEmpty {
+                    await self.save(Record(url: videoURL, at: now), for: albumKey)
+                }
+                _ = try? await self.download(videoURL)
+            }
+        }
     }
 
     private func expired(_ record: Record, now: TimeInterval) -> Bool {

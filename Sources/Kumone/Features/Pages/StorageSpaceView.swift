@@ -85,7 +85,7 @@ struct StorageSpaceView: View {
                 }
                     .disabled(busy || clearingMotionCover || motionCoverBytes == 0)
             } footer: {
-                Text("Apple Music 官方动图短片的本地缓存（每部 ≤20 MB，总量上限 200 MB，超出按最久未用自动淘汰）。")
+                Text("动图短片的本地缓存（每部 ≤20 MB，总量上限 200 MB，超出按最久未用自动淘汰）。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

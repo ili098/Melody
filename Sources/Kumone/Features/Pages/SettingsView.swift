@@ -143,7 +143,7 @@ struct SettingsView: View {
 
             Section("外观") {
                 Toggle("动态封面", isOn: $settings.animatedArtwork)
-                Text("播放页大封面用 Apple Music 官方动图短片循环播放，进入歌词页自动回到静态图。黑胶模式不生效。")
+                Text("播放页大封面用动图短片循环播放，进入歌词页自动回到静态图；黑胶模式不生效。需要登录网易云账号。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Picker("主题", selection: $settings.appearance) {

@@ -841,6 +841,28 @@ enum MusicAPI {
         try await eapi(SearchSuggestResponse.self, "/search/suggest/web", ["s": keywords]).result
     }
 
+    // MARK: - 动态封面
+
+    struct SongDynamicCoverResponse: Decodable {
+        struct Envelope: Decodable {
+            var videoPlayUrl: String?
+        }
+        let code: Int
+        let data: Envelope?
+    }
+
+    /// 曲目动态封面的在线视频地址（需登录）。无动态封面时 data 为空，
+    /// 返回 nil；未登录同样返回 nil。
+    static func songDynamicCover(songID: Int) async -> String? {
+        guard client.isLoggedIn else { return nil }
+        guard let response = try? await eapi(
+            SongDynamicCoverResponse.self,
+            "/songplay/dynamic-cover",
+            ["songId": songID])
+        else { return nil }
+        return response.data?.videoPlayUrl
+    }
+
     /// 搜索框的联想词。和 `/search/suggest/web` 不同，这个接口只回
     /// 关键词补全，不带实体；点一条直接替换搜索词再走正式搜索。
     struct SearchKeywordSuggestResponse: Decodable {
