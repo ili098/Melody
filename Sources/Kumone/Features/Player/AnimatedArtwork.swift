@@ -213,12 +213,18 @@ struct MotionCoverVideoLayer: NSViewRepresentable {
     let player: AVPlayer
 
     final class LayerView: NSView {
-        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        // AppKit 没有 layerClass：自定义 backing layer 走 makeBackingLayer
+        override func makeBackingLayer() -> CALayer {
+            let layer = AVPlayerLayer()
+            layer.videoGravity = .resizeAspectFill
+            return layer
+        }
+        override var wantsLayer: Bool { true }
     }
 
     func makeNSView(context: Context) -> LayerView {
         let view = LayerView()
-        (view.layer as? AVPlayerLayer)?.videoGravity = .resizeAspectFill
+        (view.layer as? AVPlayerLayer)?.player = player
         return view
     }
 
