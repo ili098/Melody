@@ -36,14 +36,16 @@ final class LxScriptStore: ObservableObject, @unchecked Sendable {
     }
 
     @discardableResult
-    func add(raw: String, fileName: String? = nil) throws -> LxScript {
+    func add(raw: String, fileName: String? = nil, sourceURL: String? = nil) throws -> LxScript {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw LxError.emptyScript }
         guard text.contains("EVENT_NAMES"), text.contains("lx") else {
             throw LxError.notLxScript
         }
         load()
-        let script = LxScript.make(raw: text, fileName: fileName, order: (scripts.map(\.order).max() ?? -1) + 1)
+        let script = LxScript.make(
+            raw: text, fileName: fileName,
+            order: (scripts.map(\.order).max() ?? -1) + 1, sourceURL: sourceURL)
         // 同名脚本覆盖，跟 LX 桌面版一致：保留它原来的 id 和顺位。
         if let index = scripts.firstIndex(where: { $0.name == script.name }) {
             var replacement = script
@@ -62,6 +64,35 @@ final class LxScriptStore: ObservableObject, @unchecked Sendable {
         // 同名覆盖时 store 里保留的是旧 id，返回列表里的那一份，
         // 调用方拿到的 id 才和界面/音源链一致。
         return scripts.first(where: { $0.name == script.name }) ?? script
+    }
+
+    /// 音源脚本的更新地址：头部 `@updateUrl` 注释优先，其次导入时的链接。
+    func updateURL(for id: String) -> String? {
+        scripts.first(where: { $0.id == id })?.updateURL
+    }
+
+    /// 用远端新脚本原地替换：保留 id / 启用态 / 顺位 / 导入时间。
+    /// 远端没有 `@updateUrl` 时沿用原地址，避免更新一次就丢了检查入口。
+    @discardableResult
+    func replace(raw: String, for id: String) throws -> LxScript? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw LxError.emptyScript }
+        guard text.contains("EVENT_NAMES"), text.contains("lx") else {
+            throw LxError.notLxScript
+        }
+        load()
+        guard let index = scripts.firstIndex(where: { $0.id == id }) else { return nil }
+        let current = scripts[index]
+        var updated = LxScript.make(raw: text, fileName: nil, order: current.order,
+                                    sourceURL: current.updateURL)
+        updated.id = current.id
+        updated.enabled = current.enabled
+        updated.order = current.order
+        updated.importedAt = current.importedAt
+        if updated.updateURL == nil { updated.updateURL = current.updateURL }
+        scripts[index] = updated
+        persist()
+        return updated
     }
 
     func remove(id: String) {

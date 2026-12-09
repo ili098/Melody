@@ -20,6 +20,8 @@ struct LxSourcesView: View {
     @State private var showURLImport = false
     @State private var urlText = ""
     @State private var isFetchingURL = false
+    /// 每个音源各自的检查更新状态（单行独立，互不阻塞）
+    @State private var updateStates: [String: LxUpdateState] = [:]
     #if os(iOS)
     // EditMode 在 macOS 上不可用；macOS 的 List 行本来就能直接拖动，
     // 只有 iOS 需要显式进入编辑模式才出现拖动把手。
@@ -273,6 +275,7 @@ struct LxSourcesView: View {
                 }
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
+                updateStatusLine(script)
             }
 
             Spacer(minLength: 4)
@@ -302,6 +305,12 @@ struct LxSourcesView: View {
         }
         .swipeActions(edge: .leading) {
             Button {
+                Task { await checkUpdate(script) }
+            } label: {
+                Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .tint(.blue)
+            Button {
                 store.setEnabled(!script.enabled, id: script.id)
                 LxPlaybackService.shared.invalidateEngines()
             } label: {
@@ -312,6 +321,11 @@ struct LxSourcesView: View {
         }
         #else
         .contextMenu {
+            Button {
+                Task { await checkUpdate(script) }
+            } label: {
+                Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
+            }
             Button {
                 store.setEnabled(!script.enabled, id: script.id)
                 LxPlaybackService.shared.invalidateEngines()
@@ -386,6 +400,108 @@ struct LxSourcesView: View {
         }
     }
 
+    // MARK: - 检查更新
+
+    private enum LxUpdateState: Equatable {
+        case checking
+        case latest
+        case available(remoteVersion: String, localVersion: String, raw: String)
+        case noUpdateURL
+        case failed(String)
+    }
+
+    /// 单个音源检查更新：拉它的更新地址（raw .js），比对远端 `@version`。
+    /// 10 秒封顶，超时/失败立即出结果，不排队。
+    private func checkUpdate(_ script: LxScript) async {
+        guard let address = store.updateURL(for: script.id),
+              let url = URL(string: address),
+              url.scheme == "http" || url.scheme == "https" else {
+            updateStates[script.id] = .noUpdateURL
+            return
+        }
+        updateStates[script.id] = .checking
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 10
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                updateStates[script.id] = .failed("HTTP \(http.statusCode)")
+                return
+            }
+            guard let raw = String(data: data, encoding: .utf8),
+                  raw.contains("EVENT_NAMES") else {
+                updateStates[script.id] = .failed("远端不是 LX 脚本")
+                return
+            }
+            let meta = LxScript.parseMeta(raw)
+            // 更新地址指向其它音源时拒绝，防止误更新
+            guard !meta.name.isEmpty, meta.name == script.name else {
+                updateStates[script.id] = .failed("更新地址指向其它音源")
+                return
+            }
+            if LxScript.isNewerVersion(meta.version, than: script.version) {
+                updateStates[script.id] = .available(
+                    remoteVersion: meta.version, localVersion: script.version, raw: raw)
+            } else {
+                updateStates[script.id] = .latest
+            }
+        } catch is CancellationError {
+            updateStates[script.id] = nil
+        } catch {
+            updateStates[script.id] = .failed(error.localizedDescription)
+        }
+    }
+
+    /// 发现新版后一键更新：拉新脚本原地覆盖，保留启停/顺位/更新地址。
+    private func applyUpdate(_ script: LxScript, raw: String) {
+        do {
+            let updated = try store.replace(raw: raw, for: script.id)
+            LxPlaybackService.shared.invalidateEngines()
+            updateStates[script.id] = nil
+            showToast("已更新：\(updated?.name ?? script.name) v\(LxScript.parseMeta(raw).version)")
+        } catch {
+            showToast("更新失败：\((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)")
+        }
+    }
+
+    @ViewBuilder
+    private func updateStatusLine(_ script: LxScript) -> some View {
+        let state = updateStates[script.id]
+        HStack(spacing: 6) {
+            switch state {
+            case .checking:
+                ProgressView().controlSize(.mini)
+                Text("正在检查更新…").font(.caption2).foregroundStyle(.secondary)
+            case .latest:
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.green)
+                Text("已是最新版本").font(.caption2).foregroundStyle(.secondary)
+            case .available(let remote, let local, let raw):
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.accent)
+                Text("发现新版本 v\(remote)（当前 v\(local)）")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.accent)
+                Button("立即更新") {
+                    applyUpdate(script, raw: raw)
+                }
+                .font(.caption2.weight(.semibold))
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            case .noUpdateURL:
+                Text("无更新地址（从 URL 导入或在脚本头部写 @updateUrl）")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            case .failed(let reason):
+                Text("检查失败：\(reason)").font(.caption2).foregroundStyle(.red)
+            case .none:
+                EmptyView()
+            }
+        }
+    }
+
     /// 粘贴音源链接直接导入：下载正文按 `.js` 存档，名字取自链接末段。
     private func importFromURL() async {
         let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -408,7 +524,7 @@ struct LxSourcesView: View {
                 return
             }
             let fileName = url.lastPathComponent.isEmpty ? nil : url.lastPathComponent
-            let script = try store.add(raw: text, fileName: fileName)
+            let script = try store.add(raw: text, fileName: fileName, sourceURL: trimmed)
             LxPlaybackService.shared.invalidateEngines()
             let isFirst = store.enabledScripts.first?.id == script.id
             showToast(isFirst ? "已导入并启用：\(script.name)" : "已导入：\(script.name)")
