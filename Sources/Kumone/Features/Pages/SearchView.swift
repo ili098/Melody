@@ -204,10 +204,10 @@ struct SearchView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.accent)
+                            .foregroundStyle(.black)
                         Text(suggestion)
                             .lineLimit(1)
-                            .foregroundStyle(Theme.accent)
+                            .foregroundStyle(.secondary)
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
