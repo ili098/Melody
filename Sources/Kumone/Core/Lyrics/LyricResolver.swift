@@ -24,7 +24,7 @@ actor LyricResolver {
     private var cache: [String: ResolvedLyric] = [:]
 
     func resolve(track: Track, options: LyricMatchOptions) async -> ResolvedLyric? {
-        let key = "\(track.id)-\(options.enabled)-\(options.preferVerbatim)-\(options.platforms.map(\.rawValue).joined(separator: ","))"
+        let key = "\(track.id)-\(options.enabled)-\(options.preferVerbatim)-\(options.preference.rawValue)-\(options.platforms.map(\.rawValue).joined(separator: ","))"
         if let cached = cache[key] { return cached }
 
         let result = await resolveUncached(track: track, options: options)
@@ -36,6 +36,18 @@ actor LyricResolver {
         guard options.enabled else {
             guard let legacy = await LyricProviders.netease(track: track) else { return nil }
             return wrap(legacy, track: track)
+        }
+
+        // 用户明确指定的来源直接采用，不与基线比对（对齐 splayer-next
+        // 的偏好语义）：网易云词库薄弱的歌（欧美说唱、J-Pop 等）在
+        // QQ / 酷狗才有逐字，指定来源是用户自己的取舍。
+        if options.preference != .auto {
+            let target: LyricPlatform = options.preference == .netease
+                ? .netease : options.preference == .qqmusic ? .qqmusic : .kugou
+            if let hit = await match(target, track: track) {
+                return wrap(hit, track: track)
+            }
+            // 指定平台没拿到就回落智能流程，宁可多绕一步不空手
         }
 
         let platforms = options.platforms.isEmpty ? LyricPlatform.allCases : options.platforms

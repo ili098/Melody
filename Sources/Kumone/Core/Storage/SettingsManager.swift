@@ -132,6 +132,7 @@ final class SettingsManager: ObservableObject {
         static let autoHideImmersiveControls = "settings.autoHideImmersiveControls"
         static let preferVerbatimLyrics = "settings.preferVerbatimLyrics"
         static let lyricSourceOrder = "settings.lyricSourceOrder"
+        static let lyricSourcePreference = "settings.lyricSourcePreference"
         static let showsLyricSource = "settings.showsLyricSource"
         static let lyricsFontSize = "settings.lyricsFontSize"
         static let lyricsFontWeight = "settings.lyricsFontWeight"
@@ -313,6 +314,14 @@ final class SettingsManager: ObservableObject {
     }
 
     /// 给歌词解析用的设置快照。
+    /// 歌词来源偏好。默认智能匹配（基线校验防脏表）。
+    @Published var lyricSourcePreference: LyricSourcePreference {
+        didSet {
+            UserDefaults.standard.set(
+                lyricSourcePreference.rawValue, forKey: Keys.lyricSourcePreference)
+        }
+    }
+
     var lyricMatchOptions: LyricMatchOptions {
         var order = lyricSourceOrder.compactMap(LyricPlatform.init(rawValue:))
         // 缺的平台补在末尾：旧版本存下来的顺序、或将来新增平台都能用。
@@ -322,7 +331,8 @@ final class SettingsManager: ObservableObject {
         return LyricMatchOptions(
             enabled: smartLyricMatching,
             preferVerbatim: preferVerbatimLyrics,
-            platforms: order)
+            platforms: order,
+            preference: lyricSourcePreference)
     }
 
     // MARK: - 歌词页外观
@@ -695,6 +705,8 @@ final class SettingsManager: ObservableObject {
             defaults.object(forKey: Keys.animatedArtwork) as? Bool ?? false
         autoCheckLxUpdates =
             defaults.object(forKey: Keys.autoCheckLxUpdates) as? Bool ?? false
+        lyricSourcePreference = LyricSourcePreference(
+            rawValue: defaults.string(forKey: Keys.lyricSourcePreference) ?? "") ?? .auto
         preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
         showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
         // 默认顺序把 QQ、酷狗排在网易云前面：这两家的词基本都带逐字时间，
