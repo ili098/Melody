@@ -156,6 +156,9 @@ final class MelismaLyricsModel: ObservableObject {
         // 双保险：compact 不接管外观设置。
         guard !compact else { return }
         lyricsView.configuration = configuration(lineTimingOnly: lineTimingOnly)
+        // 左右位置这类只改几何的配置，didSet 里的脏检查一旦漏字段就
+        // 完全没反应；这里再强制排一次，拖动必须立刻可见。
+        lyricsView.refreshLayout()
     }
 
     /// 当前字号 / 字重 + 指定的高亮模式。外观设置和歌词本体都会重建

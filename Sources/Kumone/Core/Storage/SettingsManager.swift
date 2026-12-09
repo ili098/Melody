@@ -320,7 +320,7 @@ final class SettingsManager: ObservableObject {
     /// 只收窄，不再支持负值：把整块推出屏幕会被圆角和翻页层切掉。
     static let lyricsHorizontalInsetRange: ClosedRange<Double> = 0...64
     /// 对唱两列各自的边距（pt）。0 = 贴边，80 = 明显内收。
-    static let duetInsetRange: ClosedRange<Double> = 12...64
+    static let duetInsetRange: ClosedRange<Double> = 0...80
     /// 沉浸页控制栏的上下位置，单位 pt。负值往上、正值往下，
     /// 0 = 默认贴底。只移动控制栏本身，不改变它的高度或字号。
     /// 上限 56：再往下最下面一排按钮就压到 Home Indicator 上了。

@@ -477,6 +477,13 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         return false
     }
     private func stopDisplayLink() { displayLink?.invalidate(); displayLink = nil }
+    /// 强制下一帧重新排版。宿主改了只影响几何的配置（例如对唱左右位置）
+    /// 后调用，避免 didSet 的脏检查漏字段时滑杆看起来没反应。
+    public func refreshLayout() {
+        layoutDirty = true
+        wake()
+    }
+
     private func wake() {
         guard automaticDisplayUpdates, document != nil, let window, !isHiddenOrHasHiddenAncestor,
               window.windowScene?.activationState != .background else { stopDisplayLink(); return }
