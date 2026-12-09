@@ -22,6 +22,10 @@ final class SearchViewModel: ObservableObject {
     @Published var playlists: [PlaylistSummary] = []
     @Published var loadedTabs: Set<Tab> = []
     @Published private var loadingTabs: Set<Tab> = []
+    /// 搜索联想词。输入框变化时拉一次，点一条就替换搜索词并走正式搜索。
+    @Published var suggestions: [String] = []
+    @Published var isShowingSuggestions = false
+    private var suggestionGeneration = 0
     /// Bumped on every query change so responses to an older query are dropped.
     private var generation = 0
 
@@ -41,6 +45,25 @@ final class SearchViewModel: ObservableObject {
         artists = []
         albums = []
         playlists = []
+    }
+
+    /// 拉一次联想词。返回时如果输入框已经又变了，这批结果直接丢掉。
+    func loadSuggestions(for text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            suggestions = []
+            return
+        }
+        suggestionGeneration &+= 1
+        let requestGeneration = suggestionGeneration
+        let items = (try? await MusicAPI.searchKeywordSuggest(trimmed)) ?? []
+        guard suggestionGeneration == requestGeneration else { return }
+        suggestions = Array(items.prefix(12))
+    }
+
+    func dismissSuggestions() {
+        isShowingSuggestions = false
+        suggestions = []
     }
 
     func load(tab: Tab) async {
@@ -95,6 +118,8 @@ final class SearchViewModel: ObservableObject {
 struct SearchView: View {
     @StateObject private var model: SearchViewModel
     @State private var searchText: String = ""
+    /// 点联想词后收起键盘。iOS 15+ 的 searchable 环境值。
+    @Environment(\.dismissSearch) private var dismissSearch
 
     init(query: String) {
         _model = StateObject(wrappedValue: SearchViewModel(query: query))
@@ -102,7 +127,17 @@ struct SearchView: View {
     }
 
     var body: some View {
-        searchContent
+        Group {
+            #if os(iOS)
+            if model.isShowingSuggestions, !model.suggestions.isEmpty {
+                suggestionList
+            } else {
+                searchContent
+            }
+            #else
+            searchContent
+            #endif
+        }
         #if os(iOS)
         // iPad enters SearchView from the sidebar, where the desktop window
         // toolbar search field is unavailable. On macOS, MainWindow owns the
@@ -124,16 +159,24 @@ struct SearchView: View {
             }
         }
         .onSubmit(of: .search) {
+            // 提交才真正搜一次；打字过程中只出联想词，不再边打边搜。
+            model.dismissSuggestions()
             model.setQuery(searchText)
             Task { await model.load(tab: model.tab) }
         }
         .onChange(of: searchText) { newValue in
-            model.setQuery(newValue)
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            // 刚点过联想词时 searchText 与 query 相等，不要把联想面板
+            // 又弹回来。
+            model.isShowingSuggestions = !trimmed.isEmpty && trimmed != model.query
+            guard model.isShowingSuggestions else {
+                if trimmed.isEmpty { model.suggestions = [] }
+                return
+            }
             Task {
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                if searchText == newValue {
-                    await model.load(tab: model.tab)
-                }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard searchText == newValue else { return }
+                await model.loadSuggestions(for: newValue)
             }
         }
         #endif
@@ -141,6 +184,41 @@ struct SearchView: View {
         .task(id: model.tab) {
             await model.load(tab: model.tab)
         }
+    }
+
+    /// 搜索联想词列表：点一条就填进搜索框并立刻搜索。
+    private var suggestionList: some View {
+        List {
+            ForEach(model.suggestions, id: \.self) { suggestion in
+                Button {
+                    pickSuggestion(suggestion)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Text(suggestion)
+                            .lineLimit(1)
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                    .padding(.vertical, 2)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .listStyle(.plain)
+    }
+
+    private func pickSuggestion(_ suggestion: String) {
+        model.dismissSuggestions()
+        // 先写 query 再写 searchText：onChange 里两者相等，
+        // 就不会把联想面板再次打开。
+        model.setQuery(suggestion)
+        searchText = suggestion
+        dismissSearch()
+        Task { await model.load(tab: model.tab) }
     }
 
     @ViewBuilder

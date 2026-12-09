@@ -841,6 +841,28 @@ enum MusicAPI {
         try await eapi(SearchSuggestResponse.self, "/search/suggest/web", ["s": keywords]).result
     }
 
+    /// 搜索框的联想词。和 `/search/suggest/web` 不同，这个接口只回
+    /// 关键词补全，不带实体；点一条直接替换搜索词再走正式搜索。
+    struct SearchKeywordSuggestResponse: Decodable {
+        struct Body: Decodable {
+            struct Match: Decodable {
+                let keyword: String?
+            }
+            let allMatch: [Match]?
+        }
+        let result: Body?
+    }
+
+    static func searchKeywordSuggest(_ keywords: String) async throws -> [String] {
+        let body = try await eapi(
+            SearchKeywordSuggestResponse.self,
+            "/search/suggest/keyword",
+            ["s": keywords]).result
+        return (body?.allMatch ?? [])
+            .compactMap { $0.keyword?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
     struct SearchDefaultResponse: Decodable {
         struct Body: Decodable {
             let showKeyword: String?
