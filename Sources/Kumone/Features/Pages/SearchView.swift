@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 @MainActor
 final class SearchViewModel: ObservableObject {
@@ -139,6 +142,8 @@ struct SearchView: View {
             #endif
         }
         #if os(iOS)
+        // 搜索按钮、光标、分段控制的选中态都用主题红，和 App 其他部分一致。
+        .tint(Theme.accent)
         // iPad enters SearchView from the sidebar, where the desktop window
         // toolbar search field is unavailable. On macOS, MainWindow owns the
         // only search field and navigates here with its submitted query.
@@ -206,6 +211,9 @@ struct SearchView: View {
                     .padding(.vertical, 2)
                 }
                 .buttonStyle(.plain)
+                // 和 search scopes 胶囊同一条左边距：放大镜不缩进、
+                // 搜索结果不对齐的事不再出现。
+                .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
             }
         }
         .listStyle(.plain)
@@ -218,6 +226,11 @@ struct SearchView: View {
         model.setQuery(suggestion)
         searchText = suggestion
         dismissSearch()
+        // dismissSearch 只收搜索界面，键盘还挂着；点完联想必须让它落下去。
+        #if os(iOS)
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
         Task { await model.load(tab: model.tab) }
     }
 

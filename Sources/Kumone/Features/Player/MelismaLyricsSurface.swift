@@ -593,9 +593,6 @@ struct MelismaLyricsSurface: View {
                     Color.black
                 }
             }
-            // 负值：不压缩行宽，整块往左平移，能一直推到贴边。
-            // 放在 mask 后面，遮罩跟着一起移，渐隐边缘不会错位。
-            .offset(x: pageInset < 0 ? pageInset : 0)
             .onAppear {
                 model.onSeek = { player.seek(to: $0) }
                 model.bind(player: player)
@@ -631,7 +628,9 @@ struct MelismaLyricsSurface: View {
 
     private var pageInset: CGFloat {
         guard usesPageStyle else { return 0 }
-        return CGFloat(settings.lyricsHorizontalInset)
+        // 只允许收窄，不允许把整块推出可视区：负偏移会让歌词钻到屏幕
+        // 圆角 / 翻页层下面，看起来像被一层透明的东西盖住。
+        return CGFloat(min(max(settings.lyricsHorizontalInset, 0), 64))
     }
 }
 
