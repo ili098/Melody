@@ -4,7 +4,7 @@ import SwiftUI
 
 /// 动态封面播放控制器。
 ///
-/// 线程规划：解析与下载全部在 `MotionCoverService`（actor，后台执行），
+/// 线程规划：解析全部在 `MotionCoverService`（actor，后台执行），
 /// 这里只在主线程持有 `AVPlayer`；视频画面由 `AVPlayerLayer` 走 GPU
 /// 合成，不参与 SwiftUI 重绘，不会拖累界面动画掉帧。
 /// 可见性：只有大封面状态（`isActive`）才显示并播放；离开立即隐藏并
