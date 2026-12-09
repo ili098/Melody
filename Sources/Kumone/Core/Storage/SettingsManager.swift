@@ -337,7 +337,7 @@ final class SettingsManager: ObservableObject {
     /// 只移动封面本身，歌词小窗和底部控制栏不跟着动。
     static let immersiveArtworkOffsetRange: ClosedRange<Double> = -120...120
     /// 控制栏的默认位置：比贴底再往下 18pt，按钮不再悬在半空。
-    static let immersiveControlsDefaultOffset: Double = 18
+    static let immersiveControlsDefaultOffset: Double = 12
 
     /// 歌词页字号（pt）。只作用于整页歌词；大封面下的歌词窗固定 17pt。
     @Published var lyricsFontSize: Double {
@@ -661,12 +661,12 @@ final class SettingsManager: ObservableObject {
         nowPlayingMode = defaults.string(forKey: Keys.nowPlayingMode).flatMap(NowPlayingMode.init) ?? .immersive
         landscapeNowPlayingStyle = defaults.string(forKey: Keys.landscapeNowPlayingStyle)
             .flatMap(LandscapeNowPlayingStyle.init) ?? .classic
-        openAlbumOnArtworkClick = defaults.object(forKey: Keys.openAlbumOnArtworkClick) as? Bool ?? true
+        openAlbumOnArtworkClick = defaults.object(forKey: Keys.openAlbumOnArtworkClick) as? Bool ?? false
         swipeToComments = defaults.object(forKey: Keys.swipeToComments) as? Bool ?? true
         showLyricsTranslation = defaults.object(forKey: Keys.showTranslation) as? Bool ?? true
         // Carry over the old on/off romaji toggle for anyone who had it on.
         lyricsAnnotation = defaults.string(forKey: Keys.annotation).flatMap(LyricsAnnotation.init)
-            ?? (defaults.bool(forKey: Keys.showRomaji) ? .romaji : .off)
+            ?? (defaults.bool(forKey: Keys.showRomaji) ? .romaji : .furigana)
         verbatimLyrics = defaults.object(forKey: Keys.verbatimLyrics) as? Bool ?? true
         smartLyricMatching = defaults.object(forKey: Keys.smartLyricMatching) as? Bool ?? true
         onlineTTMLLyrics = defaults.object(forKey: Keys.onlineTTMLLyrics) as? Bool ?? true
@@ -685,10 +685,10 @@ final class SettingsManager: ObservableObject {
         let savedOrder = defaults.stringArray(forKey: Keys.lyricSourceOrder)
         let usesLegacyOrder = savedOrder == legacyDefaultOrder
         lyricSourceOrder = usesLegacyOrder ? newDefaultOrder : (savedOrder ?? newDefaultOrder)
-        lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 27
-        lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.6
-        duetLeftInset = defaults.object(forKey: Keys.duetLeftInset) as? Double ?? 20
-        duetRightInset = defaults.object(forKey: Keys.duetRightInset) as? Double ?? 20
+        lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 32
+        lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.8
+        duetLeftInset = defaults.object(forKey: Keys.duetLeftInset) as? Double ?? 5
+        duetRightInset = defaults.object(forKey: Keys.duetRightInset) as? Double ?? 5
         let savedOffset = defaults.object(forKey: Keys.immersiveControlsOffset) as? Double
         // 旧版默认 0（贴底、按钮悬空）。没有存过、或仍是旧默认值的，
         // 一律挪到新的默认位置；手动调过的保持不动。
@@ -698,14 +698,14 @@ final class SettingsManager: ObservableObject {
         immersiveControlsOffset = min(
             max(controlsOffset, Self.immersiveControlsOffsetRange.lowerBound),
             Self.immersiveControlsOffsetRange.upperBound)
-        let savedArtworkOffset = defaults.object(forKey: Keys.immersiveArtworkOffset) as? Double ?? 0
+        let savedArtworkOffset = defaults.object(forKey: Keys.immersiveArtworkOffset) as? Double ?? -16
         immersiveArtworkOffset = min(
             max(savedArtworkOffset, Self.immersiveArtworkOffsetRange.lowerBound),
             Self.immersiveArtworkOffsetRange.upperBound)
         autoPlayOnLaunch = defaults.object(forKey: Keys.autoPlayOnLaunch) as? Bool ?? false
         // 旧的「高度倍率」已废除，清掉遗留值，免得下次误读。
         defaults.removeObject(forKey: "settings.immersiveControlsHeight")
-        showsVipBadge = defaults.object(forKey: Keys.showsVipBadge) as? Bool ?? true
+        showsVipBadge = defaults.object(forKey: Keys.showsVipBadge) as? Bool ?? false
         autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
         showDesktopLyrics = defaults.object(forKey: Keys.desktopLyrics) as? Bool ?? false
         #if os(macOS)

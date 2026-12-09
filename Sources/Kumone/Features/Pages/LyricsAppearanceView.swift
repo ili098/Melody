@@ -104,7 +104,7 @@ struct LyricsAppearanceView: View {
             } header: {
                 Text("歌词左右位置")
             } footer: {
-                Text("左侧位置控制左对齐歌词的起点（普通歌词和对唱左列），右侧位置控制对唱右列的右边缘。默认 20pt。")
+                Text("左侧位置控制左对齐歌词的起点（普通歌词和对唱左列），右侧位置控制对唱右列的右边缘。默认 5pt。")
                     .font(.caption)
             }
 
@@ -126,10 +126,10 @@ struct LyricsAppearanceView: View {
 
             Section {
                 Button("恢复默认") {
-                    settings.lyricsFontSize = 27
-                    settings.lyricsFontWeight = 0.6
-                    settings.duetLeftInset = 20
-                    settings.duetRightInset = 20
+                    settings.lyricsFontSize = 32
+                    settings.lyricsFontWeight = 0.8
+                    settings.duetLeftInset = 5
+                    settings.duetRightInset = 5
                     settings.lyricsFocusPosition = 0.40
                 }
             }
