@@ -41,6 +41,8 @@ struct NowPlayingView: View {
     /// 沉浸竖屏歌词页：控制栏 5 秒无操作自动收起，点歌词/上滑唤出。
     @State private var showsImmersiveControls = true
     @State private var immersiveActivity = 0
+    /// 上次控制栏交互的时间：拖动的高频 onChanged 只触发节流重排
+    @State private var lastControlInteraction = Date.distantPast
     /// 上滑累计，避免一指轻微抖动就收起。
     @State private var lyricsScrollUpAccum: CGFloat = 0
     /// Held here rather than by the controls so the panel can sit above the
@@ -790,6 +792,8 @@ struct NowPlayingView: View {
             }
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled, immersiveAutoHidesChrome, showsImmersiveControls else { return }
+            // 音效面板开着说明用户还在操作：这次不收，关闭面板后重新计时。
+            guard !showSoundEffects else { return }
             hideImmersiveControls()
         }
         // 歌词上屏 / 被清掉时重排一次倒计时。
@@ -806,6 +810,15 @@ struct NowPlayingView: View {
         }
         .onChange(of: settings.autoHideImmersiveControls) { enabled in
             if !enabled { showsImmersiveControls = true }
+        }
+        // 均衡器面板打开期间视为持续操作：不参与倒计时，关闭后重新计时。
+        .onChange(of: showSoundEffects) { open in
+            guard immersiveAutoHidesChrome else { return }
+            if open {
+                immersiveActivity &+= 1
+            } else {
+                revealImmersiveControls()
+            }
         }
         .onChange(of: settings.nowPlayingMode) { mode in
             if mode != .immersive { showsImmersiveControls = true }
@@ -882,6 +895,8 @@ struct NowPlayingView: View {
                         }
                         .position(x: button.midX, y: button.midY + secondaryShift)
                 }
+                // 音量浮层里的滑杆拖动也算控制栏操作，别拖到一半被收走。
+                .simultaneousGesture(immersiveInteractionGestures())
             }
         }
     }
@@ -962,6 +977,23 @@ struct NowPlayingView: View {
         immersiveActivity &+= 1
     }
 
+    /// 控制栏交互重排倒计时。拖动（进度条 / 音量滑杆）的 onChanged 是
+    /// 高频事件，节流到 0.5 秒一次，避免 task 被拖动手势反复重建。
+    private func noteImmersiveInteraction() {
+        let now = Date()
+        guard now.timeIntervalSince(lastControlInteraction) > 0.5 else { return }
+        lastControlInteraction = now
+        immersiveActivity &+= 1
+    }
+
+    /// 控制栏上的任何触摸（拖进度条、拖音量、点均衡器 / 隔空播放 /
+    /// 播放键）都重排自动隐藏倒计时：正在操作绝不消失，松手后重新等 5 秒。
+    private func immersiveInteractionGestures() -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { _ in noteImmersiveInteraction() }
+            .onEnded { _ in immersiveActivity &+= 1 }
+    }
+
     private func hideImmersiveControls() {
         guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
         withAnimation(.easeInOut(duration: 0.22)) { showsImmersiveControls = false }
@@ -1010,6 +1042,7 @@ struct NowPlayingView: View {
         .padding(.bottom, 16)
         // 控制栏先拿高度：歌词那层再怎么长也不能把它挤出屏幕。
         .layoutPriority(1)
+        .simultaneousGesture(immersiveInteractionGestures())
         .accessibilityIdentifier("immersiveControls")
     }
 
