@@ -22,6 +22,9 @@ struct LxSourcesView: View {
     @State private var isFetchingURL = false
     /// 每个音源各自的检查更新状态（单行独立，互不阻塞）
     @State private var updateStates: [String: LxUpdateState] = [:]
+    /// 发现新版本后弹出的更新提示（底部 sheet，样式对齐应用更新）
+    @State private var pendingUpdate: LxPendingUpdate?
+    @State private var applyingUpdate = false
     #if os(iOS)
     // EditMode 在 macOS 上不可用；macOS 的 List 行本来就能直接拖动，
     // 只有 iOS 需要显式进入编辑模式才出现拖动把手。
@@ -96,6 +99,13 @@ struct LxSourcesView: View {
         }
         .sheet(isPresented: $showPlaybackInfo) {
             PlaybackInfoView()
+        }
+        .sheet(item: $pendingUpdate) { pending in
+            LxUpdateSheet(
+                pending: pending,
+                applying: applyingUpdate,
+                onApply: { applyUpdate(pending) })
+                .presentationDetents([.medium, .large])
         }
         .alert("从 URL 导入音源", isPresented: $showURLImport) {
             TextField("https://example.com/source.js", text: $urlText)
@@ -405,7 +415,6 @@ struct LxSourcesView: View {
     private enum LxUpdateState: Equatable {
         case checking
         case latest
-        case available(remoteVersion: String, localVersion: String, raw: String)
         case noUpdateURL
         case failed(String)
     }
@@ -440,8 +449,16 @@ struct LxSourcesView: View {
                 return
             }
             if LxScript.isNewerVersion(meta.version, than: script.version) {
-                updateStates[script.id] = .available(
-                    remoteVersion: meta.version, localVersion: script.version, raw: raw)
+                let home = meta.homepage.flatMap { URL(string: $0) }
+                    ?? (url.scheme == "https" ? url : nil)
+                pendingUpdate = LxPendingUpdate(
+                    scriptID: script.id,
+                    scriptName: script.name,
+                    localVersion: script.version,
+                    remoteVersion: meta.version,
+                    changelog: meta.changelog,
+                    homepage: home,
+                    raw: raw)
             } else {
                 updateStates[script.id] = .latest
             }
@@ -452,13 +469,16 @@ struct LxSourcesView: View {
         }
     }
 
-    /// 发现新版后一键更新：拉新脚本原地覆盖，保留启停/顺位/更新地址。
-    private func applyUpdate(_ script: LxScript, raw: String) {
+    /// 更新提示里点「更新」：拉取的远端脚本原地替换，
+    /// 保留启停/顺位/更新地址，完成后音源引擎立即重建。
+    private func applyUpdate(_ pending: LxPendingUpdate) {
+        applyingUpdate = true
+        defer { applyingUpdate = false }
         do {
-            let updated = try store.replace(raw: raw, for: script.id)
+            let updated = try store.replace(raw: pending.raw, for: pending.scriptID)
             LxPlaybackService.shared.invalidateEngines()
-            updateStates[script.id] = nil
-            showToast("已更新：\(updated?.name ?? script.name) v\(LxScript.parseMeta(raw).version)")
+            updateStates[pending.scriptID] = nil
+            showToast("已更新：\(updated?.name ?? pending.scriptName) v\(pending.remoteVersion)")
         } catch {
             showToast("更新失败：\((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)")
         }
@@ -477,19 +497,6 @@ struct LxSourcesView: View {
                     .font(.caption2)
                     .foregroundStyle(.green)
                 Text("已是最新版本").font(.caption2).foregroundStyle(.secondary)
-            case .available(let remote, let local, let raw):
-                Image(systemName: "arrow.down.circle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(Theme.accent)
-                Text("发现新版本 v\(remote)（当前 v\(local)）")
-                    .font(.caption2)
-                    .foregroundStyle(Theme.accent)
-                Button("立即更新") {
-                    applyUpdate(script, raw: raw)
-                }
-                .font(.caption2.weight(.semibold))
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
             case .noUpdateURL:
                 Text("无更新地址（从 URL 导入或在脚本头部写 @updateUrl）")
                     .font(.caption2)

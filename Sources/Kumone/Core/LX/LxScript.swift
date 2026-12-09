@@ -1,5 +1,16 @@
 import Foundation
 
+/// 脚本头部注释解析结果。
+struct LxScriptMeta {
+    let name: String
+    let desc: String
+    let version: String
+    let author: String
+    let updateURL: String?
+    let changelog: String?
+    let homepage: String?
+}
+
 /// 一份 LX 音源脚本（就是 LX Music 里「自定义源」导入的那个 .js 文件）。
 ///
 /// 脚本本身通过 `send(EVENT_NAMES.inited, { sources })` 上报支持哪些平台，
@@ -19,7 +30,7 @@ struct LxScript: Codable, Identifiable, Hashable {
     var updateURL: String?
 
     /// 脚本头部的 `@name` / `@description` 等注释。
-    static func parseMeta(_ raw: String) -> (name: String, desc: String, version: String, author: String, updateURL: String?) {
+    static func parseMeta(_ raw: String) -> LxScriptMeta {
         func value(_ key: String) -> String {
             // 匹配 `* @name  xxx` 或 `// @name xxx`；大小写不敏感
             let pattern = "@\(key)\\s+([^\\r\\n*]+)"
@@ -30,9 +41,37 @@ struct LxScript: Codable, Identifiable, Hashable {
                   m.numberOfRanges > 1 else { return "" }
             return ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
         }
+        /// 多行块：从 `@key` 起到下一个 `@tag` 或注释结束，剥掉行首 `*`
+        func block(_ key: String) -> String? {
+            let pattern = "@\(key)\\s+(.*?)(?=\\n\\s*@|\\*/|$)"
+            guard let re = try? NSRegularExpression(
+                pattern: pattern,
+                options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return nil }
+            let ns = raw as NSString
+            guard let m = re.firstMatch(in: raw, range: NSRange(location: 0, length: ns.length)),
+                  m.numberOfRanges > 1 else { return nil }
+            let captured = ns.substring(with: m.range(at: 1))
+            let lines = captured
+                .components(separatedBy: "\n")
+                .map { line in
+                    line.trimmingCharacters(in: .whitespaces)
+                        .trimmingCharacters(in: CharacterSet(charactersIn: "*"))
+                        .trimmingCharacters(in: .whitespaces)
+                }
+                .filter { !$0.isEmpty }
+            let joined = lines.joined(separator: "\n")
+            return joined.isEmpty ? nil : joined
+        }
         let update = value("updateUrl")
-        return (value("name"), value("description"), value("version"), value("author"),
-                update.isEmpty ? nil : update)
+        let home = value("homepage")
+        return LxScriptMeta(
+            name: value("name"),
+            desc: value("description"),
+            version: value("version"),
+            author: value("author"),
+            updateURL: update.isEmpty ? nil : update,
+            changelog: block("changelog"),
+            homepage: home.isEmpty ? nil : home)
     }
 
     /// 远端版本是否比本地新。按点分数字段逐段比较，忽略 `v` 前缀；
