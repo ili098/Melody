@@ -18,6 +18,8 @@ struct SettingsSheet: View {
     @Environment(\.openDestination) private var openDestination
     @State private var path: [SettingsView.SettingsPage] = []
 
+    @ObservedObject private var toasts = ToastCenter.shared
+
     var body: some View {
         NavigationStack(path: $path) {
             SettingsView()
@@ -28,6 +30,14 @@ struct SettingsSheet: View {
                         Button("完成") { dismiss() }
                     }
                 }
+                .overlay(alignment: .top) {
+                    if let toast = toasts.current {
+                        ToastView(toast: toast)
+                            .padding(.top, 8)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+                .animation(.spring(duration: 0.3), value: toasts.current)
                 .navigationDestination(for: SettingsView.SettingsPage.self) { page in
                     switch page {
                     case .storage:

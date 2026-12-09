@@ -75,7 +75,8 @@ public struct IOSMainWindow: View {
             .environment(\.presentSettingsSheet, { showSettings = true })
             .environment(\.openDestination, openDestination)
             .modifier(PlaybackLifecycle())
-            .sheet(item: $updateCenter.pending) { pending in
+            // 启动自动检查发现的更新弹窗挂主窗口：任何界面都能看到
+            .sheet(item: $updateCenter.pendingGlobal) { pending in
                 LxUpdateSheet(pending: pending)
                     .presentationDetents([.medium, .large])
             }
@@ -91,7 +92,7 @@ public struct IOSMainWindow: View {
                         for script in scripts {
                             guard !Task.isCancelled else { return }
                             await LxPlaybackService.shared.reloadAndWarmup(
-                                scriptID: script.id)
+                                scriptID: script.id, mode: .auto)
                         }
                     }
                 }

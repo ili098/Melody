@@ -24,6 +24,8 @@ struct LxSourcesView: View {
     @State private var checkingScripts: Set<String> = []
     /// 检查更新模式：每行右侧的启停开关临时换成「更新」按钮
     @State private var isCheckMode = false
+    /// 手动检查发现的更新弹窗：挂在音源页上，保证盖在设置 sheet 之上
+    @ObservedObject private var updateCenter = LxUpdateCenter.shared
     #if os(iOS)
     // EditMode 在 macOS 上不可用；macOS 的 List 行本来就能直接拖动，
     // 只有 iOS 需要显式进入编辑模式才出现拖动把手。
@@ -99,6 +101,10 @@ struct LxSourcesView: View {
         #endif
         .sheet(isPresented: $showPlaybackInfo) {
             PlaybackInfoView()
+        }
+        .sheet(item: $updateCenter.pendingSettings) { pending in
+            LxUpdateSheet(pending: pending)
+                .presentationDetents([.medium, .large])
         }
         .alert("从 URL 导入音源", isPresented: $showURLImport) {
             TextField("https://example.com/source.js", text: $urlText)
@@ -396,7 +402,7 @@ struct LxSourcesView: View {
             .disabled(isFetchingURL)
 
             Toggle("自动检查", isOn: $settings.autoCheckLxUpdates)
-            Text("每次启动 Kumone 后在后台检查音源更新，发现新版本会提示。")
+            Text("打开后每次冷启动将自动检查音源是否有最新版本，发现新版本会提示更新。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -440,7 +446,7 @@ struct LxSourcesView: View {
                 if LxScript.isNewerVersion(meta.version, than: script.version) {
                     let home = meta.homepage.flatMap { URL(string: $0) }
                         ?? (url.scheme == "https" ? url : nil)
-                    LxUpdateCenter.shared.pending = LxPendingUpdate(
+                    updateCenter.present(LxPendingUpdate(
                         scriptID: script.id,
                         scriptName: script.name,
                         localVersion: script.version,
@@ -448,7 +454,7 @@ struct LxSourcesView: View {
                         changelog: meta.changelog,
                         homepage: home,
                         updateURL: address,
-                        raw: raw)
+                        raw: raw), mode: .manual)
                 } else {
                     showToast("「\(script.name)」已是最新版本" + (script.version.isEmpty ? "" : " v\(script.version)"))
                 }
@@ -459,7 +465,7 @@ struct LxSourcesView: View {
         }
 
         // lx 标准路径：重载脚本，让它跑自带的检查并上报
-        await LxPlaybackService.shared.reloadAndWarmup(scriptID: script.id)
+        await LxPlaybackService.shared.reloadAndWarmup(scriptID: script.id, mode: .manual)
         showToast("「\(script.name)」已开始检查，若发现新版本会自动弹出提示")
     }
 

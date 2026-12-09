@@ -2177,7 +2177,7 @@ private struct CompactTransportControls: View {
                     // 重影；symbolEffect(.replace) 是专门的替换动画，
                     // 不会出现两套字形同帧叠加。
                     .contentTransition(.symbolEffect(.replace))
-                    .animation(.smooth(duration: 0.22), value: player.isPlaying)
+                    .animation(.smooth(duration: 0.12), value: player.isPlaying)
             }
             .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
             Spacer()

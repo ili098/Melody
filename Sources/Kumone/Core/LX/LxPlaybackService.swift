@@ -383,11 +383,12 @@ final class LxPlaybackService {
 
     /// 重新加载并预热指定脚本：脚本 init 时会跑它自带的更新检查
     /// （lx 标准机制：自检发现新版会 send updateAlert 上报宿主）。
-    func reloadAndWarmup(scriptID: String) async {
+    /// mode 决定上报后弹窗挂哪：手动检查挂音源页，启动检查挂主窗口。
+    func reloadAndWarmup(scriptID: String, mode: LxUpdateCenter.Presentation) async {
         // 只有进入检查会话的音源才允许弹更新提示：手动检查、开启自动
         // 检查后的启动检查会登记；普通预热触发的上报一律静默。
         await MainActor.run {
-            LxUpdateCenter.shared.beginCheckSession(scriptID: scriptID)
+            LxUpdateCenter.shared.beginCheckSession(scriptID: scriptID, mode: mode)
         }
         unload(scriptID: scriptID)
         let script = LxScriptStore.shared.scripts.first(where: { $0.id == scriptID })

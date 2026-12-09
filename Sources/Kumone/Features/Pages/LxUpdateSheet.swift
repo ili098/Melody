@@ -23,27 +23,59 @@ struct LxPendingUpdate: Identifiable {
 }
 
 /// LX 音源的更新提示（底部 sheet，样式对齐应用更新提示）：
-/// 新版本号、更新日志、更新 / 前往查看 / 取消。
+/// 图标 + 版本对比（当前 → 最新）、更新日志、更新 / 前往查看 / 取消。
 struct LxUpdateSheet: View {
     let pending: LxPendingUpdate
     @State private var applying = false
+    /// 上报路径脚本只传了日志、远端版本未知；进弹窗后拉更新地址
+    /// 解析头部 @version 补上「最新版本」。
+    @State private var detectedVersion: String?
+    @State private var detectingVersion = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
+    /// 脚本名常带「[过期: …]」这类尾巴，弹窗里去掉方括号段干净一点。
+    private var displayName: String {
+        pending.scriptName
+            .replacingOccurrences(of: "\\[[^\\]]*\\]", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var remoteVersion: String? {
+        pending.remoteVersion ?? detectedVersion
+    }
+
     var body: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: 44))
-                .foregroundStyle(Theme.accent)
-            VStack(spacing: 4) {
-                if let remote = pending.remoteVersion {
-                    Text("发现新版本 \(remote)").font(.headline)
-                } else {
-                    Text("发现新版本").font(.headline)
+        VStack(spacing: 16) {
+            VStack(spacing: 10) {
+                Image(systemName: "waveform.circle.fill")
+                    .font(.system(size: 46))
+                    .foregroundStyle(Theme.accent)
+                    .symbolRenderingMode(.hierarchical)
+                VStack(spacing: 4) {
+                    Text("发现新版本")
+                        .font(.system(size: 19, weight: .bold))
+                    Text(displayName)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
                 }
-                Text("\(pending.scriptName) · 当前版本 \(pending.localVersion.isEmpty ? "未知" : pending.localVersion)")
-                    .font(.caption).foregroundStyle(.secondary)
             }
+
+            // 版本对比：当前版本 → 最新版本
+            HStack(spacing: 12) {
+                versionCapsule(label: "当前版本",
+                               value: pending.localVersion,
+                               highlight: false)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                versionCapsule(label: "最新版本",
+                               value: remoteVersion ?? (detectingVersion ? "获取中…" : ""),
+                               highlight: true)
+            }
+            .padding(.vertical, 2)
 
             if let changelog = pending.changelog, !changelog.isEmpty {
                 VStack(spacing: 6) {
@@ -57,11 +89,11 @@ struct LxUpdateSheet: View {
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxHeight: 160)
+                    .frame(maxHeight: 130)
                 }
                 .padding(12)
                 .background(.quaternary.opacity(0.5),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
             Button {
@@ -70,19 +102,16 @@ struct LxUpdateSheet: View {
                 HStack(spacing: 8) {
                     if applying {
                         ProgressView().controlSize(.small).tint(.white)
-                    } else {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 15, weight: .semibold))
                     }
                     Text("更新")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
+                .padding(.vertical, 13)
                 .background(Theme.accent, in: Capsule())
                 .foregroundStyle(.white)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .disabled(applying)
 
             // 「前往查看」：优先脚本头部 @homepage，缺省打开更新链接
@@ -91,7 +120,7 @@ struct LxUpdateSheet: View {
                     openURL(link)
                 } label: {
                     Text("前往查看")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 14, weight: .medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                 }
@@ -101,13 +130,61 @@ struct LxUpdateSheet: View {
 
             Button("取消") { dismiss() }
                 .buttonStyle(.plain)
-                .font(.system(size: 13))
+                .font(.system(size: 14))
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 24)
-        .padding(.top, 28)
+        .padding(.top, 26)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity)
+        .task { await detectRemoteVersionIfNeeded() }
+    }
+
+    private func versionCapsule(label: String, value: String, highlight: Bool) -> some View {
+        VStack(spacing: 4) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(versionText(value))
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundStyle(highlight ? Theme.accent : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(minWidth: 110)
+        .background(highlight ? Theme.accent.opacity(0.12) : Color.primary.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func versionText(_ value: String) -> String {
+        if value.isEmpty { return "未知" }
+        return value.hasPrefix("v") || value.hasPrefix("V") ? value : "v\(value)"
+    }
+
+    /// 上报路径远端版本未知：拉更新地址解析头部 @version 用于展示。
+    /// 失败就保持「未知」，不影响更新动作（更新时按地址下载替换）。
+    private func detectRemoteVersionIfNeeded() async {
+        guard pending.remoteVersion == nil,
+              pending.raw == nil,
+              let address = pending.updateURL,
+              let url = URL(string: address),
+              url.scheme == "http" || url.scheme == "https" else { return }
+        detectingVersion = true
+        defer { detectingVersion = false }
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 10
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let raw = String(data: data, encoding: .utf8),
+                  raw.contains("EVENT_NAMES") else { return }
+            let meta = LxScript.parseMeta(raw)
+            guard !meta.version.isEmpty else { return }
+            detectedVersion = meta.version
+        } catch { }
     }
 
     /// 更新动作：检测路径脚本已下载直接替换；上报路径现场下载
