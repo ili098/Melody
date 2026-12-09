@@ -793,6 +793,12 @@ struct NowPlayingView: View {
                 showsImmersiveControls = true
             }
         }
+        .onChange(of: settings.autoHideImmersiveControls) { enabled in
+            if !enabled { showsImmersiveControls = true }
+        }
+        .onChange(of: settings.nowPlayingMode) { mode in
+            if mode != .immersive { showsImmersiveControls = true }
+        }
         .onChange(of: showQueueOnMobile) { shown in
             if !shown { revealImmersiveControls() } else { showsImmersiveControls = true }
         }
@@ -931,7 +937,9 @@ struct NowPlayingView: View {
     /// 只有「沉浸模式 + 竖屏 + 正在看歌词」才自动收起；黑胶、经典布局、
     /// 横屏都不参与。
     private var immersiveAutoHidesChrome: Bool {
-        settings.nowPlayingMode == .immersive && showLyricsOnMobile && !showQueueOnMobile
+        settings.nowPlayingMode == .immersive
+            && settings.autoHideImmersiveControls
+            && showLyricsOnMobile && !showQueueOnMobile
     }
 
     private func revealImmersiveControls() {

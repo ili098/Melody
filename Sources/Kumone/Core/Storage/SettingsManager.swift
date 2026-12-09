@@ -129,6 +129,7 @@ final class SettingsManager: ObservableObject {
         static let verbatimLyrics = "settings.verbatimLyrics"
         static let smartLyricMatching = "settings.smartLyricMatching"
         static let onlineTTMLLyrics = "settings.onlineTTMLLyrics"
+        static let autoHideImmersiveControls = "settings.autoHideImmersiveControls"
         static let preferVerbatimLyrics = "settings.preferVerbatimLyrics"
         static let lyricSourceOrder = "settings.lyricSourceOrder"
         static let showsLyricSource = "settings.showsLyricSource"
@@ -276,6 +277,14 @@ final class SettingsManager: ObservableObject {
     /// 网易云没有逐字歌词时，去 QQ / 酷狗搜同一首歌并校验版本。
     @Published var smartLyricMatching: Bool {
         didSet { UserDefaults.standard.set(smartLyricMatching, forKey: Keys.smartLyricMatching) }
+    }
+
+    /// 沉浸模式竖屏歌词页：5 秒无操作自动收起底部控制栏。
+    @Published var autoHideImmersiveControls: Bool {
+        didSet {
+            UserDefaults.standard.set(
+                autoHideImmersiveControls, forKey: Keys.autoHideImmersiveControls)
+        }
     }
 
     /// 在线 TTML 歌词：平台逐字先上屏，后台再去 AMLL TTML 库取一份
@@ -655,6 +664,8 @@ final class SettingsManager: ObservableObject {
         verbatimLyrics = defaults.object(forKey: Keys.verbatimLyrics) as? Bool ?? true
         smartLyricMatching = defaults.object(forKey: Keys.smartLyricMatching) as? Bool ?? true
         onlineTTMLLyrics = defaults.object(forKey: Keys.onlineTTMLLyrics) as? Bool ?? true
+        autoHideImmersiveControls =
+            defaults.object(forKey: Keys.autoHideImmersiveControls) as? Bool ?? true
         preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
         showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
         // 默认顺序把 QQ、酷狗排在网易云前面：这两家的词基本都带逐字时间，
