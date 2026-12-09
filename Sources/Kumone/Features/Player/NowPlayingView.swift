@@ -980,6 +980,8 @@ struct NowPlayingView: View {
     /// 控制栏交互重排倒计时。拖动（进度条 / 音量滑杆）的 onChanged 是
     /// 高频事件，节流到 0.5 秒一次，避免 task 被拖动手势反复重建。
     private func noteImmersiveInteraction() {
+        // 关闭「自动隐藏」后直接短路：不做任何计时，连计数都不加。
+        guard immersiveAutoHidesChrome else { return }
         let now = Date()
         guard now.timeIntervalSince(lastControlInteraction) > 0.5 else { return }
         lastControlInteraction = now
@@ -991,7 +993,10 @@ struct NowPlayingView: View {
     private func immersiveInteractionGestures() -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { _ in noteImmersiveInteraction() }
-            .onEnded { _ in immersiveActivity &+= 1 }
+            .onEnded { _ in
+                guard immersiveAutoHidesChrome else { return }
+                immersiveActivity &+= 1
+            }
     }
 
     private func hideImmersiveControls() {
