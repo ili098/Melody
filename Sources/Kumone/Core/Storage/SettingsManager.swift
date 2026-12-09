@@ -136,6 +136,7 @@ final class SettingsManager: ObservableObject {
         static let lyricsFontSize = "settings.lyricsFontSize"
         static let lyricsFontWeight = "settings.lyricsFontWeight"
         static let lyricsFocusPosition = "settings.lyricsFocusPosition"
+        static let hidesLyricsPageIndicator = "settings.hidesLyricsPageIndicator"
         static let duetLeftInset = "settings.lyricsDuetLeftInset"
         static let duetRightInset = "settings.lyricsDuetRightInset"
         static let immersiveControlsOffset = "settings.immersiveControlsOffset"
@@ -350,6 +351,14 @@ final class SettingsManager: ObservableObject {
                 return
             }
             UserDefaults.standard.set(clamped, forKey: Keys.lyricsFontSize)
+        }
+    }
+
+    /// 隐藏歌词/评论翻页器底部的小圆点指示器。
+    @Published var hidesLyricsPageIndicator: Bool {
+        didSet {
+            UserDefaults.standard.set(
+                hidesLyricsPageIndicator, forKey: Keys.hidesLyricsPageIndicator)
         }
     }
 
@@ -664,6 +673,8 @@ final class SettingsManager: ObservableObject {
         autoHideImmersiveControls =
             defaults.object(forKey: Keys.autoHideImmersiveControls) as? Bool ?? true
         lyricsFocusPosition = defaults.object(forKey: Keys.lyricsFocusPosition) as? Double ?? 0.40
+        hidesLyricsPageIndicator =
+            defaults.object(forKey: Keys.hidesLyricsPageIndicator) as? Bool ?? true
         preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
         showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
         // 默认顺序把 QQ、酷狗排在网易云前面：这两家的词基本都带逐字时间，

@@ -50,7 +50,9 @@ struct NowPlayingLyricsPager<Lyrics: View>: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .padding(.horizontal, -horizontalInset)
             .overlay(alignment: .bottom) {
-                pageIndicator
+                if !settings.hidesLyricsPageIndicator {
+                    pageIndicator
+                }
             }
             .sheet(item: $sharedComment) { shared in
                 CommentShareSheet(track: shared.track, comment: shared.comment)

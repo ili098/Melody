@@ -108,6 +108,13 @@ struct LyricsAppearanceView: View {
                     .font(.caption)
             }
 
+            Section {
+                Toggle("隐藏翻页指示点", isOn: $settings.hidesLyricsPageIndicator)
+                Text("歌词页底部那两个小圆点（歌词 / 评论翻页）。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             if settings.nowPlayingMode == .immersive {
                 Section {
                     Toggle("控制栏自动隐藏", isOn: $settings.autoHideImmersiveControls)
