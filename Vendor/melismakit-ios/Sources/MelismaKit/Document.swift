@@ -268,6 +268,10 @@ public struct LyricsConfiguration: Equatable, Sendable {
     public var fontSize: Double = 38
     /// `-1...1`, mapped to a CSS weight of `fontWeight * 500 + 400`; 0.6 is bold.
     public var fontWeight: Double = 0.6
+    /// 对唱两列的左右边距（pt）。左列贴 `duetLeftInset`，右列贴
+    /// `width - duetRightInset`。默认 20，和顶部操作按钮的安全边距一致。
+    public var duetLeftInset: Double = 20
+    public var duetRightInset: Double = 20
     /// Latin translation family. CJK translations use `fontNameCJK` while this
     /// is the system font, and this family otherwise.
     public var translationFontName = LyricsConfiguration.systemFontName

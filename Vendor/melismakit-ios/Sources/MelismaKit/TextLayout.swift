@@ -50,6 +50,9 @@ struct GroupTextLayout {
     var padding: Double
     var gap: Double
     var width: Double
+    /// 对唱行的左右定位边距。非对唱等于系统 pad，两边对称。
+    var leading: Double = 0
+    var trailing: Double = 0
     var collapsedHeight: Double { main.height + padding*2 }
     var expandedHeight: Double { collapsedHeight + (background.map { $0.height+gap } ?? 0) }
 }
@@ -117,14 +120,17 @@ final class TextLayoutEngine {
         layoutCount += 1
         let size = max(10,config.fontSize)
         let pad = width <= 500 ? 20.0 : size
-        let inner = max(20,width-pad*2)
-        // 对唱两列分别贴左右边界，中间留白靠行本身的长度撑开。
-        // 原来按 0.85 收窄再居中，左右两边各空出近 50pt，看着像两行字
-        // 挤在屏幕中间；这里直接用满可用宽度，左列贴左、右列贴右。
+        // 对唱两列各自贴边：左边距、右边距可由宿主分别配置。非对唱行
+        // 仍走原来的对称 pad，排版结果和改动前完全一致。
+        let cap = width*0.35
+        let leading = hasDuet ? min(max(0, config.duetLeftInset), cap) : pad
+        let trailing = hasDuet ? min(max(0, config.duetRightInset), cap) : pad
+        let inner = max(20,width-leading-trailing)
         let content = max(10,hasDuet ? inner : inner-size*0.4)
         return GroupTextLayout(main:line(group.main,width:content,config:config,dynamic:dynamic,fontSize:size),
                                background:group.background.map { line($0,width:content,config:config,dynamic:dynamic,fontSize:max(10,size*0.7)) },
-                               padding:size*0.4,gap:size*0.3,width:width)
+                               padding:size*0.4,gap:size*0.3,width:width,
+                               leading:leading,trailing:trailing)
     }
 
     /// Resolve one concrete face for the script represented by `text`.

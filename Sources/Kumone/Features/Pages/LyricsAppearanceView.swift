@@ -80,10 +80,36 @@ struct LyricsAppearanceView: View {
             }
 
             Section {
+                slider(
+                    value: $settings.duetLeftInset,
+                    range: SettingsManager.duetInsetRange,
+                    step: 1,
+                    leading: "text.alignleft",
+                    trailing: "arrow.left",
+                    readout: "左列左边距 \(Int(settings.duetLeftInset)) pt"
+                )
+                slider(
+                    value: $settings.duetRightInset,
+                    range: SettingsManager.duetInsetRange,
+                    step: 1,
+                    leading: "arrow.right",
+                    trailing: "text.alignright",
+                    readout: "右列右边距 \(Int(settings.duetRightInset)) pt"
+                )
+            } header: {
+                Text("对唱位置")
+            } footer: {
+                Text("只作用于 TTML 对唱歌词：左列贴左边距、右列贴右边距。默认 20pt，和顶部操作按钮对齐。")
+                    .font(.caption)
+            }
+
+            Section {
                 Button("恢复默认") {
                     settings.lyricsFontSize = 27
                     settings.lyricsFontWeight = 0.6
                     settings.lyricsHorizontalInset = 0
+                    settings.duetLeftInset = 20
+                    settings.duetRightInset = 20
                 }
             }
         }

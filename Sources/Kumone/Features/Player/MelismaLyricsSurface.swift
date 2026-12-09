@@ -166,6 +166,10 @@ final class MelismaLyricsModel: ObservableObject {
             let settings = SettingsManager.shared
             config.fontSize = settings.lyricsFontSize
             config.fontWeight = settings.lyricsFontWeight
+            // 对唱左右两列各自贴边；默认 20pt，正好落在顶部操作按钮的
+            // 安全边距下面。普通歌词不吃这两个值。
+            config.duetLeftInset = settings.duetLeftInset
+            config.duetRightInset = settings.duetRightInset
             config.showTranslation = settings.showLyricsTranslation
             // 这一页以前固定开着罗马音 / 注音，设置页的「日文歌词读音」
             // 在沉浸页不生效。TTML 会把 <transliteration> 和 ruby 一起带进来，

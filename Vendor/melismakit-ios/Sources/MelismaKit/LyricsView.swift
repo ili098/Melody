@@ -875,9 +875,10 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             let groupBounds = CGRect(x:0,y:0,width:bounds.width,height:heights[i])
             group.updateCompositor(configuration)
             let blur = group.blur.value(now)
-            let pad = bounds.width<=500 ? 20.0 : configuration.fontSize
             let duet = prepared[i].main.isDuet
-            let x = duet ? bounds.width-pad-group.layout.main.width : pad
+            let x = duet
+                ? bounds.width-group.layout.trailing-group.layout.main.width
+                : group.layout.leading
             leadingXs.append(x)
             let bgFirst = prepared[i].backgroundFirst && !configuration.alwaysPostpositionBackground
             let reveal = group.reveal.value(now)
@@ -1354,8 +1355,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         // line and right-edge for a duet line. Keep that edge pinned while the
         // centered layer breathes so the marker does not drift across the row.
         let peakScale = 0.7*1.05
-        let pad = bounds.width <= 500 ? 20.0 : configuration.fontSize
-        let alignmentEdgeX = nextLineIsDuet ? bounds.width-pad : leadingX
+        let rightInset = min(max(0, configuration.duetRightInset), bounds.width*0.35)
+        let alignmentEdgeX = nextLineIsDuet ? bounds.width-rightInset : leadingX
         let dotX = nextLineIsDuet
             ? alignmentEdgeX-dotWidth*(1+peakScale)/2
             : alignmentEdgeX+dotWidth*(peakScale-1)/2

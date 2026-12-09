@@ -135,6 +135,8 @@ final class SettingsManager: ObservableObject {
         static let lyricsFontSize = "settings.lyricsFontSize"
         static let lyricsFontWeight = "settings.lyricsFontWeight"
         static let lyricsHorizontalInset = "settings.lyricsHorizontalInset"
+        static let duetLeftInset = "settings.lyricsDuetLeftInset"
+        static let duetRightInset = "settings.lyricsDuetRightInset"
         static let immersiveControlsOffset = "settings.immersiveControlsOffset"
         static let immersiveArtworkOffset = "settings.immersiveArtworkOffset"
         static let autoPlayOnLaunch = "settings.autoPlayOnLaunch"
@@ -317,6 +319,8 @@ final class SettingsManager: ObservableObject {
     static let lyricsFontWeightRange: ClosedRange<Double> = 0...1
     /// 负值把整页歌词往左推，正值两侧一起收窄。
     static let lyricsHorizontalInsetRange: ClosedRange<Double> = -96...64
+    /// 对唱两列各自的边距（pt）。0 = 贴边，80 = 明显内收。
+    static let duetInsetRange: ClosedRange<Double> = 0...80
     /// 沉浸页控制栏的上下位置，单位 pt。负值往上、正值往下，
     /// 0 = 默认贴底。只移动控制栏本身，不改变它的高度或字号。
     /// 上限 56：再往下最下面一排按钮就压到 Home Indicator 上了。
@@ -345,6 +349,33 @@ final class SettingsManager: ObservableObject {
     /// 歌词页左右位置。只作用于整页歌词（沉浸页），大封面下那块小窗
     /// 固定满宽——它只有 160pt 高，跟着偏移会明显歪掉。
     /// 负值整块往左推（右侧多留），正值两侧一起收窄。
+    /// 对唱左列的左边距（pt）。只影响 TTML 对唱行，普通歌词仍走
+    /// `lyricsHorizontalInset` 的整页偏移。
+    @Published var duetLeftInset: Double {
+        didSet {
+            let clamped = min(max(duetLeftInset, Self.duetInsetRange.lowerBound),
+                              Self.duetInsetRange.upperBound)
+            guard clamped == duetLeftInset else {
+                duetLeftInset = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Keys.duetLeftInset)
+        }
+    }
+
+    /// 对唱右列的右边距（pt）。默认 20，与顶部操作按钮的安全边距对齐。
+    @Published var duetRightInset: Double {
+        didSet {
+            let clamped = min(max(duetRightInset, Self.duetInsetRange.lowerBound),
+                              Self.duetInsetRange.upperBound)
+            guard clamped == duetRightInset else {
+                duetRightInset = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Keys.duetRightInset)
+        }
+    }
+
     @Published var lyricsHorizontalInset: Double {
         didSet {
             let clamped = min(
@@ -637,6 +668,8 @@ final class SettingsManager: ObservableObject {
         lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 27
         lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.6
         lyricsHorizontalInset = defaults.object(forKey: Keys.lyricsHorizontalInset) as? Double ?? 0
+        duetLeftInset = defaults.object(forKey: Keys.duetLeftInset) as? Double ?? 20
+        duetRightInset = defaults.object(forKey: Keys.duetRightInset) as? Double ?? 20
         let savedOffset = defaults.object(forKey: Keys.immersiveControlsOffset) as? Double
         // 旧版默认 0（贴底、按钮悬空）。没有存过、或仍是旧默认值的，
         // 一律挪到新的默认位置；手动调过的保持不动。
