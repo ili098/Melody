@@ -54,6 +54,11 @@ final class MelismaLyricsModel: ObservableObject {
     /// 把水平方向的 pan 放回给分页器。
     private let panGate = VerticalPanGate()
 
+    /// 手动拖动歌词的每帧位移（正值向下），用于收起/唤出控制栏。
+    var onUserScroll: ((CGFloat) -> Void)?
+    /// 点了歌词里的某一句（会顺带跳转），用于唤出控制栏。
+    var onLyricTap: (() -> Void)?
+
     var onSeek: ((TimeInterval) -> Void)? {
         didSet {
             lyricsView.onSeek = { [weak self] time in
@@ -61,6 +66,7 @@ final class MelismaLyricsModel: ObservableObject {
                 // 点击是「跳句」，不是拖进度条：紧跟其后的时钟跳变交给
                 // `.cascade`（MelismaKit 文档里点击行的指定动效），
                 // 让新旧两段歌词按阅读方向级联跟进。
+                self.onLyricTap?()
                 self.cascadeSeekPending = true
                 self.cascadeSeekDeadline = ContinuousClock.now + .seconds(2)
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
@@ -131,6 +137,9 @@ final class MelismaLyricsModel: ObservableObject {
         baseConfiguration = config
         lyricsView.configuration = config
         lyricsView.automaticDisplayUpdates = true
+        lyricsView.onUserScrollDelta = { [weak self] delta in
+            self?.onUserScroll?(delta)
+        }
         relaxHorizontalDrag()
         observeAppearance()
     }
@@ -570,6 +579,10 @@ struct MelismaLyricsSurface: View {
     /// 是否套用「歌词页调整」里的左右位置。只有整页歌词打开；
     /// 封面下那块 160pt 高的小窗保持满宽，跟着偏移会明显歪。
     var usesPageStyle: Bool = false
+    /// 手动拖动歌词：正值向下、负值向上。
+    var onUserScroll: ((CGFloat) -> Void)? = nil
+    /// 点歌词行（跳转）时回调。
+    var onLyricTap: (() -> Void)? = nil
 
     var body: some View {
         MelismaKitViewRepresentable(view: model.lyricsView)
@@ -595,6 +608,8 @@ struct MelismaLyricsSurface: View {
             }
             .onAppear {
                 model.onSeek = { player.seek(to: $0) }
+                model.onUserScroll = onUserScroll
+                model.onLyricTap = onLyricTap
                 model.bind(player: player)
                 // 不要 force：页面反复展开/收起时，强制重装会重放入场动画，
                 // 看起来像歌词整块「闪一下」。内部会按 trackKey + 歌词内容判重。

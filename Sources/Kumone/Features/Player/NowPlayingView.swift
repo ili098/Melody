@@ -38,6 +38,11 @@ struct NowPlayingView: View {
     /// 控制栏位置调节面板。面板浮在页面上方，拖动滑块时能直接看到
     /// 底部控制栏跟着上下走。
     @State private var showsControlsTuner = false
+    /// 沉浸竖屏歌词页：控制栏 5 秒无操作自动收起，点歌词/上滑唤出。
+    @State private var showsImmersiveControls = true
+    @State private var immersiveActivity = 0
+    /// 下滑累计，避免一指轻微抖动就收起。
+    @State private var lyricsScrollDownAccum: CGFloat = 0
     /// Held here rather than by the controls so the panel can sit above the
     /// whole page, with a catcher that closes it on a tap anywhere else.
     @State private var showsVolumeControl = false
@@ -744,7 +749,9 @@ struct NowPlayingView: View {
                         .transition(.opacity)
                 } else {
                     NowPlayingLyricsPager(isShown: showLyricsOnMobile, horizontalInset: 32) {
-                        IOSImmersiveLyricsColumn()
+                        IOSImmersiveLyricsColumn(
+                            onUserScroll: handleLyricsScroll,
+                            onLyricTap: revealImmersiveControls)
                     }
                         .opacity(showLyricsOnMobile ? 1 : 0)
                         // 封面缩小是 0.42s 的 frame 动画，歌词如果同一帧淡入，
@@ -761,13 +768,34 @@ struct NowPlayingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
 
-            immersiveControls
-                // 进度条换成 22pt 高的拖动区后，整块控制栏比原来高；底部补
-                // 一点留白让控制栏整体上移，不贴着 Home 指示条。
-                .padding(.bottom, 12)
+            if showsImmersiveControls || !immersiveAutoHidesChrome {
+                immersiveControls
+                    // 进度条换成 22pt 高的拖动区后，整块控制栏比原来高；底部补
+                    // 一点留白让控制栏整体上移，不贴着 Home 指示条。
+                    .padding(.bottom, 12)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
         .frame(width: contentWidth)
         .padding(.horizontal, horizontalPadding)
+        .animation(.easeInOut(duration: 0.22), value: showsImmersiveControls)
+        // 每次交互把 activity 加一，task 重排 5 秒倒计时。
+        .task(id: immersiveActivity) {
+            guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, immersiveAutoHidesChrome else { return }
+            hideImmersiveControls()
+        }
+        .onChange(of: showLyricsOnMobile) { shown in
+            if shown {
+                revealImmersiveControls()
+            } else {
+                showsImmersiveControls = true
+            }
+        }
+        .onChange(of: showQueueOnMobile) { shown in
+            if !shown { revealImmersiveControls() } else { showsImmersiveControls = true }
+        }
         .overlayPreferenceValue(ImmersiveArtworkFramePreferenceKey.self) { frames in
             GeometryReader { proxy in
                 if let compactAnchor = frames[.compact],
@@ -898,6 +926,40 @@ struct NowPlayingView: View {
         .padding(14)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 20)
+    }
+
+    /// 只有「沉浸模式 + 竖屏 + 正在看歌词」才自动收起；黑胶、经典布局、
+    /// 横屏都不参与。
+    private var immersiveAutoHidesChrome: Bool {
+        settings.nowPlayingMode == .immersive && showLyricsOnMobile && !showQueueOnMobile
+    }
+
+    private func revealImmersiveControls() {
+        guard immersiveAutoHidesChrome else { return }
+        lyricsScrollDownAccum = 0
+        if !showsImmersiveControls {
+            withAnimation(.easeInOut(duration: 0.22)) { showsImmersiveControls = true }
+        }
+        immersiveActivity &+= 1
+    }
+
+    private func hideImmersiveControls() {
+        guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
+        withAnimation(.easeInOut(duration: 0.22)) { showsImmersiveControls = false }
+    }
+
+    /// 手指向下（正位移）滑歌词 → 收起；向上滑 → 唤出。
+    private func handleLyricsScroll(_ delta: CGFloat) {
+        guard immersiveAutoHidesChrome else { return }
+        if delta < -2 {
+            revealImmersiveControls()
+        } else if delta > 2 {
+            lyricsScrollDownAccum += delta
+            if lyricsScrollDownAccum > 24 {
+                lyricsScrollDownAccum = 0
+                hideImmersiveControls()
+            }
+        }
     }
 
     private var immersiveControls: some View {
@@ -1770,8 +1832,14 @@ private struct IOSImmersiveLyricsColumn: View {
     // MelismaKit 的原生逐字歌词：解析、排版、弹簧滚动、模糊与扫光都由它负责，
     // 这里只把 kumone 已解析好的歌词映射过去（见 MelismaLyricsSurface.swift）。
     @StateObject private var melisma: MelismaLyricsModel
+    var onUserScroll: ((CGFloat) -> Void)? = nil
+    var onLyricTap: (() -> Void)? = nil
 
-    init(horizontal: Bool = false) {
+    init(horizontal: Bool = false,
+         onUserScroll: ((CGFloat) -> Void)? = nil,
+         onLyricTap: (() -> Void)? = nil) {
+        self.onUserScroll = onUserScroll
+        self.onLyricTap = onLyricTap
         // LyricsView 是 UIKit 视图，必须在主线程构造；SwiftUI 的 View init
         // 本身没有隔离标注，这里显式声明。
         _melisma = StateObject(wrappedValue: MainActor.assumeIsolated {
@@ -1785,7 +1853,9 @@ private struct IOSImmersiveLyricsColumn: View {
             // 以前按 `if let lyrics` 装卸这个视图，新歌词到达那一刻视图才
             // 插入，`onAppear` 的 install 跑在布局完成之前，歌词装进去却
             // 看不见——退出播放页重进、布局就绪后才显示出来。
-            MelismaLyricsSurface(model: melisma, usesPageStyle: true)
+            MelismaLyricsSurface(
+                model: melisma, usesPageStyle: true,
+                onUserScroll: onUserScroll, onLyricTap: onLyricTap)
                 .accessibilityIdentifier("syncedLyricsScroll")
                 .overlay(alignment: .topTrailing) {
                     LyricSourceBadge()

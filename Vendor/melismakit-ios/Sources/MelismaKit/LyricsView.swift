@@ -112,6 +112,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         }
     }
     public var onSeek: ((Double)->Void)?
+    /// 手动拖动歌词时回调每帧位移（pt）。正值 = 手指向下（往更早的歌词走），
+    /// 负值 = 手指向上。宿主用它判断「下滑收起界面 / 上滑唤出」。
+    public var onUserScrollDelta: ((CGFloat)->Void)?
     public var onFrame: ((LyricsFrame)->Void)?
     public private(set) var document: LyricsDocument?
     public private(set) var lastFrame: LyricsFrame?
@@ -1555,8 +1558,10 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             setPointerInside(true, hostTime: now)
         case .changed:
             let translation = recognizer.translation(in: self).y
-            scroll(by: -(translation - panTranslation), hostTime: now)
+            let delta = translation - panTranslation
+            scroll(by: -delta, hostTime: now)
             panTranslation = translation
+            if delta != 0 { onUserScrollDelta?(delta) }
         case .ended, .cancelled, .failed:
             let velocity = -recognizer.velocity(in: self).y
             if recognizer.state == .ended, abs(velocity) > 60 {
