@@ -289,12 +289,13 @@ final class MelismaLyricsModel: ObservableObject {
             reload(last.lyrics, ttml: last.ttml, duration: last.duration, force: true)
             return
         }
-        // 控制栏可见期间持续记录视图高度：收起那一刻补偿要用「隐藏前」
-        // 的高度，事后读 bounds 就已经变成更高的新值了。
+        // 控制栏可见期间持续记录视图高度；隐藏后冻结在最后值。
+        // 渲染器拿它当焦点参考高度，视口变高焦点也钉在原像素上。
         if !chromeIsHidden {
             let height = lyricsView.bounds.height
             if height > 1 { visibleAlignHeight = height }
         }
+        lyricsView.focusReferenceHeight = visibleAlignHeight
         let now = ContinuousClock.now
         // TTML 与基准版本整体差一个前奏时，文档时间 = 播放时间 + 偏移。
         // 平台逐字歌词的偏移恒为 0，这条路径和以前完全一致。
@@ -339,23 +340,9 @@ final class MelismaLyricsModel: ObservableObject {
     /// 让正在唱的那句停在收起前的同一绝对高度。
     func setChromeHidden(_ hidden: Bool) {
         chromeIsHidden = hidden
-        if hidden {
-            // visibleAlignHeight 由 push 持续记录（控制栏可见的最后一刻）；
-            // onChange 到这里时布局多半已经变高，再读 bounds 就晚了。
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.visibleAlignHeight > 0 else { return }
-                let height = max(1, self.lyricsView.bounds.height)
-                guard height > self.visibleAlignHeight else { return }
-                var config = self.lyricsView.configuration
-                config.alignPosition = min(0.85, SettingsManager.shared.lyricsFocusPosition
-                    * Double(self.visibleAlignHeight) / Double(height))
-                self.lyricsView.configuration = config
-                self.lyricsView.refreshLayout()
-            }
-        } else {
-            visibleAlignHeight = 0
-            applyAppearance()
-        }
+        // visibleAlignHeight 不清零：它恒等于「最近一次控制栏可见时的
+        // 视口高度」，显示/隐藏两个状态都用它做焦点参考，位置不漂。
+        if !hidden { applyAppearance() }
     }
 
     func hardReset() {

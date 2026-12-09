@@ -115,6 +115,15 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     /// 是否已装载文档。宿主用它做自愈检查：歌词已发布但这里仍是 false，
     /// 说明装载被任何一条路径漏掉，直接重装即可。
     public var hasInstalledDocument: Bool { document != nil }
+    /// 焦点带的参考视口高度。0 时回落到当前 bounds（原行为）。
+    /// 设为固定值后，正在唱的那行钉在「参考高度 × alignPosition」的
+    /// 绝对像素上：视口变高/变矮（底部控制栏收起、展开）焦点纹丝不动，
+    /// 只是可视范围变长。对齐宿主在控制栏可见时记录的高度即可。
+    public var focusReferenceHeight: CGFloat = 0
+
+    private func focusViewportHeight() -> CGFloat {
+        focusReferenceHeight > 1 ? focusReferenceHeight : bounds.height
+    }
     /// 手动拖动歌词时回调每帧位移（pt）。正值 = 手指向下（往更早的歌词走），
     /// 负值 = 手指向上。宿主用它判断「下滑收起界面 / 上滑唤出」。
     public var onUserScrollDelta: ((CGFloat)->Void)?
@@ -700,7 +709,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         let interludeOwnsFocus = configuration.interludeTakesFocus
             && !introInterlude
             && gap.map { focusIndex == $0.anchor + 1 } ?? false
-        let baseOrigin = bounds.height*configuration.alignPosition
+        let baseOrigin = focusViewportHeight()*configuration.alignPosition
             - offsets[focusIndex]
             + (introInterlude ? gapHeight : 0)
             + (interludeOwnsFocus
@@ -1078,7 +1087,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             // from its offset. This keeps .top/.center/.bottom semantics
             // identical for the marker and the real active line.
             let focusOffsetWithoutIntro = offsets[focusIndex] - gapHeight
-            var normalOrigin = bounds.height*configuration.alignPosition - focusOffsetWithoutIntro
+            var normalOrigin = focusViewportHeight()*configuration.alignPosition - focusOffsetWithoutIntro
             if configuration.alignAnchor == .center { normalOrigin -= anchorHeight/2 }
             if configuration.alignAnchor == .bottom { normalOrigin -= anchorHeight }
             // The dots are centred on the same active-row anchor that the
