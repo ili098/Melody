@@ -11,10 +11,6 @@ final class LxScriptStore: ObservableObject, @unchecked Sendable {
 
     @Published private(set) var scripts: [LxScript] = []
 
-    /// 脚本运行时上报的更新提示（lx 标准 showUpdateAlert 事件）。
-    /// 设置页监听并消费（置 nil）。
-    @Published var scriptUpdateReport: LxScriptUpdateReport?
-
     private var loaded = false
 
     private var fileURL: URL {

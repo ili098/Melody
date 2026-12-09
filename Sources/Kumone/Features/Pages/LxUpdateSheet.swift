@@ -1,5 +1,27 @@
 import SwiftUI
 
+/// 脚本运行时上报的更新提示（lx 标准 showUpdateAlert）。
+struct LxScriptUpdateReport {
+    let scriptID: String
+    let scriptName: String
+    let log: String
+    let updateURL: String?
+}
+
+/// 检测到的新版本，供更新提示 sheet 展示。
+/// `remoteVersion`/`raw` 为 nil 表示来自脚本上报（远端版本未知、脚本未下载）。
+struct LxPendingUpdate: Identifiable {
+    var id: String { scriptID }
+    let scriptID: String
+    let scriptName: String
+    let localVersion: String
+    let remoteVersion: String?
+    let changelog: String?
+    let homepage: URL?
+    let updateURL: String?
+    let raw: String?
+}
+
 /// LX 音源的更新提示（底部 sheet，样式对齐应用更新提示）：
 /// 新版本号、更新日志、更新 / 前往查看 / 取消。
 struct LxUpdateSheet: View {

@@ -89,8 +89,34 @@ actor LyricResolver {
                 providerName: candidate.providerName)
         }
 
+        // 基线缺失时（网易云没歌词），跨平台候选没有参照物，
+        // verify 是放行的——脏表（平台灌进去的错误歌词）会直接上屏。
+        // 两个平台都拉到了结果时互相交叉验证：行文本一致（允许平移）
+        // 才可信；不一致时只保留带逐字的那个平台版本，宁可无词也不
+        // 上脏表。单一平台的孤本结果无法交叉，维持原有放行。
+        let trusted: [ProviderLyric]
+        if base == nil || base.lyrics.lines.isEmpty {
+            let nonNetease = verified.filter { $0.platform != .netease }
+            if nonNetease.count >= 2 {
+                let first = nonNetease[0]
+                let agree = nonNetease.dropFirst().contains { second in
+                    LyricMatching.verify(baseline: first.lyrics, candidate: second.lyrics) != nil
+                }
+                trusted = agree
+                    ? nonNetease.filter {
+                        LyricMatching.verify(baseline: first.lyrics, candidate: $0.lyrics) != nil
+                            || $0.platform == first.platform
+                    }
+                    : nonNetease.filter { $0.isVerbatim }
+            } else {
+                trusted = verified
+            }
+        } else {
+            trusted = verified
+        }
+
         // 校验只会拒绝「不同版本」，全被拒时仍保留自己平台那份。
-        let pool = verified.isEmpty ? candidates.filter { $0.platform == .netease } : verified
+        let pool = trusted.isEmpty ? candidates.filter { $0.platform == .netease } : trusted
         guard let best = pool.min(by: { rank($0, options: options, platforms: platforms)
             < rank($1, options: options, platforms: platforms) }) else { return nil }
         return wrap(best, track: track)

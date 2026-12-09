@@ -545,10 +545,7 @@ struct LxSourcesView: View {
     }
 
     private func showToast(_ text: String) {
-        toast = text
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            if toast == text { toast = nil }
-        }
+        ToastCenter.shared.show(text)
     }
 
     private func qualityLabel(_ quality: String?) -> String {
