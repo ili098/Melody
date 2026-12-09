@@ -238,9 +238,10 @@ struct SearchView: View {
         // 先写 query 再写 searchText：onChange 里两者相等，
         // 就不会把联想面板再次打开。
         model.setQuery(suggestion)
+        // 直接走绑定写入：文字真的落在搜索框里，和用户自己打上去的
+        // 完全一样。不能调 dismissSearch——它会把搜索框清空，联想词
+        // 就"消失"了；只收键盘，搜索界面和框内文字保留。
         searchText = suggestion
-        dismissSearch()
-        // dismissSearch 只收搜索界面，键盘还挂着；点完联想必须让它落下去。
         #if os(iOS)
         UIApplication.shared.sendAction(
             #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
