@@ -7,6 +7,7 @@ struct LyricSourceBadge: View {
 
     var body: some View {
         if settings.showsLyricSource,
+           player.lyricsPhase == .loaded,
            let origin = player.lyricOrigin,
            let lyrics = player.lyrics,
            !lyrics.isEmpty {

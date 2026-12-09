@@ -783,9 +783,19 @@ struct NowPlayingView: View {
         // 每次交互把 activity 加一，task 重排 5 秒倒计时。
         .task(id: immersiveActivity) {
             guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
+            // 先等歌词真的上屏，才开始算 5 秒；没词的时候控制栏不动。
+            while player.lyrics?.isEmpty != false {
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled, immersiveAutoHidesChrome else { return }
+            }
             try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled, immersiveAutoHidesChrome else { return }
+            guard !Task.isCancelled, immersiveAutoHidesChrome, showsImmersiveControls else { return }
             hideImmersiveControls()
+        }
+        // 歌词上屏 / 被清掉时重排一次倒计时。
+        .onChange(of: player.lyricsPhase) { phase in
+            guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
+            if phase == .loaded { immersiveActivity &+= 1 }
         }
         .onChange(of: showLyricsOnMobile) { shown in
             if shown {

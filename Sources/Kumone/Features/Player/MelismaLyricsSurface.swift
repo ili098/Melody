@@ -476,9 +476,10 @@ final class MelismaLyricsModel: ObservableObject {
         if documentChanged {
             // 渲染器常驻后，install 不会自动触发布局：切歌时新歌词装进去了，
             // 但没排一次版就画不出来——表现为「切歌没有歌词，切到评论页再
-            // 回来才有」。这里主动排一次。
+            // 回来才有」。这里主动排一次，再强制下一帧重排，双保险。
             lyricsView.setNeedsLayout()
             lyricsView.layoutIfNeeded()
+            lyricsView.refreshLayout()
         }
     }
 

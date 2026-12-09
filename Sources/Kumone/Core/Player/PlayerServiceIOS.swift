@@ -1899,12 +1899,31 @@ final class PlayerService: ObservableObject {
         }
         // 已经有离线缓存的那份就留着，别为了「没搜到更好的」把它清掉。
         if lyrics?.isEmpty != false { lyricsPhase = .empty }
-        // 迟到的结果：解析器没被取消，继续等它跑完。
-        resolved = await resolverTask.value
+        // 迟到的结果：解析器没被取消，继续等它跑完，但最多再等 15 秒。
+        // 某个平台的请求偶尔会挂死（没有请求级超时），无界等待的表现
+        // 就是「这首歌词永远不出来，重进播放页才好」。
+        resolved = await Self.waitForLyrics(resolverTask, seconds: 15)
         guard !Task.isCancelled, generation == resolveGeneration,
               currentTrack?.id == track.id else { return }
-        guard let resolved else { return }
-        publishLyrics(resolved, track: track, scope: scope)
+        if let resolved {
+            publishLyrics(resolved, track: track, scope: scope)
+            return
+        }
+        // 第一轮没结果：整轮重试一次。多半是网络抖动或平台挂死，
+        // 重开一轮通常就能拿到；仍然失败才把这首歌判成没词。
+        // 重试前先取消第一轮：actor 会把并发的第二次 resolve 排在
+        // 挂死的那次后面，不取消就等于没重试。
+        resolverTask.cancel()
+        let retryTask = Task {
+            await LyricResolver.shared.resolve(
+                track: track, options: SettingsManager.shared.lyricMatchOptions)
+        }
+        resolved = await Self.waitForLyrics(retryTask, seconds: 20)
+        guard !Task.isCancelled, generation == resolveGeneration,
+              currentTrack?.id == track.id else { return }
+        if let resolved {
+            publishLyrics(resolved, track: track, scope: scope)
+        }
     }
 
     /// 歌词发布统一出口：归属标记、解析状态、离线留存都在这一处。
