@@ -30,6 +30,17 @@ struct LyricMatchingSettingsView: View {
                 }
             }
 
+            // macOS 端的歌词页还没接 MelismaKit 的 TTML 解码，先不给一个
+            // 按了没反应的开关。
+            #if os(iOS)
+            Section {
+                Toggle("在线 TTML 歌词", isOn: $settings.onlineTTMLLyrics)
+                Text("平台逐字先显示，后台再从 AMLL TTML 库取一份带对唱、和声的版本，校验通过才替换；没有条目就保持原样。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            #endif
+
             Section {
                 Toggle("显示歌词来源", isOn: $settings.showsLyricSource)
                 Text("在歌词页右上角和播放信息里显示当前歌词来自哪个平台。")

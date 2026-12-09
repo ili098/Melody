@@ -128,6 +128,7 @@ final class SettingsManager: ObservableObject {
         static let annotation = "settings.lyricsAnnotation"
         static let verbatimLyrics = "settings.verbatimLyrics"
         static let smartLyricMatching = "settings.smartLyricMatching"
+        static let onlineTTMLLyrics = "settings.onlineTTMLLyrics"
         static let preferVerbatimLyrics = "settings.preferVerbatimLyrics"
         static let lyricSourceOrder = "settings.lyricSourceOrder"
         static let showsLyricSource = "settings.showsLyricSource"
@@ -273,6 +274,13 @@ final class SettingsManager: ObservableObject {
     /// 网易云没有逐字歌词时，去 QQ / 酷狗搜同一首歌并校验版本。
     @Published var smartLyricMatching: Bool {
         didSet { UserDefaults.standard.set(smartLyricMatching, forKey: Keys.smartLyricMatching) }
+    }
+
+    /// 在线 TTML 歌词：平台逐字先上屏，后台再去 AMLL TTML 库取一份
+    /// 带声部信息的版本（对唱左右分列、和声独立成行），校验通过才替换。
+    /// 关掉只是不再升级，平台那份逐字照常显示。
+    @Published var onlineTTMLLyrics: Bool {
+        didSet { UserDefaults.standard.set(onlineTTMLLyrics, forKey: Keys.onlineTTMLLyrics) }
     }
 
     /// 有逐字歌词就优先用它，即使它来自来源顺序更靠后的平台。
@@ -615,6 +623,7 @@ final class SettingsManager: ObservableObject {
             ?? (defaults.bool(forKey: Keys.showRomaji) ? .romaji : .off)
         verbatimLyrics = defaults.object(forKey: Keys.verbatimLyrics) as? Bool ?? true
         smartLyricMatching = defaults.object(forKey: Keys.smartLyricMatching) as? Bool ?? true
+        onlineTTMLLyrics = defaults.object(forKey: Keys.onlineTTMLLyrics) as? Bool ?? true
         preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
         showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
         // 默认顺序把 QQ、酷狗排在网易云前面：这两家的词基本都带逐字时间，

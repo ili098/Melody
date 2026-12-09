@@ -20,6 +20,10 @@ final class MelismaLyricsModel: ObservableObject {
     private let compact: Bool
     private var baseConfiguration = LyricsConfiguration()
     private var installedLyrics: ParsedLyrics?
+    private var installedTTML: TTMLPresentation?
+    /// 当前文档时间相对播放时间的偏移。只有 TTML 与基准整体差一个前奏时
+    /// 才非 0；平台逐字歌词永远是 0。
+    private var installedTTMLShift: TimeInterval = 0
     private var installedDuration: TimeInterval = -1
     private var installedVerbatim = true
     private var installedTranslation = true
@@ -49,7 +53,10 @@ final class MelismaLyricsModel: ObservableObject {
     var onSeek: ((TimeInterval) -> Void)? {
         didSet {
             lyricsView.onSeek = { [weak self] time in
-                self?.onSeek?(time)
+                guard let self else { return }
+                // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
+                // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
+                self.onSeek?(time - self.installedTTMLShift)
             }
         }
     }
@@ -149,6 +156,12 @@ final class MelismaLyricsModel: ObservableObject {
             let settings = SettingsManager.shared
             config.fontSize = settings.lyricsFontSize
             config.fontWeight = settings.lyricsFontWeight
+            config.showTranslation = settings.showLyricsTranslation
+            // 这一页以前固定开着罗马音 / 注音，设置页的「日文歌词读音」
+            // 在沉浸页不生效。TTML 会把 <transliteration> 和 ruby 一起带进来，
+            // 再不按设置走，用户选了「关闭」也会凭空多一行。
+            config.showRomanization = settings.lyricsAnnotation == .romaji
+            config.showRuby = settings.lyricsAnnotation == .furigana
         }
         config.highlightMode = .smooth
         config.lineTimingOnly = lineTimingOnly
@@ -232,7 +245,9 @@ final class MelismaLyricsModel: ObservableObject {
     /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
     private func push(_ player: PlayerService) {
         let now = ContinuousClock.now
-        let time = player.livePlaybackTime
+        // TTML 与基准版本整体差一个前奏时，文档时间 = 播放时间 + 偏移。
+        // 平台逐字歌词的偏移恒为 0，这条路径和以前完全一致。
+        let time = player.livePlaybackTime + installedTTMLShift
         if abs(time - lastPushedTime) > 0.01 {
             lastPushedTime = time
             lastAdvanceAt = now
@@ -264,6 +279,8 @@ final class MelismaLyricsModel: ObservableObject {
     /// 高亮残影会跟着新歌词一起浮上来——也就是换歌时那一下「鬼影」。
     func hardReset() {
         installedLyrics = nil
+        installedTTML = nil
+        installedTTMLShift = 0
         installedTrackKey = nil
         installedDuration = -1
         lastPushedTime = -1
@@ -278,7 +295,15 @@ final class MelismaLyricsModel: ObservableObject {
     }
 
     /// 歌词、时长或显示选项变化时才重建文档；其余时候只让时钟推进。
-    func reload(_ lyrics: ParsedLyrics?, duration: TimeInterval, force: Bool = false) {
+    ///
+    /// `ttml` 是同一首歌的升级版本：平台逐字先装，TTML 后到就再装一次。
+    /// 两者都为空才算真的没词。
+    func reload(
+        _ lyrics: ParsedLyrics?,
+        ttml: TTMLPresentation? = nil,
+        duration: TimeInterval,
+        force: Bool = false
+    ) {
         // 所有权校验：只有播放器认定「这份歌词属于当前这首歌」才允许装载。
         //
         // 切歌是一个多字段、跨异步的交接：currentTrack 先换，lyrics 要等
@@ -289,6 +314,8 @@ final class MelismaLyricsModel: ObservableObject {
         let owned = PlayerService.shared.lyricsTrackID == currentID
         guard owned else {
             installedLyrics = nil
+            installedTTML = nil
+            installedTTMLShift = 0
             installedTrackKey = currentID.map(String.init)
             installedDuration = duration
             installedVerbatim = SettingsManager.shared.verbatimLyrics
@@ -304,7 +331,8 @@ final class MelismaLyricsModel: ObservableObject {
         let trackKey = PlayerService.shared.currentTrack.map { "\($0.id)" } ?? ""
         let trackChanged = trackKey != installedTrackKey
         // 文档是不是真的换了（不是显示选项变，而是歌词本体变了）。
-        let documentChanged = trackChanged || lyrics != installedLyrics
+        // TTML 到达也算换文档：它是同一首歌的第二份时间轴。
+        let documentChanged = trackChanged || lyrics != installedLyrics || ttml != installedTTML
 
         guard force
             || documentChanged
@@ -318,6 +346,8 @@ final class MelismaLyricsModel: ObservableObject {
         // 位置——照它装载会把新歌词装到旧时间轴上（看起来像上一首没走）。
         let wasEmpty = installedLyrics == nil
         installedLyrics = lyrics
+        installedTTML = ttml
+        installedTTMLShift = ttml?.shift ?? 0
         installedDuration = duration
         installedVerbatim = verbatim
         installedTranslation = translation
@@ -328,12 +358,16 @@ final class MelismaLyricsModel: ObservableObject {
         // 已经把它设成 0 或恢复点），不能用 livePlaybackTime——那一刻
         // AVPlayer 往往还停在上一首，把新歌词装到旧时间轴上。
         let fresh = trackChanged || wasEmpty
-        let time: TimeInterval = fresh
+        let ttmlShift = ttml?.shift ?? 0
+        let base: TimeInterval = fresh
             ? PlayerService.shared.progress
             : PlayerService.shared.livePlaybackTime
+        // 文档时间 = 媒体时间 + 偏移。平台逐字歌词的偏移恒为 0，
+        // 这条路径和改动前完全一致。
+        let time = base + ttmlShift
         let playing = fresh ? false : PlayerService.shared.isAudiblyPlaying
 
-        guard let lyrics, !lyrics.isEmpty else {
+        guard ttml != nil || (lyrics?.isEmpty == false) else {
             lyricsView.clear(time: time, playing: playing)
             // clear 只把文档置空，不会立即重绘。不排一次版，上一首的歌词
             // 会一直挂在屏幕上，直到新歌词装进来。
@@ -343,8 +377,10 @@ final class MelismaLyricsModel: ObservableObject {
         }
 
         // 没有逐字时间就切到「只有行时间」通道：整行按行亮度点亮/压暗，
-        // 不做逐字扫光。只要有一行真的带逐字时间，就走平滑逐字。
-        let wantsLineTiming = !lyrics.hasWordTiming
+        // 不做逐字扫光。TTML 按它自己的解码结果判断，别用平台那份的
+        // 逐字标记——两者时间轴粒度不一定一样。
+        let wantsLineTiming = ttml.map { !$0.document.isWordTimed }
+            ?? !(lyrics?.hasWordTiming ?? false)
         if wantsLineTiming != lineTimingOnly {
             lineTimingOnly = wantsLineTiming
             lyricsView.configuration = configuration(lineTimingOnly: wantsLineTiming)
@@ -356,13 +392,25 @@ final class MelismaLyricsModel: ObservableObject {
             lyricsView.clear(time: time, playing: playing)
         }
 
-        lyricsView.install(
-            document: Self.document(
+        let document: MelismaKit.LyricsDocument
+        if let ttml {
+            document = ttml.document
+        } else if let lyrics {
+            document = Self.document(
                 from: lyrics,
                 duration: duration,
                 verbatim: verbatim,
                 translation: translation
-            ),
+            )
+        } else {
+            lyricsView.clear(time: time, playing: playing)
+            lyricsView.setNeedsLayout()
+            lyricsView.layoutIfNeeded()
+            return
+        }
+
+        lyricsView.install(
+            document: document,
             time: time,
             playing: playing
         )
@@ -531,7 +579,8 @@ struct MelismaLyricsSurface: View {
                 model.bind(player: player)
                 // 不要 force：页面反复展开/收起时，强制重装会重放入场动画，
                 // 看起来像歌词整块「闪一下」。内部会按 trackKey + 歌词内容判重。
-                model.reload(player.lyrics, duration: player.duration)
+                model.reload(
+                    player.lyrics, ttml: player.lyricTTML, duration: player.duration)
             }
             // 不在 onDisappear 里 unbind：TabView 切到评论页也会触发它，
             // 而回程的 onAppear 可能先到。订阅和心跳保留，页面真正销毁时
@@ -541,10 +590,20 @@ struct MelismaLyricsSurface: View {
                 // （onReceive 里 hardReset、另一处 reload）一旦顺序反过来，
                 // 旧图层清掉了、新文档却没人装，屏幕就空着等下一次事件。
                 model.hardReset()
-                model.reload(player.lyrics, duration: player.duration, force: true)
+                model.reload(
+                    player.lyrics, ttml: player.lyricTTML,
+                    duration: player.duration, force: true)
             }
             .onReceive(player.$lyrics) { lyrics in
-                model.reload(lyrics, duration: player.duration)
+                // 显式传 nil：`@Published` 是 willSet 语义，此刻
+                // `player.lyricTTML` 还是上一份。发布新词时播放器紧接着
+                // 会把 TTML 清掉并单独发一次，由下面的订阅接手。
+                model.reload(lyrics, ttml: nil, duration: player.duration)
+            }
+            .onReceive(player.$lyricTTML) { ttml in
+                // 后台升级完成：同一首歌内二次装载。所有权、时间轴都走
+                // reload 里那套校验，换歌期间到达的旧结果会被丢掉。
+                model.reload(player.lyrics, ttml: ttml, duration: player.duration)
             }
     }
 

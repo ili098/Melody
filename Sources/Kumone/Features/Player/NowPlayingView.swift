@@ -1844,6 +1844,12 @@ private struct IOSImmersiveLyricsColumn: View {
         .onReceive(player.$lyrics) { lyrics in
             melisma.reload(lyrics, duration: player.duration, force: true)
         }
+        // TTML 是同一首歌的二次装载，可能发生在页面已经稳定显示之后。
+        // 不加 force：内层已经装过时 reload 会按 document 判重直接返回，
+        // 只有内层被 TabView 跳过时才在这里补装，不会连续装两遍。
+        .onReceive(player.$lyricTTML) { ttml in
+            melisma.reload(player.lyrics, ttml: ttml, duration: player.duration)
+        }
     }
 
     private var hasLyrics: Bool {

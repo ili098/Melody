@@ -79,6 +79,9 @@ enum LyricTextFormat: String, Codable, CaseIterable {
     case qrc
     case krc
     case lrc
+    /// 在线 TTML（AMLL TTML 库）。原文由 MelismaKit 的 `TTMLDecoder` 解码，
+    /// 不经过下面这套平台格式解析器；这里只用于来源标记和「是不是逐字」。
+    case ttml
 
     var isVerbatim: Bool { self != .lrc }
 }
@@ -322,6 +325,9 @@ enum LyricsParser {
         romaji: String? = nil
     ) -> ParsedLyrics {
         var out = ParsedLyrics()
+        // TTML 走自己的解码器（MelismaKit），这里不重复实现。真把原文
+        // 喂给 LRC / YRC 解析器只会得到一堆带尖括号的乱行。
+        if format == .ttml { return out }
         var lines: [LyricLine]
         switch format {
         case .yrc:
@@ -336,7 +342,7 @@ enum LyricsParser {
             }
         case .krc:
             lines = parseKRC(content)
-        case .lrc:
+        case .lrc, .ttml:
             lines = []
         }
 

@@ -3,6 +3,7 @@ import Combine
 import AVFoundation
 import Foundation
 import OSLog
+import MelismaKit
 
 enum RepeatMode: String, CaseIterable {
     case off, all, one
@@ -108,6 +109,18 @@ final class LyricsCursor: ObservableObject {
     @Published var activeIndex: Int?
 }
 
+/// 一份可渲染的 TTML 歌词。
+///
+/// 和 `lyrics` 分开发布：平台逐字先上屏，TTML 是**同一首歌内的二次升级**。
+/// 两者绑在一个值里，避免 `document` 与 `shift` 分两次 `@Published`
+/// 触发两次重装——`@Published` 是 willSet 语义，分开订阅会读到半新半旧的状态。
+struct TTMLPresentation: Equatable {
+    let document: LyricsDocument
+    /// 文档时间相对播放时间的偏移（秒）。TTML 与基准整体差一个前奏时，
+    /// 渲染时钟要加上它，逐字、翻译、伴唱才会一起对齐。
+    let shift: TimeInterval
+}
+
 @MainActor
 final class PlayerService: ObservableObject {
     static let shared = PlayerService()
@@ -161,6 +174,11 @@ final class PlayerService: ObservableObject {
     @Published private(set) var lyricsPhase: LyricsLoadPhase = .idle
     /// 当前歌词来自哪个平台、是不是逐字，歌词页角标和播放信息读它。
     @Published private(set) var lyricOrigin: LyricOrigin?
+    /// 在线 TTML 升级结果。nil 表示继续用 `lyrics` 里那份平台逐字；
+    /// 非 nil 时歌词页改渲染 TTML（对唱、伴唱、ruby 都在这份文档里）。
+    @Published private(set) var lyricTTML: TTMLPresentation?
+    /// 当前这轮 TTML 升级任务。换歌或重新发布歌词时取消，旧结果不得覆盖新歌。
+    private var ttmlTask: Task<Void, Never>?
     @Published var activePanel: RightPanel?
     @Published var showNowPlaying = false
 
@@ -869,6 +887,8 @@ final class PlayerService: ObservableObject {
         lyrics = nil
         lyricsPhase = .loading
         lyricOrigin = nil
+        lyricTTML = nil
+        ttmlTask?.cancel()
         scrobbled = false
         startScrobbled = false
         // currentTrack 最后再发布。@Published 是同步派发的：先发它，歌词
@@ -1892,6 +1912,9 @@ final class PlayerService: ObservableObject {
         lyricsTrackID = track.id
         lyrics = resolved.lyrics
         lyricOrigin = resolved.origin
+        // 新一份基准歌词上屏，旧 TTML 必须先撤掉：它是对上一份词做的
+        // 版本校验，留着重装会把两套时间轴叠在一起。
+        lyricTTML = nil
         updateLyricsCursor(at: progress)
         lyricsPhase = .loaded
         if let scope, let response = resolved.neteaseResponse,
@@ -1900,6 +1923,33 @@ final class PlayerService: ObservableObject {
                 await OfflineMetadataStore.shared.keepPlaybackData(
                     track: track, lyrics: response, scope: scope)
             }
+        }
+        startTTMLUpgrade(track: track, baseline: resolved.lyrics)
+    }
+
+    /// 在后台尝试把这份歌词升级成 TTML。
+    ///
+    /// 不阻塞、不改变 `lyricsPhase`：取不到就保持现状，用户看不到任何
+    /// 等待或失败提示。TTML 的价值只在「有对唱 / 伴唱 / 更细的逐字」，
+    /// 没有它，平台那份逐字歌词本来就已经可用。
+    private func startTTMLUpgrade(track: Track, baseline: ParsedLyrics) {
+        ttmlTask?.cancel()
+        guard SettingsManager.shared.onlineTTMLLyrics,
+              !usesOfflineQueue,
+              !baseline.lines.isEmpty else { return }
+        let generation = resolveGeneration
+        ttmlTask = Task { [weak self] in
+            guard let upgrade = await TTMLProvider.upgrade(track: track, baseline: baseline)
+            else { return }
+            guard !Task.isCancelled, let self else { return }
+            // 歌曲、代数、歌词归属三重校验：等待期间切歌、重开、或歌词被
+            // 换成另一份，这份 TTML 都不再属于当前画面。
+            guard generation == self.resolveGeneration,
+                  self.currentTrack?.id == track.id,
+                  self.lyricsTrackID == track.id else { return }
+            self.lyricTTML = TTMLPresentation(
+                document: upgrade.document, shift: upgrade.shift)
+            self.lyricOrigin = upgrade.origin
         }
     }
 
