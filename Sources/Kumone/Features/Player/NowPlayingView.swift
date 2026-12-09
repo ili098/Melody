@@ -1878,7 +1878,8 @@ private struct IOSImmersiveLyricsColumn: View {
             MelismaLyricsSurface(
                 model: melisma,
                 chromeHidden: chromeHidden,
-                bottomOpaque: chromeHidden ? 0.92 : 0.86,
+                bottomOpaque: chromeHidden ? 0.96 : 0.86,
+                bottomFadeEnd: chromeHidden ? 0.985 : 0.97,
                 onUserScroll: onUserScroll, onLyricTap: onLyricTap)
                 .accessibilityIdentifier("syncedLyricsScroll")
                 .overlay(alignment: .topTrailing) {

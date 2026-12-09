@@ -281,7 +281,7 @@ final class MelismaLyricsModel: ObservableObject {
         // 装载路径都没走到。0.2 秒一拍的心跳里原样重放最近一次输入。
         if player.lyrics?.isEmpty == false,
            player.lyricsTrackID == player.currentTrack?.id,
-           !lyricsView.hasInstalledDocument,
+           lyricsView.document?.groups.isEmpty != false,
            let last = lastReloadInputs {
             installedLyrics = nil
             installedTTML = nil
@@ -325,6 +325,12 @@ final class MelismaLyricsModel: ObservableObject {
                 time: time, playing: playing, seek: true, motion: motion)
         }
         _ = lyricsView.synchronize(time: time, playing: playing)
+        // 暂停状态下渲染器的帧循环不推进：装载/换页后的文档要靠这里
+        // 主动画一帧才会上屏，否则暂停时切歌就一直空白。
+        if !playing, lyricsView.document?.groups.isEmpty == false,
+           !lyricsView.bounds.isEmpty {
+            _ = lyricsView.render(at: CACurrentMediaTime())
+        }
     }
 
     func unbind() {
@@ -618,13 +624,20 @@ struct MelismaLyricsSurface: View {
     /// 底部完全不透明的位置（0…1）。控制栏收起、歌词向下延伸时调到
     /// 0.92，让多出来的几句保持全亮，只在最底边渐隐。
     var bottomOpaque: CGFloat = 0.86
+    /// 底部完全透明的位置（0…1）。控制栏收起后下移，屏幕底只留一条细渐隐。
+    var bottomFadeEnd: CGFloat = 0.97
     /// 手动拖动歌词：正值向下、负值向上。
     var onUserScroll: ((CGFloat) -> Void)? = nil
     /// 点歌词行（跳转）时回调。
     var onLyricTap: (() -> Void)? = nil
 
     var body: some View {
-        MelismaKitViewRepresentable(view: model.lyricsView)
+        MelismaKitViewRepresentable(view: model.lyricsView) { [model] _ in
+            // SwiftUI 刷新必达：player 的歌/词/TTML 任一变化都会让本视图
+            // 重算并走到这里。装载不再依赖订阅链的时序，哪一环漏了也能
+            // 在下一拍补上（reload 内部判重，重复调用无副作用）。
+            model.reload(player.lyrics, ttml: player.lyricTTML, duration: player.duration)
+        }
             .background(Color.clear)
             .mask {
                 if edgeFade {
@@ -637,7 +650,8 @@ struct MelismaLyricsSurface: View {
                             // 来的几句保持全亮，只在最底边淡出。
                             .init(color: .black,
                                   location: min(max(bottomOpaque, 0.5), 0.94)),
-                            .init(color: .clear, location: 0.97),
+                            .init(color: .clear,
+                                  location: min(max(bottomFadeEnd, bottomOpaque + 0.02), 0.995)),
                         ],
                         startPoint: .top,
                         endPoint: .bottom
