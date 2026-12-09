@@ -105,7 +105,6 @@ struct LyricsAppearanceView: View {
                 Button("恢复默认") {
                     settings.lyricsFontSize = 27
                     settings.lyricsFontWeight = 0.6
-                    settings.lyricsHorizontalInset = 0
                     settings.duetLeftInset = 20
                     settings.duetRightInset = 20
                 }

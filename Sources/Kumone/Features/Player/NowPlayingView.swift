@@ -1866,7 +1866,7 @@ private struct IOSImmersiveLyricsColumn: View {
             // 插入，`onAppear` 的 install 跑在布局完成之前，歌词装进去却
             // 看不见——退出播放页重进、布局就绪后才显示出来。
             MelismaLyricsSurface(
-                model: melisma, usesPageStyle: true,
+                model: melisma,
                 bottomOpaque: chromeHidden ? 0.92 : 0.86,
                 onUserScroll: onUserScroll, onLyricTap: onLyricTap)
                 .accessibilityIdentifier("syncedLyricsScroll")
