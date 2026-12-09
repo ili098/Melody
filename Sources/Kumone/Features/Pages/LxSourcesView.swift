@@ -25,6 +25,8 @@ struct LxSourcesView: View {
     /// 发现新版本后弹出的更新提示（底部 sheet，样式对齐应用更新）
     @State private var pendingUpdate: LxPendingUpdate?
     @State private var applyingUpdate = false
+    /// 检查更新模式：每行右侧的启停开关临时换成「检查」按钮
+    @State private var isCheckMode = false
     #if os(iOS)
     // EditMode 在 macOS 上不可用；macOS 的 List 行本来就能直接拖动，
     // 只有 iOS 需要显式进入编辑模式才出现拖动把手。
