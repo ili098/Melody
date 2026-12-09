@@ -15,17 +15,6 @@ struct LyricMatchingSettingsView: View {
 
             if settings.smartLyricMatching {
                 Section {
-                    Picker("歌词来源偏好", selection: $settings.lyricSourcePreference) {
-                        ForEach(LyricSourcePreference.allCases) { option in
-                            Text(option.title).tag(option)
-                        }
-                    }
-                    Text("听欧美、日语这类网易云词库薄弱的歌时，选对应平台可直接用它的逐字歌词（不做比对）；默认智能匹配会先校验再替换。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section {
                     ForEach(settings.lyricSourceOrder, id: \.self) { raw in
                         if let platform = LyricPlatform(rawValue: raw) {
                             platformRow(platform)

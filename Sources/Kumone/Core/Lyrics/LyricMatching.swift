@@ -55,32 +55,10 @@ struct LyricOrigin: Equatable {
 }
 
 /// 一次歌词匹配的设置快照。解析在后台 actor 上跑，不能直接读主线程的设置。
-/// 歌词来源偏好。指定具体平台时直接用它的歌词（跳过与基线的比对），
-/// 适合「网易云没有逐字、指定平台才有」的歌——欧话说唱、J-Pop 这类
-/// 网易云词库薄弱的内容；`auto` 保持基线校验防脏表。
-enum LyricSourcePreference: String, Codable, CaseIterable, Identifiable {
-    case auto
-    case netease
-    case qqmusic
-    case kugou
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .auto: return "智能匹配"
-        case .netease: return "仅网易云"
-        case .qqmusic: return "QQ音乐"
-        case .kugou: return "酷狗"
-        }
-    }
-}
-
 struct LyricMatchOptions {
     var enabled: Bool
     var preferVerbatim: Bool
     var platforms: [LyricPlatform]
-    var preference: LyricSourcePreference = .auto
 
     static let legacy = LyricMatchOptions(
         enabled: false, preferVerbatim: true, platforms: [.netease])

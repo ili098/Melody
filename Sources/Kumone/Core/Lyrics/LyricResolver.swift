@@ -24,7 +24,7 @@ actor LyricResolver {
     private var cache: [String: ResolvedLyric] = [:]
 
     func resolve(track: Track, options: LyricMatchOptions) async -> ResolvedLyric? {
-        let key = "\(track.id)-\(options.enabled)-\(options.preferVerbatim)-\(options.preference.rawValue)-\(options.platforms.map(\.rawValue).joined(separator: ","))"
+        let key = "\(track.id)-\(options.enabled)-\(options.preferVerbatim)-\(options.platforms.map(\.rawValue).joined(separator: ","))"
         if let cached = cache[key] { return cached }
 
         let result = await resolveUncached(track: track, options: options)
@@ -36,18 +36,6 @@ actor LyricResolver {
         guard options.enabled else {
             guard let legacy = await LyricProviders.netease(track: track) else { return nil }
             return wrap(legacy, track: track)
-        }
-
-        // 用户明确指定的来源直接采用，不与基线比对（对齐 splayer-next
-        // 的偏好语义）：网易云词库薄弱的歌（欧美说唱、J-Pop 等）在
-        // QQ / 酷狗才有逐字，指定来源是用户自己的取舍。
-        if options.preference != .auto {
-            let target: LyricPlatform = options.preference == .netease
-                ? .netease : options.preference == .qqmusic ? .qqmusic : .kugou
-            if let hit = await match(target, track: track) {
-                return wrap(hit, track: track)
-            }
-            // 指定平台没拿到就回落智能流程，宁可多绕一步不空手
         }
 
         let platforms = options.platforms.isEmpty ? LyricPlatform.allCases : options.platforms
@@ -101,34 +89,8 @@ actor LyricResolver {
                 providerName: candidate.providerName)
         }
 
-        // 基线缺失时（网易云没歌词），跨平台候选没有参照物，
-        // verify 是放行的——脏表（平台灌进去的错误歌词）会直接上屏。
-        // 两个平台都拉到了结果时互相交叉验证：行文本一致（允许平移）
-        // 才可信；不一致时只保留带逐字的那个平台版本，宁可无词也不
-        // 上脏表。单一平台的孤本结果无法交叉，维持原有放行。
-        let trusted: [ProviderLyric]
-        if base == nil || base.lyrics.lines.isEmpty {
-            let nonNetease = verified.filter { $0.platform != .netease }
-            if nonNetease.count >= 2 {
-                let first = nonNetease[0]
-                let agree = nonNetease.dropFirst().contains { second in
-                    LyricMatching.verify(baseline: first.lyrics, candidate: second.lyrics) != nil
-                }
-                trusted = agree
-                    ? nonNetease.filter {
-                        LyricMatching.verify(baseline: first.lyrics, candidate: $0.lyrics) != nil
-                            || $0.platform == first.platform
-                    }
-                    : nonNetease.filter { $0.isVerbatim }
-            } else {
-                trusted = verified
-            }
-        } else {
-            trusted = verified
-        }
-
         // 校验只会拒绝「不同版本」，全被拒时仍保留自己平台那份。
-        let pool = trusted.isEmpty ? candidates.filter { $0.platform == .netease } : trusted
+        let pool = verified.isEmpty ? candidates.filter { $0.platform == .netease } : verified
         guard let best = pool.min(by: { rank($0, options: options, platforms: platforms)
             < rank($1, options: options, platforms: platforms) }) else { return nil }
         return wrap(best, track: track)
