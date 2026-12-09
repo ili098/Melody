@@ -27,7 +27,7 @@ actor MotionCoverService {
         let token = UUID()
         let task = Task<URL?, Never> { [weak self] in
             guard let self else { return nil }
-            _ = await self.perform(songID: songID)
+            return await self.perform(songID: songID)
         }
         tasks[songID] = ActiveTask(id: token, task: task)
         let result = await task.value
