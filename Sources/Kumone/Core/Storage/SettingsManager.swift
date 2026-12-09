@@ -137,6 +137,7 @@ final class SettingsManager: ObservableObject {
         static let lyricsFontWeight = "settings.lyricsFontWeight"
         static let lyricsFocusPosition = "settings.lyricsFocusPosition"
         static let hidesLyricsPageIndicator = "settings.hidesLyricsPageIndicator"
+        static let animatedArtwork = "settings.animatedArtwork"
         static let duetLeftInset = "settings.lyricsDuetLeftInset"
         static let duetRightInset = "settings.lyricsDuetRightInset"
         static let immersiveControlsOffset = "settings.immersiveControlsOffset"
@@ -359,6 +360,13 @@ final class SettingsManager: ObservableObject {
         didSet {
             UserDefaults.standard.set(
                 hidesLyricsPageIndicator, forKey: Keys.hidesLyricsPageIndicator)
+        }
+    }
+
+    /// 播放页大封面用 Apple Music 官方动图短片替换静态图。默认关。
+    @Published var animatedArtwork: Bool {
+        didSet {
+            UserDefaults.standard.set(animatedArtwork, forKey: Keys.animatedArtwork)
         }
     }
 
@@ -675,6 +683,8 @@ final class SettingsManager: ObservableObject {
         lyricsFocusPosition = defaults.object(forKey: Keys.lyricsFocusPosition) as? Double ?? 0.40
         hidesLyricsPageIndicator =
             defaults.object(forKey: Keys.hidesLyricsPageIndicator) as? Bool ?? false
+        animatedArtwork =
+            defaults.object(forKey: Keys.animatedArtwork) as? Bool ?? false
         preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
         showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
         // 默认顺序把 QQ、酷狗排在网易云前面：这两家的词基本都带逐字时间，

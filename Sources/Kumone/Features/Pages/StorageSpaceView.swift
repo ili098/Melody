@@ -9,6 +9,8 @@ struct StorageSpaceView: View {
     @State private var automaticLimitMB: Int?
     #endif
     @Environment(\.scenePhase) private var scenePhase
+    @State private var motionCoverBytes: Int64 = 0
+    @State private var clearingMotionCover = false
 
     var body: some View {
         Form {
@@ -54,6 +56,36 @@ struct StorageSpaceView: View {
                     .disabled(busy || (model.snapshot?[.imageCache] ?? 0) == 0)
             } footer: {
                 Text("清除后保留已下载歌曲的封面。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Section {
+                HStack {
+                    Label("动态封面", systemImage: "sparkles.tv")
+                    Spacer()
+                    Text(format(motionCoverBytes)).monospacedDigit().foregroundStyle(.secondary)
+                }
+                Button(role: .destructive) {
+                    clearingMotionCover = true
+                    Task.detached {
+                        MotionCoverCache.clear()
+                        let size = MotionCoverCache.totalBytes()
+                        await MainActor.run {
+                            motionCoverBytes = size
+                            clearingMotionCover = false
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Text("清除动态封面")
+                        if clearingMotionCover { Spacer(); ProgressView().controlSize(.small) }
+                    }
+                }
+                    .disabled(busy || clearingMotionCover || motionCoverBytes == 0)
+            } footer: {
+                Text("Apple Music 官方动图短片的本地缓存（每部 ≤20 MB，总量上限 200 MB，超出按最久未用自动淘汰）。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -118,6 +150,7 @@ struct StorageSpaceView: View {
         #endif
         .task(id: scenePhase) {
             if scenePhase == .active, !model.isClearing {
+                motionCoverBytes = await Task.detached { MotionCoverCache.totalBytes() }.value
                 await model.reload()
             }
         }

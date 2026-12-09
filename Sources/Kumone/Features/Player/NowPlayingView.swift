@@ -1073,6 +1073,14 @@ struct NowPlayingView: View {
                 Image(platformImage: artworkImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
+                    // 动态封面只在展开的大封面显示；进歌词页立即回到静态图，
+                    // 回到大封面 1 秒后再恢复。手势都在占位层，视频不接收点击。
+                    .overlay {
+                        AnimatedArtwork(
+                            isActive: isExpanded,
+                            cornerRadius: isExpanded ? 18 : 12)
+                            .allowsHitTesting(false)
+                    }
             } else {
                 Rectangle()
                     .fill(.white.opacity(isExpanded ? 0.06 : 0.1))
@@ -1291,6 +1299,10 @@ struct NowPlayingView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .transition(.opacity)
+                    .overlay {
+                        AnimatedArtwork(isActive: true, cornerRadius: cornerRadius)
+                            .allowsHitTesting(false)
+                    }
             }
         }
         .frame(width: size, height: size)
