@@ -41,8 +41,12 @@ actor MotionCoverService {
     /// 匹配缓存（惰性读盘、每次写入即落盘）
     private var records: [String: Record]?
     private var lastSearchAt: TimeInterval = 0
+    private struct ActiveTask {
+        let id: UUID
+        let task: Task<URL?, Never>
+    }
     /// 进行中的解析任务，按曲目键合并；切歌时取消其他键的任务
-    private var tasks: [String: Task<URL?, Never>] = [:]
+    private var tasks: [String: ActiveTask] = [:]
 
     // MARK: - 缓存目录
 
@@ -63,7 +67,7 @@ actor MotionCoverService {
     }
 
     private static func albumKey(_ track: Track) -> String {
-        let album = normalize(track.album?.name)
+        let album = normalize(track.album.name)
         guard !album.isEmpty else { return "" }
         return "a|\(album)|\(normalize(track.artists.first?.name))"
     }
@@ -73,12 +77,15 @@ actor MotionCoverService {
     /// 取当前曲目的动态封面本地文件；无动态封面或失败返回 nil。
     /// 同一首歌并发请求合并成一个任务；切歌后旧任务被取消。
     func resolve(track: Track) async -> URL? {
+        guard !track.name.trimmingCharacters(in: .whitespaces).isEmpty,
+              !track.artists.isEmpty else { return nil }
         let key = Self.trackKey(track)
-        for (k, task) in tasks where k != key {
-            task.cancel()
+        for (k, active) in tasks where k != key {
+            active.task.cancel()
             tasks[k] = nil
         }
-        if let existing = tasks[key] { return await existing.value }
+        if let existing = tasks[key] { return await existing.task.value }
+        let token = UUID()
         let task = Task<URL?, Never> { [weak self] in
             guard let self else { return nil }
             do {
@@ -88,9 +95,9 @@ actor MotionCoverService {
                 return nil
             }
         }
-        tasks[key] = task
+        tasks[key] = ActiveTask(id: token, task: task)
         let result = await task.value
-        if tasks[key] === task, task.isCancelled || result != nil { tasks[key] = nil }
+        if tasks[key]?.id == token, task.isCancelled || result != nil { tasks[key] = nil }
         return result
     }
 
@@ -102,16 +109,16 @@ actor MotionCoverService {
         // 专辑键命中：同专辑其他曲目解析过，直接共享结果
         let albumKey = Self.albumKey(track)
         if !albumKey.isEmpty, let record = records?[albumKey],
-           !Self.expired(record, now: Date().timeIntervalSince1970),
-           let url = record.url, let file = await ensureFile(url) {
+           !expired(record, now: Date().timeIntervalSince1970),
+           let url = record.url, let file = try await ensureFile(url) {
             return file
         }
 
         // 曲目键：有值直接用，无值（nil）确认过没有；缺记录才去匹配
         if let record = records?[trackKey],
-           !Self.expired(record, now: Date().timeIntervalSince1970) {
+           !expired(record, now: Date().timeIntervalSince1970) {
             guard let url = record.url else { return nil }
-            if let file = await ensureFile(url) { return file }
+            if let file = try await ensureFile(url) { return file }
         }
 
         let videoURL = try await matchVideoURL(track)
@@ -124,7 +131,7 @@ actor MotionCoverService {
         return try await download(videoURL)
     }
 
-    private static func expired(_ record: Record, now: TimeInterval) -> Bool {
+    private func expired(_ record: Record, now: TimeInterval) -> Bool {
         let ttl = record.url != nil ? hitTTL : missTTL
         return now - record.at > ttl
     }
@@ -180,7 +187,7 @@ actor MotionCoverService {
             let collectionKey = "c|\(storefront)|\(best.identifier)"
             let collectionRecord = records?[collectionKey]
             let videoURL: String?
-            if let collectionRecord, !Self.expired(collectionRecord, now: Date().timeIntervalSince1970) {
+            if let collectionRecord, !expired(collectionRecord, now: Date().timeIntervalSince1970) {
                 videoURL = collectionRecord.url
             } else {
                 videoURL = try await fetchAlbumVideo(
@@ -217,33 +224,53 @@ actor MotionCoverService {
         try Task.checkCancellation()
         lastSearchAt = Date().timeIntervalSince1970
         let (data, _) = try await session.data(from: url)
-        return (try? JSONDecoder().decode([ItunesSong].self, from: data))?["results"] ?? []
+        let decoded = try? JSONDecoder().decode(ItunesSearchResponse.self, from: data)
+        return decoded?.results ?? []
     }
 
-    private struct AlbumPageData: Decodable {
-        struct Page: Decodable {
-            struct Data: Decodable {
+    private struct ItunesSearchResponse: Decodable {
+        var results: [ItunesSong]?
+    }
+
+    private struct AlbumPageEnvelope: Decodable {
+        struct AlbumPageBody: Decodable {
+            struct SectionContainer: Decodable {
                 struct Section: Decodable {
-                    struct Item: Decodable {
-                        struct VideoArtwork: Decodable {
-                            struct Dictionary: Decodable {
+                    struct SectionItem: Decodable {
+                        struct VideoArtworkInfo: Decodable {
+                            struct MotionLookup: Decodable {
                                 struct MotionDetail: Decodable {
                                     var video: String?
                                 }
                                 var motionDetailSquare: MotionDetail?
                             }
-                            var dictionary: Dictionary?
+                            /// JSON 键为 "dictionary"
+                            var motionDictionary: MotionLookup?
+
+                            enum CodingKeys: String, CodingKey {
+                                case motionDictionary = "dictionary"
+                            }
                         }
-                        var videoArtwork: VideoArtwork?
+                        var videoArtwork: VideoArtworkInfo?
                     }
-                    var id: String?
-                    var items: [Item]?
+                    var sectionID: String?
+                    var sectionItems: [SectionItem]?
+
+                    enum CodingKeys: String, CodingKey {
+                        case sectionID = "id"
+                        case sectionItems = "items"
+                    }
                 }
                 var sections: [Section]?
             }
-            var data: [Data]?
+            /// JSON 键为 "data"，值是 { sections: [...] }
+            var content: SectionContainer?
+
+            enum CodingKeys: String, CodingKey {
+                case content = "data"
+            }
         }
-        var data: [Page]?
+        var data: [AlbumPageBody]?
     }
 
     /// 专辑页内嵌数据里的动态封面 HLS 主列表地址；无动态封面返回 nil
@@ -255,11 +282,11 @@ actor MotionCoverService {
               let html = String(data: data, encoding: .utf8)
         else { throw URLError(.badServerResponse) }
         let json = try Self.firstSerializedServerData(in: html)
-        let page = try JSONDecoder().decode(AlbumPageData.self, from: Data(json.utf8))
-        let header = page.data?.first?.data?.sections?.first {
-            $0.id?.hasPrefix("album-detail-header") == true
+        let page = try JSONDecoder().decode(AlbumPageEnvelope.self, from: Data(json.utf8))
+        let header = page.data?.first?.content?.sections?.first {
+            $0.sectionID?.hasPrefix("album-detail-header") == true
         }
-        return header?.items?.first?.videoArtwork?.dictionary?.motionDetailSquare?.video
+        return header?.sectionItems?.first?.videoArtwork?.motionDictionary?.motionDetailSquare?.video
     }
 
     private static func firstSerializedServerData(in html: String) throws -> String {
@@ -377,7 +404,7 @@ actor MotionCoverService {
         }
         if http.expectedContentLength > maxFileBytes {
             try? FileManager.default.removeItem(at: tempURL)
-            throw URLError(.fileTooLarge)
+            throw URLError(.badServerResponse)
         }
         try? FileManager.default.removeItem(at: dest)
         try FileManager.default.moveItem(at: tempURL, to: dest)

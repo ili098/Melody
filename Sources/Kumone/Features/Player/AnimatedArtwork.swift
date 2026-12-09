@@ -70,8 +70,8 @@ final class MotionCoverController: NSObject, ObservableObject {
         isVisible = false
         showsVideo = false
         phase = .idle
-        if let endObserver {
-            NotificationCenter.default.removeObserver(endObserver)
+        if let observer = endObserver {
+            NotificationCenter.default.removeObserver(observer)
             endObserver = nil
         }
         statusObserver?.cancel()
@@ -82,7 +82,6 @@ final class MotionCoverController: NSObject, ObservableObject {
 
     private func mount(fileURL: URL) {
         let item = AVPlayerItem(url: fileURL)
-        item.actionAtItemEnd = .none
         let newPlayer = AVPlayer(playerItem: item)
         newPlayer.isMuted = true
         avPlayer = newPlayer
@@ -119,6 +118,8 @@ final class MotionCoverController: NSObject, ObservableObject {
                 self?.avPlayer?.seek(to: .zero)
                 self?.avPlayer?.play()
             }
+            // 循环依赖播放结束通知回卷；结束后 AVPlayer 自动停在末尾，
+            // 通知里 seek 到 0 再 play 即可无缝衔接。
         }
 
         // 缓存命中时已经 ready：挂上就能安排显示
@@ -188,7 +189,7 @@ struct AnimatedArtwork: View {
 }
 
 #if os(iOS)
-private struct MotionCoverVideoLayer: UIViewRepresentable {
+struct MotionCoverVideoLayer: UIViewRepresentable {
     let player: AVPlayer
 
     private final class LayerView: UIView {
@@ -208,7 +209,7 @@ private struct MotionCoverVideoLayer: UIViewRepresentable {
     }
 }
 #else
-private struct MotionCoverVideoLayer: NSViewRepresentable {
+struct MotionCoverVideoLayer: NSViewRepresentable {
     let player: AVPlayer
 
     private final class LayerView: NSView {
