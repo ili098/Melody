@@ -142,8 +142,6 @@ struct SearchView: View {
             #endif
         }
         #if os(iOS)
-        // 搜索按钮、光标、分段控制的选中态都用主题红，和 App 其他部分一致。
-        .tint(Theme.accent)
         // iPad enters SearchView from the sidebar, where the desktop window
         // toolbar search field is unavailable. On macOS, MainWindow owns the
         // only search field and navigates here with its submitted query.
@@ -201,10 +199,10 @@ struct SearchView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.accent)
                         Text(suggestion)
                             .lineLimit(1)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Theme.accent)
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
