@@ -1899,10 +1899,10 @@ final class PlayerService: ObservableObject {
         }
         // 已经有离线缓存的那份就留着，别为了「没搜到更好的」把它清掉。
         if lyrics?.isEmpty != false { lyricsPhase = .empty }
-        // 迟到的结果：解析器没被取消，继续等它跑完，但最多再等 15 秒。
+        // 迟到的结果：解析器没被取消，继续等它跑完，但只再给 6 秒。
         // 某个平台的请求偶尔会挂死（没有请求级超时），无界等待的表现
         // 就是「这首歌词永远不出来，重进播放页才好」。
-        resolved = await Self.waitForLyrics(resolverTask, seconds: 15)
+        resolved = await Self.waitForLyrics(resolverTask, seconds: 6)
         guard !Task.isCancelled, generation == resolveGeneration,
               currentTrack?.id == track.id else { return }
         if let resolved {
