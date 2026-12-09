@@ -2,16 +2,26 @@ import SwiftUI
 
 /// LX 音源的更新提示（底部 sheet，样式对齐应用更新提示）：
 /// 新版本号、更新日志、更新 / 前往查看 / 取消。
+/// 脚本运行时上报的更新提示（lx 标准 showUpdateAlert）。
+struct LxScriptUpdateReport {
+    let scriptID: String
+    let scriptName: String
+    let log: String
+    let updateURL: String?
+}
+
 /// 检测到的新版本，供更新提示 sheet 展示。
+/// `remoteVersion`/`raw` 为 nil 表示来自脚本上报（远端版本未知、脚本未下载）。
 struct LxPendingUpdate: Identifiable {
     var id: String { scriptID }
     let scriptID: String
     let scriptName: String
     let localVersion: String
-    let remoteVersion: String
+    let remoteVersion: String?
     let changelog: String?
     let homepage: URL?
-    let raw: String
+    let updateURL: String?
+    let raw: String?
 }
 
 struct LxUpdateSheet: View {
@@ -27,7 +37,11 @@ struct LxUpdateSheet: View {
                 .font(.system(size: 44))
                 .foregroundStyle(Theme.accent)
             VStack(spacing: 4) {
-                Text("发现新版本 \(pending.remoteVersion)").font(.headline)
+                if let remote = pending.remoteVersion {
+                    Text("发现新版本 \(remote)").font(.headline)
+                } else {
+                    Text("发现新版本").font(.headline)
+                }
                 Text("\(pending.scriptName) · 当前版本 \(pending.localVersion.isEmpty ? "未知" : pending.localVersion)")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -71,9 +85,10 @@ struct LxUpdateSheet: View {
             .buttonStyle(.plain)
             .disabled(applying)
 
-            if let homepage = pending.homepage {
+            // 「前往查看」：优先脚本头部 @homepage，缺省打开更新链接
+            if let link = pending.homepage ?? pending.updateURL.flatMap(URL.init(string:)) {
                 Button {
-                    openURL(homepage)
+                    openURL(link)
                 } label: {
                     Text("前往查看")
                         .font(.system(size: 13, weight: .medium))

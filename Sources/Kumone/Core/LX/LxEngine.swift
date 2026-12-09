@@ -26,6 +26,9 @@ import Security
 /// concurrency 跳转不可靠，直接 BRK 闪退（播放歌曲、向 LX 拉取即崩）。
 final class LxEngine {
     let script: LxScript
+    /// 脚本上报更新提示（showUpdateAlert）时回调，主线程外发出
+    var onUpdateAlert: ((_ scriptID: String, _ scriptName: String,
+                         _ log: String, _ updateURL: String?) -> Void)?
 
     private let context: JSContext
     /// 引擎自有串行队列：JSContext 非线程安全，evaluateScript、回调处理、
@@ -411,6 +414,12 @@ final class LxEngine {
             }
         case "response":
             handleScriptResponse(object)
+        case "showUpdateAlert":
+            // lx 标准机制：脚本自检发现新版本后 send(updateAlert) 上报
+            // （对齐 lx-music 桌面版），宿主负责弹提示与替换脚本。
+            let log = object["log"] as? String ?? ""
+            let updateURL = object["updateUrl"] as? String
+            onUpdateAlert?(script.id, script.name, log, updateURL)
         default:
             break
         }

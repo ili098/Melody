@@ -20,8 +20,8 @@ struct LxSourcesView: View {
     @State private var showURLImport = false
     @State private var urlText = ""
     @State private var isFetchingURL = false
-    /// 每个音源各自的检查更新状态（单行独立，互不阻塞）
-    @State private var updateStates: [String: LxUpdateState] = [:]
+    /// 正在检查更新的音源（按钮上显示进度）
+    @State private var checkingScripts: Set<String> = []
     /// 发现新版本后弹出的更新提示（底部 sheet，样式对齐应用更新）
     @State private var pendingUpdate: LxPendingUpdate?
     @State private var applyingUpdate = false
@@ -117,8 +117,23 @@ struct LxSourcesView: View {
             LxUpdateSheet(
                 pending: pending,
                 applying: applyingUpdate,
-                onApply: { applyUpdate(pending) })
+                onApply: { Task { await applyUpdate(pending) } })
                 .presentationDetents([.medium, .large])
+        }
+        .onReceive(store.$scriptUpdateReport) { report in
+            guard let report else { return }
+            // 消费上报：脚本自检发现的新版本，弹更新提示
+            store.scriptUpdateReport = nil
+            checkingScripts.remove(report.scriptID)
+            pendingUpdate = LxPendingUpdate(
+                scriptID: report.scriptID,
+                scriptName: report.scriptName,
+                localVersion: store.scripts.first(where: { $0.id == report.scriptID })?.version ?? "",
+                remoteVersion: nil,
+                changelog: report.log.isEmpty ? nil : report.log,
+                homepage: nil,
+                updateURL: report.updateURL,
+                raw: nil)
         }
         .alert("从 URL 导入音源", isPresented: $showURLImport) {
             TextField("https://example.com/source.js", text: $urlText)
@@ -298,7 +313,6 @@ struct LxSourcesView: View {
                 }
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
-                updateStatusLine(script)
             }
 
             Spacer(minLength: 4)
@@ -308,7 +322,7 @@ struct LxSourcesView: View {
                 Button {
                     Task { await checkUpdate(script) }
                 } label: {
-                    if updateStates[script.id] == .checking {
+                    if checkingScripts.contains(script.id) {
                         ProgressView().controlSize(.small)
                             .frame(minWidth: 52)
                     } else {
@@ -442,104 +456,97 @@ struct LxSourcesView: View {
 
     // MARK: - 检查更新
 
-    private enum LxUpdateState: Equatable {
-        case checking
-        case latest
-        case noUpdateURL
-        case failed(String)
-    }
-
     /// 单个音源检查更新：拉它的更新地址（raw .js），比对远端 `@version`。
     /// 10 秒封顶，超时/失败立即出结果，不排队。
+    /// 检查单个音源的更新。两条路径：
+    /// ① 脚本头部有 `@updateUrl`：直接拉远端比对 `@version`（快，结果即时）；
+    /// ② lx 标准机制：重新加载脚本，脚本 init 时自带的检查逻辑会跑，
+    ///    发现新版本通过 showUpdateAlert 上报宿主，自动弹提示。
     private func checkUpdate(_ script: LxScript) async {
-        guard let address = store.updateURL(for: script.id),
-              let url = URL(string: address),
-              url.scheme == "http" || url.scheme == "https" else {
-            updateStates[script.id] = .noUpdateURL
-            showToast("「\(script.name)」没有更新地址：从 URL 导入或在脚本头部写 @updateUrl")
+        checkingScripts.insert(script.id)
+        defer { checkingScripts.remove(script.id) }
+
+        // 兜底路径：头部写了解析得到的更新地址才走直接比对
+        if let address = store.updateURL(for: script.id),
+           let url = URL(string: address),
+           url.scheme == "http" || url.scheme == "https" {
+            do {
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 10
+                let (data, response) = try await URLSession.shared.data(for: request)
+                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                    showToast("「\(script.name)」检查失败：HTTP \(http.statusCode)")
+                    return
+                }
+                guard let raw = String(data: data, encoding: .utf8),
+                      raw.contains("EVENT_NAMES") else {
+                    showToast("「\(script.name)」检查失败：远端不是 LX 脚本")
+                    return
+                }
+                let meta = LxScript.parseMeta(raw)
+                // 更新地址指向其它音源时拒绝，防止误更新
+                guard !meta.name.isEmpty, meta.name == script.name else {
+                    showToast("「\(script.name)」检查失败：更新地址指向其它音源")
+                    return
+                }
+                if LxScript.isNewerVersion(meta.version, than: script.version) {
+                    let home = meta.homepage.flatMap { URL(string: $0) }
+                        ?? (url.scheme == "https" ? url : nil)
+                    pendingUpdate = LxPendingUpdate(
+                        scriptID: script.id,
+                        scriptName: script.name,
+                        localVersion: script.version,
+                        remoteVersion: meta.version,
+                        changelog: meta.changelog,
+                        homepage: home,
+                        updateURL: address,
+                        raw: raw)
+                } else {
+                    showToast("「\(script.name)」已是最新版本" + (script.version.isEmpty ? "" : " v\(script.version)"))
+                }
+            } catch {
+                showToast("「\(script.name)」检查失败：\(error.localizedDescription)")
+            }
             return
         }
-        updateStates[script.id] = .checking
-        do {
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 10
-            let (data, response) = try await URLSession.shared.data(for: request)
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                updateStates[script.id] = .failed("HTTP \(http.statusCode)")
-                return
-            }
-            guard let raw = String(data: data, encoding: .utf8),
-                  raw.contains("EVENT_NAMES") else {
-                updateStates[script.id] = .failed("远端不是 LX 脚本")
-                return
-            }
-            let meta = LxScript.parseMeta(raw)
-            // 更新地址指向其它音源时拒绝，防止误更新
-            guard !meta.name.isEmpty, meta.name == script.name else {
-                updateStates[script.id] = .failed("更新地址指向其它音源")
-                showToast("「\(script.name)」检查失败：更新地址指向其它音源")
-                return
-            }
-            if LxScript.isNewerVersion(meta.version, than: script.version) {
-                let home = meta.homepage.flatMap { URL(string: $0) }
-                    ?? (url.scheme == "https" ? url : nil)
-                pendingUpdate = LxPendingUpdate(
-                    scriptID: script.id,
-                    scriptName: script.name,
-                    localVersion: script.version,
-                    remoteVersion: meta.version,
-                    changelog: meta.changelog,
-                    homepage: home,
-                    raw: raw)
-            } else {
-                updateStates[script.id] = .latest
-                showToast("「\(script.name)」已是最新版本" + (script.version.isEmpty ? "" : " v\(script.version)"))
-            }
-        } catch is CancellationError {
-            updateStates[script.id] = nil
-        } catch {
-            updateStates[script.id] = .failed(error.localizedDescription)
-            showToast("「\(script.name)」检查失败：\(error.localizedDescription)")
-        }
+
+        // lx 标准路径：重载脚本，让它跑自带的检查并上报
+        await LxPlaybackService.shared.reloadAndWarmup(scriptID: script.id)
+        showToast("「\(script.name)」已开始检查，若发现新版本会自动弹出提示")
     }
 
-    /// 更新提示里点「更新」：拉取的远端脚本原地替换，
-    /// 保留启停/顺位/更新地址，完成后音源引擎立即重建。
-    private func applyUpdate(_ pending: LxPendingUpdate) {
+    /// 更新提示里点「更新」：脚本已下载的直接替换；脚本上报的先下载
+    /// 再替换。保留启停/顺位/更新地址，完成后音源引擎立即重建。
+    private func applyUpdate(_ pending: LxPendingUpdate) async {
         applyingUpdate = true
         defer { applyingUpdate = false }
         do {
-            let updated = try store.replace(raw: pending.raw, for: pending.scriptID)
+            let raw: String
+            if let existing = pending.raw {
+                raw = existing
+            } else {
+                guard let address = pending.updateURL,
+                      let url = URL(string: address) else {
+                    showToast("更新失败：没有可用的更新地址")
+                    return
+                }
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 15
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      let text = String(data: data, encoding: .utf8),
+                      text.contains("EVENT_NAMES") else {
+                    showToast("更新失败：下载内容不是有效的 LX 脚本")
+                    return
+                }
+                raw = text
+            }
+            let updated = try store.replace(raw: raw, for: pending.scriptID)
             LxPlaybackService.shared.invalidateEngines()
-            updateStates[pending.scriptID] = nil
-            showToast("已更新：\(updated?.name ?? pending.scriptName) v\(pending.remoteVersion)")
+            checkingScripts.remove(pending.scriptID)
+            showToast("已更新：\(updated?.name ?? pending.scriptName)")
         } catch {
             showToast("更新失败：\((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)")
-        }
-    }
-
-    @ViewBuilder
-    private func updateStatusLine(_ script: LxScript) -> some View {
-        let state = updateStates[script.id]
-        HStack(spacing: 6) {
-            switch state {
-            case .checking:
-                ProgressView().controlSize(.mini)
-                Text("正在检查更新…").font(.caption2).foregroundStyle(.secondary)
-            case .latest:
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.green)
-                Text("已是最新版本").font(.caption2).foregroundStyle(.secondary)
-            case .noUpdateURL:
-                Text("无更新地址（从 URL 导入或在脚本头部写 @updateUrl）")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            case .failed(let reason):
-                Text("检查失败：\(reason)").font(.caption2).foregroundStyle(.red)
-            case .none:
-                EmptyView()
-            }
         }
     }
 

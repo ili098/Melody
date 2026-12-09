@@ -381,6 +381,15 @@ final class LxPlaybackService {
         }
     }
 
+    /// 重新加载并预热指定脚本：脚本 init 时会跑它自带的更新检查
+    /// （lx 标准机制：自检发现新版会 send updateAlert 上报宿主）。
+    func reloadAndWarmup(scriptID: String) async {
+        unload(scriptID: scriptID)
+        let script = LxScriptStore.shared.scripts.first(where: { $0.id == scriptID })
+        guard let script else { return }
+        _ = try? await loadEngine(for: script)
+    }
+
     /// 设置页里切换脚本后调用，下一次播放重新加载。
     func invalidateEngines() {
         engines.values.forEach { $0.shutdown() }
@@ -418,6 +427,17 @@ final class LxPlaybackService {
 
         let task = Task<LxEngine, Error> {
             let engine = try LxEngine(script: script)
+            // 脚本自检发现新版本（lx 标准 showUpdateAlert）→ 转发到
+            // 存储层的发布属性，设置页监听后弹更新提示。
+            engine.onUpdateAlert = { scriptID, scriptName, log, updateURL in
+                Task { @MainActor in
+                    LxScriptStore.shared.scriptUpdateReport = LxScriptUpdateReport(
+                        scriptID: scriptID,
+                        scriptName: scriptName,
+                        log: log,
+                        updateURL: updateURL)
+                }
+            }
             // 15 秒对齐旧版播放器：有的源初始化要连拿两三个 token，10 秒
             // 在移动网络下经常卡在边界上，表现就是「每首歌都要等十秒然后
             // 失败」。引擎的 JS 操作都在自有串行队列，不占主线程。
