@@ -31,8 +31,6 @@ final class MelismaLyricsModel: ObservableObject {
     /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
     private var visibleAlignHeight: CGFloat = 0
     private var chromeIsHidden = false
-    /// 最近一次 reload 的输入，自愈重装时原样重放。
-    private var lastReloadInputs: (lyrics: ParsedLyrics?, ttml: TTMLPresentation?, duration: TimeInterval)?
     private var installedDuration: TimeInterval = -1
     private var installedVerbatim = true
     private var installedTranslation = true
@@ -278,15 +276,22 @@ final class MelismaLyricsModel: ObservableObject {
     /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
     private func push(_ player: PlayerService) {
         // 自愈：词已发布、归属也对，但渲染器里没有文档——说明任何一条
-        // 装载路径都没走到。0.2 秒一拍的心跳里原样重放最近一次输入。
+        // 装载路径都没走到。这里必须读播放器当前这份词，不能重放
+        // `lastReloadInputs`：切歌时最后一次 reload 往往是「清空」的 nil，
+        // 照它重放会一直把空文档装回去，表现就是下一首已经在唱、歌词
+        // 永远空白，退出播放页再进来才好。
         if player.lyrics?.isEmpty == false,
            player.lyricsTrackID == player.currentTrack?.id,
-           lyricsView.document?.groups.isEmpty != false,
-           let last = lastReloadInputs {
+           lyricsView.document?.groups.isEmpty != false {
             installedLyrics = nil
             installedTTML = nil
+            installedTTMLShift = 0
             installedTrackKey = nil
-            reload(last.lyrics, ttml: last.ttml, duration: last.duration, force: true)
+            reload(
+                player.lyrics,
+                ttml: player.lyricTTML,
+                duration: player.duration,
+                force: true)
             return
         }
         // 控制栏可见期间持续记录视图高度；隐藏后冻结在最后值。
@@ -379,7 +384,6 @@ final class MelismaLyricsModel: ObservableObject {
         duration: TimeInterval,
         force: Bool = false
     ) {
-        lastReloadInputs = (lyrics, ttml, duration)
         // 所有权校验：只有播放器认定「这份歌词属于当前这首歌」才允许装载。
         //
         // 切歌是一个多字段、跨异步的交接：currentTrack 先换，lyrics 要等
