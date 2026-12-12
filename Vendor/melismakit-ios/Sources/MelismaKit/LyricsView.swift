@@ -1554,7 +1554,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             let distance = abs(point.y - mid)
             guard distance < max(48, height) else { continue }
             if best == nil || distance < best!.distance {
-                best = (group.index, distance)
+                best = (index: group.index, distance: CGFloat(distance))
             }
         }
         return best?.index
