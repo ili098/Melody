@@ -16,6 +16,9 @@ struct ProviderLyric {
     /// 与基准比对后整体平移的秒数，0 表示没动。
     var timeShift: TimeInterval = 0
     var providerName: String? = nil
+    /// Apple Music 的原始 TTML。上屏时交给 MelismaKit，保留对唱、伴唱和
+    /// ruby；其它平台没有这个字段。
+    var rawTTML: String? = nil
 
     var isVerbatim: Bool { format.isVerbatim }
 }

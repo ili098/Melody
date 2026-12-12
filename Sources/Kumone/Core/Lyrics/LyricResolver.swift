@@ -6,6 +6,8 @@ struct ResolvedLyric {
     let origin: LyricOrigin
     let rawLRC: String
     let neteaseResponse: LyricResponse?
+    /// Apple Music 的原始 TTML，上屏时交给 MelismaKit 还原声部信息。
+    let rawTTML: String?
 }
 
 /// 跨平台歌词解析。
@@ -24,7 +26,7 @@ actor LyricResolver {
     private var cache: [String: ResolvedLyric] = [:]
 
     func resolve(track: Track, options: LyricMatchOptions) async -> ResolvedLyric? {
-        let key = "\(track.id)-\(options.enabled)-\(options.preferVerbatim)-\(options.platforms.map(\.rawValue).joined(separator: ","))"
+        let key = "\(track.id)-\(options.enabled)-\(options.preferVerbatim)-\(options.platforms.map(\.rawValue).joined(separator: ","))-\(options.appleTTML)-\(!options.appleCard.isEmpty)-\(options.appleAPIOrigin)"
         if let cached = cache[key] { return cached }
 
         let result = await resolveUncached(track: track, options: options)
@@ -33,12 +35,24 @@ actor LyricResolver {
     }
 
     private func resolveUncached(track: Track, options: LyricMatchOptions) async -> ResolvedLyric? {
+        #if os(iOS)
+        // Apple Music TTML 是独立开关：开了就先取它，命中直接上屏，
+        // 拿不到再走下面的平台匹配。Apple 的取词链路有令牌、搜索、服务端
+        // 三跳，给 8 秒硬上限，避免它把兜底平台一起拖到播放页超时。
+        if options.appleTTML,
+           let apple = await Self.appleLyrics(track: track, options: options) {
+            return wrap(apple, track: track)
+        }
+        #endif
+
         guard options.enabled else {
             guard let legacy = await LyricProviders.netease(track: track) else { return nil }
             return wrap(legacy, track: track)
         }
 
-        let platforms = options.platforms.isEmpty ? LyricPlatform.allCases : options.platforms
+        let platforms = options.platforms.isEmpty
+            ? LyricPlatform.allCases.filter { $0 != .appleMusic }
+            : options.platforms
         let base = await LyricProviders.netease(track: track)
         // 网易云拿到逐字歌词时可以直接收工——但这只在「网易云本来就排在
         // 第一位」时成立。别的平台排在前面还走这条捷径，等于把用户设的
@@ -86,7 +100,8 @@ actor LyricResolver {
                 rawLRC: LyricsParser.lrcText(from: checked.lyrics.lines),
                 neteaseResponse: nil,
                 timeShift: checked.shift,
-                providerName: candidate.providerName)
+                providerName: candidate.providerName,
+                rawTTML: candidate.rawTTML)
         }
 
         // 校验只会拒绝「不同版本」，全被拒时仍保留自己平台那份。
@@ -95,6 +110,27 @@ actor LyricResolver {
             < rank($1, options: options, platforms: platforms) }) else { return nil }
         return wrap(best, track: track)
     }
+
+    /// Apple 取词带硬超时：超时返回 nil，让调用方立刻回落其它平台。
+    #if os(iOS)
+    private static func appleLyrics(
+        track: Track, options: LyricMatchOptions
+    ) async -> ProviderLyric? {
+        await withTaskGroup(of: ProviderLyric?.self) { group in
+            group.addTask {
+                await AppleMusicLyrics.resolve(
+                    track: track, card: options.appleCard, apiOrigin: options.appleAPIOrigin)
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(8))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+    #endif
 
     /// 按平台搜索 → 打分挑最佳 → 取歌词。
     ///
@@ -121,6 +157,9 @@ actor LyricResolver {
                 identifier: best.identifier,
                 title: best.title,
                 durationMS: best.durationMS)
+        case .appleMusic:
+            // Apple 需要卡密和开关快照，统一走 resolveUncached 里的前置请求。
+            return nil
         }
     }
 
@@ -151,6 +190,8 @@ actor LyricResolver {
             candidates = await LyricProviders.qqCandidates(keyword: keyword)
         case .kugou:
             candidates = await LyricProviders.kugouCandidates(keyword: keyword)
+        case .appleMusic:
+            return nil
         }
         return LyricMatching.pickBest(candidates, for: track)
     }
@@ -188,6 +229,7 @@ actor LyricResolver {
                 timeShiftMS: Int((lyric.timeShift * 1000).rounded()),
                 providerName: lyric.providerName),
             rawLRC: changed ? LyricsParser.lrcText(from: stripped) : lyric.rawLRC,
-            neteaseResponse: lyric.neteaseResponse)
+            neteaseResponse: lyric.neteaseResponse,
+            rawTTML: lyric.rawTTML)
     }
 }

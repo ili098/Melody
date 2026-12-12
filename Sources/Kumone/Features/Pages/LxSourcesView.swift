@@ -575,7 +575,7 @@ struct LxSourcesView: View {
 /// 设置页本身是 sheet，`.fileImporter` 挂在其 NavigationStack 子页上时
 /// 不会弹出（iOS 18 的嵌套呈现限制），所以这里绕过 SwiftUI 的呈现层。
 @MainActor
-private enum LxScriptImporter {
+enum LxScriptImporter {
     static func present(onPick: @escaping (URL) -> Void) {
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })

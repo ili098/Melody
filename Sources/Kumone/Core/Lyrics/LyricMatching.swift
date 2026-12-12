@@ -5,6 +5,9 @@ enum LyricPlatform: String, Codable, CaseIterable, Identifiable {
     case netease
     case qqmusic
     case kugou
+    /// Apple Music 的 TTML 歌词。不进默认平台顺序，由「允许请求 Apple
+    /// Music TTML 歌词」单独开关控制；开启时优先请求，失败再走平台匹配。
+    case appleMusic
 
     var id: String { rawValue }
 
@@ -17,6 +20,7 @@ enum LyricPlatform: String, Codable, CaseIterable, Identifiable {
         case .netease: return "网易云音乐"
         case .qqmusic: return "QQ 音乐"
         case .kugou: return "酷狗音乐"
+        case .appleMusic: return "Apple Music"
         }
     }
 
@@ -25,6 +29,7 @@ enum LyricPlatform: String, Codable, CaseIterable, Identifiable {
         case .netease: return "网易云"
         case .qqmusic: return "QQ 音乐"
         case .kugou: return "酷狗"
+        case .appleMusic: return "Apple Music"
         }
     }
 
@@ -33,8 +38,14 @@ enum LyricPlatform: String, Codable, CaseIterable, Identifiable {
         case .netease: return "cloud"
         case .qqmusic: return "music.note"
         case .kugou: return "waveform"
+        case .appleMusic: return "apple.logo"
         }
     }
+}
+
+/// Apple Music 歌词服务端默认地址。导入音源文件时会读取同一个地址。
+enum AppleMusicEndpoint {
+    static let defaultAPIOrigin = "https://source.shiqianjiang.cn"
 }
 
 /// 当前上屏歌词的出处，用于歌词页角标和播放信息。
@@ -59,6 +70,12 @@ struct LyricMatchOptions {
     var enabled: Bool
     var preferVerbatim: Bool
     var platforms: [LyricPlatform]
+    /// 开启后先向 Apple Music 取 TTML，命中就直接用，失败再走平台匹配。
+    var appleTTML: Bool = false
+    /// 聆澜卡密，只用于 Apple 歌词接口。
+    var appleCard: String = ""
+    /// 聆澜服务端地址；导入音源文件时读取，空串用默认地址。
+    var appleAPIOrigin: String = ""
 
     static let legacy = LyricMatchOptions(
         enabled: false, preferVerbatim: true, platforms: [.netease])

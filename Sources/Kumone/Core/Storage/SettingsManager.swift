@@ -1,4 +1,5 @@
 import SwiftUI
+import Security
 
 enum AudioQuality: String, CaseIterable, Identifiable {
     case standard
@@ -129,6 +130,9 @@ final class SettingsManager: ObservableObject {
         static let verbatimLyrics = "settings.verbatimLyrics"
         static let smartLyricMatching = "settings.smartLyricMatching"
         static let onlineTTMLLyrics = "settings.onlineTTMLLyrics"
+        static let appleTTMLLyrics = "settings.appleTTMLLyrics"
+        static let appleTTMLSourceName = "settings.appleTTMLSourceName"
+        static let appleTTMLAPIOrigin = "settings.appleTTMLAPIOrigin"
         static let autoHideImmersiveControls = "settings.autoHideImmersiveControls"
         static let preferVerbatimLyrics = "settings.preferVerbatimLyrics"
         static let lyricSourceOrder = "settings.lyricSourceOrder"
@@ -297,6 +301,27 @@ final class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(onlineTTMLLyrics, forKey: Keys.onlineTTMLLyrics) }
     }
 
+    /// 允许请求 Apple Music TTML 歌词。开启后先向 Apple 取词，取不到再按
+    /// 平台顺序回落；关掉就完全不发 Apple 请求。
+    @Published var appleTTMLLyrics: Bool {
+        didSet { UserDefaults.standard.set(appleTTMLLyrics, forKey: Keys.appleTTMLLyrics) }
+    }
+
+    /// 导入的聆澜音源名称 + 版本，只用于设置页展示。
+    @Published var appleTTMLSourceName: String {
+        didSet { UserDefaults.standard.set(appleTTMLSourceName, forKey: Keys.appleTTMLSourceName) }
+    }
+
+    /// 从音源文件里读出的聆澜服务端地址。
+    @Published var appleTTMLAPIOrigin: String {
+        didSet { UserDefaults.standard.set(appleTTMLAPIOrigin, forKey: Keys.appleTTMLAPIOrigin) }
+    }
+
+    /// 聆澜卡密。只存本机钥匙串，不进 UserDefaults，也不跟随设置同步。
+    @Published var appleTTMLCard: String {
+        didSet { AppleTTMLCardStore.save(appleTTMLCard) }
+    }
+
     /// 有逐字歌词就优先用它，即使它来自来源顺序更靠后的平台。
     @Published var preferVerbatimLyrics: Bool {
         didSet { UserDefaults.standard.set(preferVerbatimLyrics, forKey: Keys.preferVerbatimLyrics) }
@@ -316,13 +341,20 @@ final class SettingsManager: ObservableObject {
     var lyricMatchOptions: LyricMatchOptions {
         var order = lyricSourceOrder.compactMap(LyricPlatform.init(rawValue:))
         // 缺的平台补在末尾：旧版本存下来的顺序、或将来新增平台都能用。
-        for platform in LyricPlatform.allCases where !order.contains(platform) {
+        // Apple 不进这个顺序，由独立开关控制优先级。
+        for platform in LyricPlatform.allCases
+        where platform != .appleMusic && !order.contains(platform) {
             order.append(platform)
         }
         return LyricMatchOptions(
             enabled: smartLyricMatching,
             preferVerbatim: preferVerbatimLyrics,
-            platforms: order)
+            platforms: order,
+            appleTTML: appleTTMLLyrics,
+            appleCard: appleTTMLCard,
+            appleAPIOrigin: appleTTMLAPIOrigin.isEmpty
+                ? AppleMusicEndpoint.defaultAPIOrigin
+                : appleTTMLAPIOrigin)
     }
 
     // MARK: - 歌词页外观
@@ -686,6 +718,10 @@ final class SettingsManager: ObservableObject {
         verbatimLyrics = defaults.object(forKey: Keys.verbatimLyrics) as? Bool ?? true
         smartLyricMatching = defaults.object(forKey: Keys.smartLyricMatching) as? Bool ?? true
         onlineTTMLLyrics = defaults.object(forKey: Keys.onlineTTMLLyrics) as? Bool ?? true
+        appleTTMLLyrics = defaults.object(forKey: Keys.appleTTMLLyrics) as? Bool ?? false
+        appleTTMLSourceName = defaults.string(forKey: Keys.appleTTMLSourceName) ?? ""
+        appleTTMLAPIOrigin = defaults.string(forKey: Keys.appleTTMLAPIOrigin) ?? ""
+        appleTTMLCard = AppleTTMLCardStore.load()
         autoHideImmersiveControls =
             defaults.object(forKey: Keys.autoHideImmersiveControls) as? Bool ?? true
         lyricsFocusPosition = defaults.object(forKey: Keys.lyricsFocusPosition) as? Double ?? 0.40
@@ -758,5 +794,39 @@ final class SettingsManager: ObservableObject {
             from: defaults, key: Keys.customEqualizerGains).gains
         publishSoundEffectParameters()
         #endif
+    }
+}
+
+/// 聆澜卡密只留在本机钥匙串：不进 UserDefaults，也不跟随设置同步。
+enum AppleTTMLCardStore {
+    private static let service = "sb.moe.kumone.apple-ttml"
+    private static let account = "card"
+
+    private static var baseQuery: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+    }
+
+    static func load() -> String {
+        var query = baseQuery
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data,
+              let text = String(data: data, encoding: .utf8) else { return "" }
+        return text
+    }
+
+    static func save(_ card: String) {
+        SecItemDelete(baseQuery as CFDictionary)
+        guard !card.isEmpty, let data = card.data(using: .utf8) else { return }
+        var item = baseQuery
+        item[kSecValueData as String] = data
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(item as CFDictionary, nil)
     }
 }

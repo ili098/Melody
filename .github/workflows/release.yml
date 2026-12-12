@@ -197,6 +197,16 @@ jobs:
           echo "VERSION=2.0.0" >> "$GITHUB_ENV"
           echo "BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
 
+      # 只缓存 iOS 的 DerivedData：下一次构建直接复用已编译对象和 SwiftPM
+      # checkout，避免每次从零编译。key 跟依赖和工程文件走，变了就重新热一次。
+      - name: Restore iOS build cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ios-dd
+          key: ios-dd-${{ runner.os }}-${{ hashFiles('Package.resolved', 'Package.swift', 'ios/KumoneIOS.xcodeproj/project.pbxproj') }}
+          restore-keys: |
+            ios-dd-${{ runner.os }}-
+
       - name: Build unsigned iOS IPA
         run: |
           mkdir -p dist

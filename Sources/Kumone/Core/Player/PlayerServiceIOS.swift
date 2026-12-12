@@ -1943,7 +1943,34 @@ final class PlayerService: ObservableObject {
                     track: track, lyrics: response, scope: scope)
             }
         }
-        startTTMLUpgrade(track: track, baseline: resolved.lyrics)
+        if let rawTTML = resolved.rawTTML {
+            installTTML(rawTTML, track: track, baseline: resolved.lyrics)
+        } else {
+            startTTMLUpgrade(track: track, baseline: resolved.lyrics)
+        }
+    }
+
+    /// Apple Music 拿到的原始 TTML 直接交给 MelismaKit：对唱、伴唱、ruby
+    /// 都在文档里，转成 ParsedLyrics 会丢声部信息。
+    private func installTTML(_ raw: String, track: Track, baseline: ParsedLyrics) {
+        ttmlTask?.cancel()
+        let generation = resolveGeneration
+        ttmlTask = Task { [weak self] in
+            guard let document = try? await TTMLDecoder().decodeAsync(Data(raw.utf8)),
+                  !document.groups.isEmpty else { return }
+            guard !Task.isCancelled, let self else { return }
+            guard generation == self.resolveGeneration,
+                  self.currentTrack?.id == track.id,
+                  self.lyricsTrackID == track.id else { return }
+            // Apple 文档和匹配层用的是同一份 TTML，正常情况下差值为 0；
+            // 真正有偏移时仍按版本校验的结果平移。
+            var shift: TimeInterval = 0
+            if let checked = LyricMatching.verify(
+                baseline: baseline, candidate: TTMLProvider.parsed(from: document)) {
+                shift = checked.shift
+            }
+            self.lyricTTML = TTMLPresentation(document: document, shift: shift)
+        }
     }
 
     /// 在后台尝试把这份歌词升级成 TTML。

@@ -195,9 +195,10 @@ enum TTMLProvider {
 
     // MARK: - 校验用映射
 
-    /// 把 TTML 文档摊平成 `ParsedLyrics`，只用于 `LyricMatching.verify`。
+    /// 把 TTML 文档摊平成 `ParsedLyrics`，用于版本校验；Apple Music 的
+    /// TTML 也走这里做同一套校验。
     /// 对唱信息、逐字时间一概不丢——真正的渲染仍用原始 `LyricsDocument`。
-    private static func parsed(from document: LyricsDocument) -> ParsedLyrics {
+    static func parsed(from document: LyricsDocument) -> ParsedLyrics {
         var out = ParsedLyrics()
         out.lines = document.groups.enumerated().compactMap { index, group in
             let line = group.main
