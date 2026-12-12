@@ -184,9 +184,9 @@ jobs:
 
   ios:
     # Runs beside the macOS job instead of after it.
-    # iPhone Duo inner display needs the iOS 27.1 SDK (Apple docs);
-    # GitHub's xcode-27 image defaults to Xcode 27.1.
-    runs-on: xcode-27
+    # xcode-27 是账户级大 runner，额度受限时会被计费直接拦下；iOS 构建改用
+    # 标准 macos-26 镜像。工程部署目标仍是 iOS 18，没有 iOS 27 专属 API。
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
         with:
