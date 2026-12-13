@@ -149,6 +149,18 @@ struct SettingsView: View {
 
             AutoMixSettingsSection()
             #endif
+            #if os(iOS)
+            Section("AutoMix") {
+                Toggle("智能混音", isOn: $settings.automixEnabled)
+                Text("让歌曲丝滑衔接，让听感更流畅")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if settings.automixEnabled {
+                    Toggle("自动过渡", isOn: $settings.automixTransitionsEnabled)
+                    Toggle("响度均衡", isOn: $settings.loudnessCompensationEnabled)
+                }
+            }
+            #endif
 
 
             Section("外观") {
