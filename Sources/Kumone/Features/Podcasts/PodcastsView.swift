@@ -19,10 +19,9 @@ struct PodcastsView: View {
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("播客")
             .navigationBarTitleDisplayMode(.large)
-            // 上游下滑后是毛玻璃。UIKit 集合视图不归 SwiftUI 的滚动观察管，
-            // 这里直接常驻毛玻璃，和系统大标题栏的观感一致。
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            // 导航栏不铺自己的材质：页面全屏铺到状态栏下面，标题和返回
+            // 按钮直接浮在内容上，顶部不会再出现一条浅色横带。
+            .toolbarBackground(.hidden, for: .navigationBar)
             .navigationDestination(item: $route) { id in
                 PodcastRadioScreen(radioID: id)
             }
@@ -42,6 +41,7 @@ struct PodcastRadioScreen: View {
             .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
     }
 }
 
@@ -58,6 +58,7 @@ struct PodcastDetailView: View {
             .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
     }
 }
 
