@@ -6,9 +6,12 @@ import SwiftUI
 /// 入口在「我的」的「已下载」下面；页面自带导航栏，右上角「完成」收起。
 struct PodcastsView: View {
     @Environment(\.dismiss) private var dismiss
+    /// 从「我的」navigation push 进来时为 true：不再叠一层系统导航栏。
+    var pushed: Bool = false
 
     var body: some View {
         PodcastPagesRepresentable(onClose: { dismiss() })
+            .toolbar(pushed ? .hidden : .visible, for: .navigationBar)
     }
 }
 

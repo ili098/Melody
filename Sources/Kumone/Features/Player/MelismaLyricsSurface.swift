@@ -84,9 +84,6 @@ final class MelismaLyricsModel: ObservableObject {
                 // 顺序和 MeloX 一致：先 seek，再 synchronize。
                 let wasPlaying = PlayerService.shared.isAudiblyPlaying
                 self.onLyricTap?()
-                self.cascadePlaying = wasPlaying
-                self.cascadeSeekPending = true
-                self.cascadeSeekDeadline = ContinuousClock.now + .seconds(2)
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
                 // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
                 self.onSeek?(time - self.installedTTMLShift)
@@ -324,6 +321,14 @@ final class MelismaLyricsModel: ObservableObject {
     /// AVPlayer 的 `timeControlStatus` 有时已经报 .playing，声音却还没出来
     /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
     private func push(_ player: PlayerService) {
+        // active 只在页面真正不可见时才为 false。之前 onDisappear 在切歌
+        // 重建视图时也可能触发、而回程的 onAppear 没配对，isActive 永远
+        // 停在 false，心跳整个停掉——表现就是「切歌后歌词卡死，退出播放页
+        // 再进来才好」。只要视图还在 window 上就自愈，不靠配对回调。
+        if !isActive, lyricsView.window != nil {
+            isActive = true
+            lyricsView.automaticDisplayUpdates = true
+        }
         guard isActive else { return }
         // 控制栏可见期间持续记录视图高度；隐藏后冻结在最后值。
         // 渲染器拿它当焦点参考高度，视口变高焦点也钉在原像素上。
@@ -333,14 +338,9 @@ final class MelismaLyricsModel: ObservableObject {
         }
         lyricsView.focusReferenceHeight = visibleAlignHeight
         let now = ContinuousClock.now
-        if cascadeSeekPending, now > cascadeSeekDeadline {
-            cascadeSeekPending = false
-        }
-        // 点击跳转后的两秒内用目标进度（seek 已经把 progress 设成目标值），
-        // 不用 AVPlayer 的当前时间：后者在 seek 落地前还停在旧位置，会被
-        // 判成一次大跳变，刚起步的 cascade 直接被锚死——就是点完「抽搐」。
-        var time = (cascadeSeekPending ? player.progress : player.livePlaybackTime)
-            + installedTTMLShift
+        // 和 MeloX 一样只用播放器真实时间。之前点击后用 0.2 秒粗采样的
+        // progress 顶两秒，时间是一跳一跳走的，逐字就一卡一卡。
+        var time = player.livePlaybackTime + installedTTMLShift
         // 兜底：live 仍可能卡在上一首的超大值，目标进度还在文档内就用目标值。
         if let duration = lyricsView.document?.duration, duration > 0,
            time > duration + 0.5,
@@ -352,13 +352,8 @@ final class MelismaLyricsModel: ObservableObject {
             lastPushedTime = time
             lastAdvanceAt = now
         }
-        // 点歌词后的两秒内，播放状态沿用点击那一刻（MeloX 的 lyricTapRevision
-        // 同理）：seek 会让 AVPlayer 短暂进入 loading，若这里跟着翻成 false，
-        // 逐字高亮就会「停—跑—停」地抽。
-        let pendingTap = cascadeSeekPending
-        let stalled = !pendingTap && player.isPlaying
-            && (now - lastAdvanceAt) > .milliseconds(500)
-        let playing = pendingTap ? cascadePlaying : (player.isAudiblyPlaying && !stalled)
+        let stalled = player.isPlaying && (now - lastAdvanceAt) > .milliseconds(500)
+        let playing = player.isAudiblyPlaying && !stalled
         lastSyncTime = time
         lastSyncPlaying = playing
 
@@ -854,9 +849,11 @@ struct MelismaLyricsSurface: View {
             // model 释放、sink 自动取消，心跳也会在下一拍自行停掉。
             .onReceive(player.$currentTrack) { _ in
                 // 直接按播放器当前这份词重装；没有 clear，install 会替换旧文档。
-                model.reload(
-                    player.lyrics, ttml: player.lyricTTML,
-                    duration: player.duration)
+                Task { @MainActor in
+                    model.reload(
+                        player.lyrics, ttml: player.lyricTTML,
+                        duration: player.duration)
+                }
             }
             .onChange(of: active) { value in
                 model.setActive(value)
@@ -869,7 +866,11 @@ struct MelismaLyricsSurface: View {
                 // 显式传 nil：`@Published` 是 willSet 语义，此刻
                 // `player.lyricTTML` 还是上一份。发布新词时播放器紧接着
                 // 会把 TTML 清掉并单独发一次，由下面的订阅接手。
-                model.reload(lyrics, ttml: nil, duration: player.duration)
+                // 异步装：订阅回调可能正好在 SwiftUI 的更新过程里，
+                // install 会同步布局，重入布局会把界面卡死。
+                Task { @MainActor in
+                    model.reload(lyrics, ttml: nil, duration: player.duration)
+                }
             }
             .onChange(of: chromeHidden) { hidden in
                 model.setChromeHidden(hidden)
@@ -877,7 +878,9 @@ struct MelismaLyricsSurface: View {
             .onReceive(player.$lyricTTML) { ttml in
                 // 后台升级完成：同一首歌内二次装载。所有权、时间轴都走
                 // reload 里那套校验，换歌期间到达的旧结果会被丢掉。
-                model.reload(player.lyrics, ttml: ttml, duration: player.duration)
+                Task { @MainActor in
+                    model.reload(player.lyrics, ttml: ttml, duration: player.duration)
+                }
             }
     }
 

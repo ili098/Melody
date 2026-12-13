@@ -742,8 +742,6 @@ struct IOSLibraryView: View {
     @Environment(\.presentSettingsSheet) private var presentSettingsSheet
     @State private var showNewPlaylist = false
     @State private var newPlaylistName = ""
-    /// 播客：上游同款原生页面，从「已下载」下面进来。
-    @State private var showPodcasts = false
 
     var body: some View {
         List {
@@ -798,8 +796,8 @@ struct IOSLibraryView: View {
                 NavigationLink(value: Destination.downloaded) {
                     Label("已下载", systemImage: "arrow.down.circle.fill")
                 }
-                Button {
-                    showPodcasts = true
+                NavigationLink {
+                    PodcastsView(pushed: true)
                 } label: {
                     HStack {
                         Label("播客", systemImage: "mic.fill")
@@ -924,9 +922,6 @@ struct IOSLibraryView: View {
                 }
             }
             Button("取消", role: .cancel) { newPlaylistName = "" }
-        }
-        .sheet(isPresented: $showPodcasts) {
-            PodcastsView()
         }
     }
 }
