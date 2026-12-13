@@ -307,12 +307,12 @@ final class MelismaLyricsModel: ObservableObject {
         // 不校验 lyricsTrackID：MeloX 同样不做归属校验，页面切换、对象被
         // 替换时一旦对不上就会「有词但永远空白」。切歌前 startPlayback 已经
         // 先把 lyrics 清成 nil，这里不会把上一首的词装到新歌上。
-        if player.lyrics?.isEmpty == false {
+        if player.lyrics?.isEmpty == false || player.lyricTTML != nil {
             let trackKey = player.currentTrack.map { "\($0.id)" } ?? ""
             if lyricsView.document?.groups.isEmpty != false
                 || installedLyrics != player.lyrics
                 || installedTrackKey != trackKey
-                || (installedTTML == nil) != (player.lyricTTML == nil) {
+                || installedTTML != player.lyricTTML {
                 reload(
                     player.lyrics,
                     ttml: player.lyricTTML,
@@ -378,17 +378,14 @@ final class MelismaLyricsModel: ObservableObject {
             _ = lyricsView.synchronize(time: time, playing: playing)
         }
         // 文档已装好但 display link 没跑起来（切歌瞬间被隐藏、视图刚进
-        // window、bounds 刚从 0 变成有效），这里强制补一帧。否则屏幕会
-        // 一直空着，直到退出播放页重进触发 didMoveToWindow 才恢复。
+        // window、bounds 刚从 0 变成有效），这里兜底。播放中必须把帧循环
+        // 唤醒：增量排版要靠它一帧一帧铺完，只画一帧会停在「只排好第一行」
+        // 的状态，屏幕上看起来还是空白。
         if lyricsView.document?.groups.isEmpty == false,
-           !lyricsView.isDisplayUpdateRunning,
            !lyricsView.bounds.isEmpty {
-            _ = lyricsView.render(at: CACurrentMediaTime())
-        }
-        // 暂停状态下渲染器的帧循环不推进：装载/换页后的文档要靠这里
-        // 主动画一帧才会上屏，否则暂停时切歌就一直空白。
-        if !playing, lyricsView.document?.groups.isEmpty == false,
-           !lyricsView.bounds.isEmpty {
+            if playing, !lyricsView.isDisplayUpdateRunning {
+                lyricsView.refreshLayout()
+            }
             _ = lyricsView.render(at: CACurrentMediaTime())
         }
     }
@@ -425,8 +422,8 @@ final class MelismaLyricsModel: ObservableObject {
         // invalidate，切歌频繁时弹簧滚动偶尔不再推进。clear 内部已经清了
         // 图形组、位图缓存和布局缓存，足够避免残留。
         // clear 不会立即重绘：这里排一次版，换歌瞬间旧歌词才会真的消失。
+        // 不要 layoutIfNeeded——这里可能正处在 SwiftUI 的更新/布局阶段。
         lyricsView.setNeedsLayout()
-        lyricsView.layoutIfNeeded()
     }
 
     /// 歌词、时长或显示选项变化时才重建文档；其余时候只让时钟推进。
@@ -461,20 +458,11 @@ final class MelismaLyricsModel: ObservableObject {
             || translation != installedTranslation
         else { return }
 
-        // 上一份文档是不是空的。切歌会先把歌词清成 nil，然后新歌词才到；
-        // 那一刻 AVPlayer 往往还没换 item，livePlaybackTime 仍是上一首的
-        // 播放器/解码器给的任何一份非有限时间（NaN、inf）都会在渲染器
-        // 布局里转 Int 时直接 trap。TTML 只要有一行时间不合法就整份丢弃，
-        // 退回平台解析结果；时间本身再兜一次。
+        // 渲染器内部会把行高、像素宽高从 Double 转 Int，任何 NaN / inf /
+        // 超大值都会直接 trap（表现就是打开歌词页闪退）。TTML 只要有一行
+        // 时间不合法就整份丢弃，退回平台解析结果；时间本身再兜一次。
         let ttml: TTMLPresentation? = ttml.flatMap { candidate in
-            let valid = candidate.document.groups.allSatisfy { group in
-                group.main.range.start.isFinite
-                    && group.main.range.end.isFinite
-                    && group.main.words.allSatisfy {
-                        $0.range.start.isFinite && $0.range.end.isFinite
-                    }
-            }
-            return valid ? candidate : nil
+            Self.isRenderable(candidate.document) ? candidate : nil
         }
 
         // 位置——照它装载会把新歌词装到旧时间轴上（看起来像上一首没走）。
@@ -509,7 +497,6 @@ final class MelismaLyricsModel: ObservableObject {
             // clear 只把文档置空，不会立即重绘。不排一次版，上一首的歌词
             // 会一直挂在屏幕上，直到新歌词装进来。
             lyricsView.setNeedsLayout()
-            lyricsView.layoutIfNeeded()
             return
         }
 
@@ -536,29 +523,104 @@ final class MelismaLyricsModel: ObservableObject {
         } else {
             lyricsView.clear(time: time, playing: playing)
             lyricsView.setNeedsLayout()
-            lyricsView.layoutIfNeeded()
             return
         }
 
+        // 所有文档都从这一个入口进渲染器：先消毒再装载。丢掉时间非法的行、
+        // 把时间夹进可渲染区间，避免渲染器内部把 Double 转 Int 时 trap。
+        guard let safe = Self.sanitized(document, fallbackDuration: duration) else {
+            lyricsView.clear(time: time, playing: playing)
+            lyricsView.setNeedsLayout()
+            return
+        }
+
+        // 不在 SwiftUI 的更新阶段里强行 layoutIfNeeded：`updateUIView` 本身
+        // 就在宿主视图的布局过程中，重入布局会直接把 App 打崩（打开歌词页
+        // 闪退就是这么来的）。`install` 内部已经会在 bounds 有效时渲染一帧、
+        // 并唤醒 display link；剩下的交给心跳兜底。
         lyricsView.install(
-            document: document,
+            document: safe,
             time: time,
             playing: playing
         )
         installedAt = .now
-        if documentChanged {
-            // 渲染器常驻后，install 不会自动触发布局：切歌时新歌词装进去了，
-            // 但没排一次版就画不出来——表现为「切歌没有歌词，切到评论页再
-            // 回来才有」。这里主动排一次，再强制下一帧重排，双保险。
-            lyricsView.setNeedsLayout()
-            lyricsView.layoutIfNeeded()
-            lyricsView.refreshLayout()
-            // 装完立刻画一帧。暂停状态下渲染器的帧循环不会自己走，
-            // 只排布局不画，屏幕还是空的。
-            if !lyricsView.bounds.isEmpty {
-                _ = lyricsView.render(at: CACurrentMediaTime())
+    }
+
+    /// 文档能不能安全交给渲染器：所有主行、词范围都是有限值，且时长合理。
+    private static func isRenderable(_ document: MelismaKit.LyricsDocument) -> Bool {
+        guard !document.groups.isEmpty else { return false }
+        return document.groups.allSatisfy { group in
+            group.main.range.start.isFinite
+                && group.main.range.end.isFinite
+                && group.main.range.duration < 86_400
+                && group.main.words.allSatisfy {
+                    $0.range.start.isFinite && $0.range.end.isFinite
+                }
+        }
+    }
+
+    /// 把文档的时间夹进 [0, 24h] 并保证 end 不早于 start。
+    ///
+    /// 渲染器会把行高、像素宽高从 Double 转成 Int，`Int(Double.nan)` 和
+    /// `Int(1e300)` 都会直接 trap；只要时间不干净，打开歌词页就是闪退。
+    /// 这里宁可丢掉一行，也不能把整页炸掉。
+    private static func sanitized(
+        _ document: MelismaKit.LyricsDocument,
+        fallbackDuration: TimeInterval
+    ) -> MelismaKit.LyricsDocument? {
+        let limit = 86_400.0
+        func range(_ value: MelismaKit.LyricRange) -> MelismaKit.LyricRange? {
+            guard value.start.isFinite, value.end.isFinite else { return nil }
+            let start = min(max(value.start, 0), limit)
+            let end = min(max(value.end, start + 0.01), limit + 1)
+            return MelismaKit.LyricRange(start, end)
+        }
+        func words(_ value: [MelismaKit.LyricWord]) -> [MelismaKit.LyricWord] {
+            value.compactMap { word in
+                guard let wordRange = range(word.range) else { return nil }
+                var copy = word
+                copy.range = wordRange
+                return copy
             }
         }
+        func layers(_ value: [MelismaKit.LyricTextLayer]) -> [MelismaKit.LyricTextLayer] {
+            value.map { layer in
+                var copy = layer
+                copy.words = words(layer.words)
+                return copy
+            }
+        }
+        func line(_ value: MelismaKit.LyricLine) -> MelismaKit.LyricLine? {
+            guard let lineRange = range(value.range) else { return nil }
+            var copy = value
+            copy.range = lineRange
+            copy.words = words(value.words)
+            copy.translations = layers(value.translations)
+            copy.romanizations = layers(value.romanizations)
+            return copy
+        }
+
+        var groups: [MelismaKit.LyricGroup] = []
+        groups.reserveCapacity(document.groups.count)
+        for group in document.groups {
+            guard let main = line(group.main) else { continue }
+            groups.append(
+                MelismaKit.LyricGroup(
+                    main: main,
+                    background: group.background.flatMap(line)))
+        }
+        guard !groups.isEmpty else { return nil }
+
+        let rawDuration = document.duration.isFinite ? document.duration : fallbackDuration
+        let duration = rawDuration.isFinite ? min(max(rawDuration, 0), limit) : 0
+        return MelismaKit.LyricsDocument(
+            groups: groups,
+            title: document.title,
+            duration: duration,
+            diagnostics: document.diagnostics,
+            timingMode: document.timingMode,
+            metadata: document.metadata
+        )
     }
 
     private static func document(

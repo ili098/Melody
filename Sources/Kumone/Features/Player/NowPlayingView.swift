@@ -2001,7 +2001,11 @@ private struct IOSImmersiveLyricsColumn: View {
     }
 
     private var hasLyrics: Bool {
+        // TTML 也可能先于平台歌词单独到达（Apple 卡密直接返回 TTML 时
+        // 基准解析结果可能是空的）。只看 lyrics 会让渲染层整体 opacity 0，
+        // 表现就是「角标已经在，屏幕整首空白」。
         player.lyrics?.isEmpty == false
+            || player.lyricTTML?.document.groups.isEmpty == false
     }
 }
 

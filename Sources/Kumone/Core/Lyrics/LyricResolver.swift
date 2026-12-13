@@ -272,7 +272,7 @@ actor LyricResolver {
                 platform: lyric.platform,
                 format: lyric.format,
                 timeShiftMS: lyric.timeShift.isFinite
-                    ? Int((lyric.timeShift * 1000).rounded())
+                    ? Int((min(max(lyric.timeShift, -600), 600) * 1000).rounded())
                     : 0,
                 providerName: lyric.providerName,
                 wordTimed: lyrics.hasWordTiming),
