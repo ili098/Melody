@@ -3050,12 +3050,17 @@ extension PlayerService: AutoMixPlaybackHost {
             if position < lastSeekTarget - 0.35 { return }
             if abs(position - lastSeekTarget) > 1.5 { return }
         }
-        updateLyricsCursor(at: position)
+        // 引擎报的是「已经渲染」的位置：比耳朵听到的声音早一个链路 +
+        // 输出呈现延迟。进度条、锁屏和歌词（点击后的 2 秒窗口读的就是
+        // `progress`）都读这里发布的值，不扣掉就会跑在人声前面。
+        let lead = autoMixBackend?.audibleLead ?? 0
+        let audible = max(0, position - lead)
+        updateLyricsCursor(at: audible)
         // 和 AVPlayer 路径同一个发布节奏（0.45 秒）。0.2 秒一次会让整棵
         // 播放页每拍重建一次，智能混音开着时歌词逐字就会明显掉帧。
-        if abs(position - progress) > 0.45 {
-            progress = position
-            NowPlayingManager.shared.updateElapsed(position, rate: isPlaying ? 1 : 0)
+        if abs(audible - progress) > 0.45 {
+            progress = audible
+            NowPlayingManager.shared.updateElapsed(audible, rate: isPlaying ? 1 : 0)
         }
         // 分析结果可能晚于交接才回来。只有真的变了才发布，避免每拍刷播放页。
         let grid = autoMixBackend?.currentBeatGrid ?? []
