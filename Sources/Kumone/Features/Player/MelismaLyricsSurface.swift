@@ -28,9 +28,6 @@ final class MelismaLyricsModel: ObservableObject {
     /// 而不是瞬间平移。只对点击生效，拖动进度条仍是 `.immediate`。
     private var cascadeSeekPending = false
     private var cascadeSeekDeadline = ContinuousClock.now
-    /// 点击跳句后的短暂窗口：这段时间只按 seek 目标进度走（见 push），
-    /// 不被 seek 落定前报回的旧位置拉回去，也不按墙上时间外推。
-    private var lyricTapHoldUntil = ContinuousClock.now
     /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
     private var visibleAlignHeight: CGFloat = 0
     private var chromeIsHidden = false
@@ -74,26 +71,12 @@ final class MelismaLyricsModel: ObservableObject {
                 // 点击是「跳句」，不是拖进度条：紧跟其后的时钟跳变交给
                 // `.cascade`（MelismaKit 文档里点击行的指定动效），
                 // 让新旧两段歌词按阅读方向级联跟进。
-                //
-                // 先把点击窗口立起来再唤出控制栏：控制栏一出现歌词区会变矮，
-                // 渲染器同一帧会重排；如果这时窗口还没生效，cascade 会被
-                // 重排的 resize 弹簧顶掉——看起来就是「平滑滑过去」。
-                let target = max(0, time)
+                self.onLyricTap?()
                 self.cascadeSeekPending = true
                 self.cascadeSeekDeadline = ContinuousClock.now + .seconds(2)
-                self.lyricTapHoldUntil = .now + .milliseconds(1500)
-                self.onLyricTap?()
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
                 // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
                 self.onSeek?(time - self.installedTTMLShift)
-                // 不管偏差多小都起一次 cascade，保证弹簧一定出现；
-                // 随后的旧位置采样由 lyricTapHold 挡住。
-                self.cascadeSeekPending = false
-                _ = self.lyricsView.synchronize(
-                    time: target,
-                    playing: PlayerService.shared.isPlaying,
-                    seek: true,
-                    motion: .cascade)
             }
         }
     }
@@ -316,15 +299,7 @@ final class MelismaLyricsModel: ObservableObject {
         let now = ContinuousClock.now
         // TTML 与基准版本整体差一个前奏时，文档时间 = 播放时间 + 偏移。
         // 平台逐字歌词的偏移恒为 0，这条路径和以前完全一致。
-        var time = player.livePlaybackTime + installedTTMLShift
-        let holdingTap = now < lyricTapHoldUntil
-        if holdingTap {
-            // 窗口内时间源是 seek 目标（progress）而不是实时位置：
-            // seek 落定前音频还没从这个位置出声，按墙上时间外推会把逐字
-            // 推到半句之后，等真实位置回来再重扫——「先半句、一秒后重新
-            // 逐字」。progress 在 seek 发起时就写成目标值，正好停在句首。
-            time = player.progress + installedTTMLShift
-        }
+        let time = player.livePlaybackTime + installedTTMLShift
         if abs(time - lastPushedTime) > 0.01 {
             lastPushedTime = time
             lastAdvanceAt = now
@@ -333,8 +308,7 @@ final class MelismaLyricsModel: ObservableObject {
         // isAudiblyPlaying 会因为 loading、isBuffering 短暂翻成 false，
         // 渲染器收到一帧暂停态，非当前行就整片压暗（看起来像被暂停了）。
         // 真的停住由 stalled 兜底（位置 0.5 秒没前进）。
-        let stalled = !holdingTap && player.isPlaying
-            && (now - lastAdvanceAt) > .milliseconds(500)
+        let stalled = player.isPlaying && (now - lastAdvanceAt) > .milliseconds(500)
         let playing = player.isPlaying && !stalled
 
         // 渲染器内部时钟一旦被某次暂停/缓冲采样锚在旧位置，只靠
@@ -348,14 +322,10 @@ final class MelismaLyricsModel: ObservableObject {
         // 点击后的跳变门槛放低：相邻两句常常只差零点几秒，用 1 秒的
         // 阈值会漏掉，点完还是硬切。
         let drift = abs(time - lyricsView.currentMediaTime)
-        if now >= lyricTapHoldUntil,
-           lyricsView.isFollowing, drift > (cascadeSeekPending ? 0.2 : 1.0) {
+        if lyricsView.isFollowing, drift > (cascadeSeekPending ? 0.2 : 1.0) {
             // 进度条点击/拖动、外设跳转也走 cascade：`.immediate` 会把整页
-            // 硬切到新位置，看起来是「闪一下直接定位」。cascade 让上下两段
-            // 按阅读方向滚过去。跳变后同样立一个短窗口，seek 落定前报回的
-            // 旧位置不会把刚起跳的滚动再拽回去。
+            // 硬切到新位置，看起来是「闪一下直接定位」。
             cascadeSeekPending = false
-            lyricTapHoldUntil = .now + .milliseconds(800)
             _ = lyricsView.synchronize(
                 time: time, playing: playing, seek: true, motion: .cascade)
         }
