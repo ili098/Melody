@@ -285,15 +285,15 @@ private struct NowPlayingRhythmicVignette: View {
             stops: [
                 .init(color: .clear, location: 0),
                 .init(
-                    color: .black.opacity(0.02 + clampedPulse * 0.05),
-                    location: 0.52 - clampedPulse * 0.04
+                    color: .black.opacity(0.02 + clampedPulse * 0.018),
+                    location: 0.52 - clampedPulse * 0.02
                 ),
                 .init(
-                    color: .black.opacity(0.12 + clampedPulse * 0.15),
-                    location: 0.78 - clampedPulse * 0.07
+                    color: .black.opacity(0.12 + clampedPulse * 0.06),
+                    location: 0.78 - clampedPulse * 0.035
                 ),
                 .init(
-                    color: .black.opacity(0.27 + clampedPulse * 0.24),
+                    color: .black.opacity(0.27 + clampedPulse * 0.10),
                     location: 1
                 ),
             ],

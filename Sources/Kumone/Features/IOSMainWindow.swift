@@ -282,11 +282,11 @@ public struct IOSMainWindow: View {
 
     @ViewBuilder
     private var tabInterface: some View {
-        if #available(iOS 26.0, *) {
-            iOS26TabInterface
-        } else {
-            customTabInterface
-        }
+        // iOS 26 原生 TabView 会把「搜索」拆成右侧独立圆钮，下滑收起后
+        // 只剩当前页一个圆钮，既不是五个平铺，也不是左右各一个。
+        // 统一走自绘玻璃底栏（和 MeloX 一样）：五个 tab 平铺、搜索在最后、
+        // 迷你播放器叠在底栏上方。
+        customTabInterface
     }
 
     /// Attach the bottom mini-player accessory only when something is playing.

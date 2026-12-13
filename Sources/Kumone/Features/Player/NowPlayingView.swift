@@ -40,6 +40,9 @@ struct NowPlayingView: View {
     @State private var showsControlsTuner = false
     /// 沉浸竖屏歌词页：控制栏 5 秒无操作自动收起，点歌词/上滑唤出。
     @State private var showsImmersiveControls = true
+    /// 控制栏自然高度。收起时把它压到 0，歌词就能落到页面最底部；
+    /// 不能用 if 直接移除，否则三层下滑的动效没机会播完。
+    @State private var immersiveControlsHeight: CGFloat = 0
     @State private var immersiveActivity = 0
     /// 上次控制栏交互的时间：拖动的高频 onChanged 只触发节流重排
     @State private var lastControlInteraction = Date.distantPast
@@ -739,6 +742,10 @@ struct NowPlayingView: View {
         let contentWidth = max(size.width - horizontalPadding * 2, 0)
         let artworkDimension = min(contentWidth, size.height * 0.40, 330)
         let showsExpandedArtwork = !showLyricsOnMobile && !showQueueOnMobile
+        let controlsCollapsed = immersiveAutoHidesChrome && !showsImmersiveControls
+        let controlsHeight: CGFloat? = controlsCollapsed
+            ? 0
+            : (immersiveControlsHeight > 0 ? immersiveControlsHeight : nil)
 
         return VStack(spacing: 0) {
             Color.clear.frame(
@@ -787,6 +794,19 @@ struct NowPlayingView: View {
                 // 进度条换成 22pt 高的拖动区后，整块控制栏比原来高；底部补
                 // 一点留白让控制栏整体上移，不贴着 Home 指示条。
                 .padding(.bottom, 12)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { height in
+                    if height > 1 { immersiveControlsHeight = height }
+                }
+                // 收起时把高度压到 0：歌词接管这块区域一直落到页面底部，
+                // 三层控制各自往下滑出的动效仍在这条裁切线内播完。
+                .frame(
+                    height: controlsHeight,
+                    alignment: .top
+                )
+                .clipped()
+                .animation(.smooth(duration: 0.24), value: controlsCollapsed)
         }
         .frame(width: contentWidth)
         .padding(.horizontal, horizontalPadding)
