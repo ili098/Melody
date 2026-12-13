@@ -102,6 +102,8 @@ protocol AutoMixDeckEngine: AnyObject {
     func seek(deck: Deck, to seconds: TimeInterval)
     func position(of deck: Deck) -> TimeInterval
     func duration(of deck: Deck) -> TimeInterval?
+    /// 渲染位置比耳朵听到的声音提前多少，见 `PlaybackEngine.audibleLead`。
+    var audibleLead: TimeInterval { get }
     func stopAll()
     func suspendForExternalPlayer()
     func scheduleTransition(_ planned: PlannedTransition, from: Deck, to: Deck)

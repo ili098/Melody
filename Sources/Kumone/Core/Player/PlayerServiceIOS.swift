@@ -219,12 +219,29 @@ final class PlayerService: ObservableObject {
         if usesAutoMixEngine {
             // 交接瞬间后端可能短暂 isLoaded=false；此时退回 AVPlayer 的时钟，
             // 不要退回 0.2 秒粗采样的 progress——那会让歌词整首停住。
-            if let t = autoMixBackend?.position { return t }
+            if let t = autoMixBackend?.position {
+                // 双 deck 引擎报的是「已经渲染」的位置，比耳朵听到的声音
+                // 提前一个延迟：deck 效果链 + 主链 + 输出呈现（蓝牙耳机
+                // 尤其明显，0.2 秒以上）。歌词读这个时钟，必须把整段延迟
+                // 扣掉，否则字跑在人声前。引擎读不到自己的链路延迟时才退回
+                // 会话层估算。
+                let lead = autoMixBackend?.audibleLead ?? 0
+                let fallback = lead > 0 ? lead : Self.audioOutputLatency
+                return max(0, t - fallback)
+            }
             let t = engine.currentTime().seconds
             return t.isFinite ? t : progress
         }
         let t = engine.currentTime().seconds
         return t.isFinite ? t : progress
+    }
+
+    /// 当前音频路由的输出延迟（含 IO 缓冲）。引擎时钟比 audible 早这么多。
+    private static var audioOutputLatency: TimeInterval {
+        let session = AVAudioSession.sharedInstance()
+        let output = session.outputLatency.isFinite ? session.outputLatency : 0
+        let io = session.ioBufferDuration.isFinite ? session.ioBufferDuration : 0
+        return max(0, output + io)
     }
 
     /// 当前是否由双 deck 混音引擎出声。歌词层要据此选择时间源：
@@ -3033,18 +3050,12 @@ extension PlayerService: AutoMixPlaybackHost {
             if position < lastSeekTarget - 0.35 { return }
             if abs(position - lastSeekTarget) > 1.5 { return }
         }
-        // 引擎报的是「已经渲染」的位置：它比耳朵听到的声音早一个链路 +
-        // 输出呈现延迟（蓝牙耳机 0.2 秒以上）。进度条和歌词读的都是这里
-        // 发布的值，不扣掉就会整首跑在人声前面——「混音开着人声和歌词
-        // 各跑各的」。AVPlayer 路径的 currentTime 已经是听觉时间，不动。
-        let lead = autoMixBackend?.audibleLead ?? 0
-        let audible = max(0, position - lead)
-        updateLyricsCursor(at: audible)
+        updateLyricsCursor(at: position)
         // 和 AVPlayer 路径同一个发布节奏（0.45 秒）。0.2 秒一次会让整棵
         // 播放页每拍重建一次，智能混音开着时歌词逐字就会明显掉帧。
-        if abs(audible - progress) > 0.45 {
-            progress = audible
-            NowPlayingManager.shared.updateElapsed(audible, rate: isPlaying ? 1 : 0)
+        if abs(position - progress) > 0.45 {
+            progress = position
+            NowPlayingManager.shared.updateElapsed(position, rate: isPlaying ? 1 : 0)
         }
         // 分析结果可能晚于交接才回来。只有真的变了才发布，避免每拍刷播放页。
         let grid = autoMixBackend?.currentBeatGrid ?? []
