@@ -3280,14 +3280,7 @@ struct NowPlayingScrubber: View {
                     // 填充是「矩形再裁成胶囊」，不是单独一条胶囊：进度很小时，
                     // 一条比高度还窄的胶囊会画成两头尖的透镜，左端圆角也丢了。
                     Rectangle()
-                        .fill(player.autoMixTransitioning
-                              ? AnyShapeStyle(LinearGradient(
-                                    colors: [.white, .cyan.opacity(0.95)],
-                                    startPoint: .leading, endPoint: .trailing))
-                              : AnyShapeStyle(.white.opacity(dragging == nil ? 0.78 : 1)))
-                        .shadow(color: player.autoMixTransitioning
-                                ? .white.opacity(0.85) : .clear,
-                                radius: player.autoMixTransitioning ? 6 : 0)
+                        .fill(.white.opacity(dragging == nil ? 0.78 : 1))
                         .frame(width: max(0, width * fraction))
                 }
                 .frame(height: dragging == nil ? 7 : 12)
@@ -3347,9 +3340,13 @@ struct NowPlayingScrubber: View {
             }
 
             HStack {
-                Text(Formatters.duration(position))
-                Spacer()
-                Text(canSeek ? "-" + Formatters.duration(max(0, total - position)) : "--:--")
+                if player.autoMixTransitioning {
+                    AutoMixShineText()
+                } else {
+                    Text(Formatters.duration(position))
+                    Spacer()
+                    Text(canSeek ? "-" + Formatters.duration(max(0, total - position)) : "--:--")
+                }
             }
             .font(.system(size: 11.5).monospacedDigit())
             .foregroundStyle(.white.opacity(0.55))
@@ -3357,6 +3354,29 @@ struct NowPlayingScrubber: View {
     }
 }
 
+
+/// 接歌淡入时的状态文字：对齐 splayer-next 的 `player-transition-shine`，
+/// 一条高光从左往右扫过「正在混音…」，1.4 秒一轮。
+private struct AutoMixShineText: View {
+    var body: some View {
+        TimelineView(.animation) { context in
+            let period: Double = 1.4
+            let raw = context.date.timeIntervalSinceReferenceDate
+                .truncatingRemainder(dividingBy: period) / period
+            let phase = raw * 2.4 - 0.7
+            Text("正在混音…")
+                .foregroundStyle(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white.opacity(0.55), location: 0),
+                            .init(color: .cyan.opacity(0.95), location: 0.5),
+                            .init(color: .white.opacity(0.55), location: 1),
+                        ],
+                        startPoint: UnitPoint(x: phase - 0.5, y: 0.5),
+                        endPoint: UnitPoint(x: phase + 0.5, y: 0.5)))
+        }
+    }
+}
 
 // MARK: - Mini lyrics (compact now-playing)
 
