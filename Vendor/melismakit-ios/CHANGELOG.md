@@ -4,69 +4,44 @@
 
 ## [Unreleased]
 
-## [0.5.2] - 2026-12-06
-
-### 修复
-
-- 副行（翻译与罗马音）在逐字与逐行歌词下统一遵循 `palette.translation`，避免不同歌词来源出现翻译透明度不一致。
-- 回退跳转进已播放过的间奏时重置间奏时钟，确保三点呼吸与走动动画正常重放而不停滞。
-
-## [0.5.1] - 2026-12-06
-
-### 新增
-
-- `LyricsTimingConfiguration.bridgeShortGap`：在相邻主歌词之间存在短停顿（可配置上限，最高 3.5 秒）时，延长前一行活跃区间至下一行开始，避免切换前原地缩小模糊，同时不改变逐字时间戳、也不吞并较长停顿与间奏。
-- `LyricsMotionConfiguration.focusInterludeSlot`：启用后，歌中间奏会将已唱完的歌词行上推出焦点槽位，由间奏呼吸点占据顶部焦点位置，并在间奏结束至下一行开唱的过渡窗口保持平滑上移无回弹。
-
-## [0.5.0] - 2026-12-06
-
-这个版本把 macOS 与 iOS / iPadOS 合并为同一个跨平台 Swift Package，统一公共渲染核心，并集成面向移动端的渐进模糊、触控交互与渲染性能优化。
-
-### 新增
-
-- **统一支持 macOS 15 与 iOS 18 / iPadOS 18**：同一个 `MelismaKit` 与 `MelismaKitSwiftUI` 产物同时支持双端工程直接接入，不再因同名模块冲突而需要拷贝源码。
-- `LyricsConfiguration.systemFontName`（`"system-ui"`）：支持在双端按字重解析系统字体（SF Pro）。
-- `LyricsConfiguration.horizontalPadding` 与 `LyricsConfiguration.lineWrapping`（`.automatic` / `.natural` / `.balanced`）：支持显式左右留白与紧凑宽度自然换行。
-- `LyricsConfiguration.inactiveRowOpacity` 与 `LyricsConfiguration.tapHighlight`：支持调节非当前行不透明度及点击/长按胶囊高亮反馈。
-- `LyricsMotionConfiguration.dynamicSpringDuration` 与 `LyricsMotionConfiguration.browseResumeDelay`：按当前行实际显示行数动态调整位置弹簧时长，并支持配置手动浏览后的自动回位延时。
-- `LyricsView.onUserScroll`（`LyricsScrollEvent`）与 `LyricsView.onLongPress`（`LyricsLongPressEvent`）：支持宿主联动手动滚动方向与自定义长按行为。
-- iOS 端四档 `vImage` 渐进模糊阶梯（离主线程绘制字形快照并生成模糊阶梯）、规范 `1.0` 缩放对齐的模糊层、活跃行切入分步去模糊与热保留模糊阶梯（退场首帧即可开始虚化）。
-- iOS Simulator CI 工作流与 iOS 端渲染/模糊回归测试。
-
-### 变更
-
-- 强调词上浮到达顶点后，在行播放期间温和回落至常规基线，不再滞留至整行结束后才下落；移除强调曲线的 32 点查表抖动。
-- 点击跳转改为按方向双向级联，并在异步音频 Seek 产生小幅时间跳变时保留进行中的级联动画。
-- 纯白字形在非扫亮边界状态走直绘 `CALayer` 快速路径，减少每帧 GPU 离屏遮罩 pass；行内共享渐变 `CGColor` 数组缓存。
-- 仅高度变化（宽度不变）的布局更新不再触发文本重排。
-
-### 修复
-
-- 非当前行因 `LineLayers` 初始 `darkAlpha` 与烘焙状态判定竞态导致的随机明暗不一。
-- `GroupLayers.setRasterized` 因初始 `CGFloat.nan` 导致首次光栅化缩放未生效。
-- 仅改变可见性渐变（`alpha == 0` 淡入）时 iOS 显示循环被阻断，以及暂停态 Seek 后烘焙任务未完成前过早停止显示循环。
-
 ## [0.4.0] - 2026-12-05
 
-这个版本重做了罗马音排版，并让宿主可以在歌词区域扩展右键菜单。
+MelismaKit for iOS 的首个版本。本仓库从这里起成为 MelismaKit 的 iOS 专用分支，版本号独立于 macOS 版。
 
 ### 新增
 
-- 位置弹簧优先使用 `springDuration` 与 `springBounce`，默认 `0.55` 与 `0.75`；`positionSpring` 保留为底层覆盖。
-- `LyricsView.contextMenuItems`：宿主菜单项追加在右键菜单末尾，歌词列内任意位置都能打开，包括行间空白。
+- iOS / iPadOS 18 支持：`LyricsView` 是 `UIView`，`MelismaKitViewRepresentable` 是 `UIViewRepresentable`。
+- 模糊行一律烘焙成位图，播放中也一样；半径变化时异步重烘焙，并以 0.2 秒交叉淡入。模糊用 vImage 三次盒式卷积逼近高斯，σ 与 `CIGaussianBlur` 一致。
+- 重音辉光由字形轮廓投射的图层阴影绘制。
+- 触控交互：轻点跳转、拖动浏览带减速、长按复制，iPad 指针悬停。
+- 场景进入后台、视图隐藏或移出窗口时停止显示刷新。
+- iOS 渲染测试与模糊精度测试；CI 改为在 iOS 模拟器上运行。
+- `LyricsView.contextMenuItems`：宿主菜单元素追加在长按菜单末尾，自成一组，歌词列内任意位置都能打开。
 - `LyricsView.copyLyricsMenuTitle`：设置内置“复制歌词”项的标题。
 - 切换翻译、罗马音或 Ruby 时，各词从原位置沿重排弹簧移到新位置；新出现的字形淡入，移除的字形原地淡出。
 
 ### 变更
 
-- 罗马音音节与字逐个对齐：每个音节从自己那个字的左边起排，只在音节比字宽处拉开间距。换行只按歌词本身计算，开关罗马音保持原有换行；只有被音节撑出列宽的行才重新断行。
+- 默认字体改为系统字体（SF Pro）与苹方，主歌词 Bold、翻译 Medium，翻译字号取主字号的 55%。字重设置不再选中 Condensed 等变宽字面。
+- 罗马音音节与字逐个对齐：每个音节从自己那个字的左边起排，只在音节比字宽处拉开间距。换行只按歌词本身计算，开关罗马音保持原有换行。
 - 逐行歌词的罗马音作为整行副行显示，位于翻译之上。
+
+### 移除
+
+- AppKit 代码路径与 macOS 平台支持。
+- `MelismaKitDemo`、`MelismaKitProbe`、`MelismaKitBench`、`MelismaKitParity` 与 `script/`，它们继续在 macOS 版仓库中维护。
+- `LyricsConfiguration.bakeSettledBlur`：iOS 没有实时滤镜路径，模糊总是烘焙。
 
 ### 修复
 
+- `snapshotImage` 在设置了 `backdropColor` 时只导出背景色。
+- `snapshotImage` 对已烘焙的行重复模糊。
 - 罗马音在设置了时间偏移时错位到相邻词。
 - 跨多个字、或中间带空格的词丢失部分音节。
-- 换行后的行首不再残留空白。
+
+### 变更（继承自 macOS 版）
+
+- 位置弹簧优先使用 `springDuration` 与 `springBounce`，默认 `0.55` 与 `0.75`；`positionSpring` 保留为底层覆盖。
 
 ## [0.3.0] - 2026-11-02
 
@@ -136,8 +111,8 @@
 - 增加接入、许可证与源码溯源说明。
 - 明确 AMLL 归属与 AGPL-3.0-only 分发方式。
 
-[Unreleased]: https://github.com/kmgcc/melismakit/compare/v0.4.0...HEAD
-[0.4.0]: https://github.com/kmgcc/melismakit/compare/v0.3.0...v0.4.0
+[Unreleased]: https://github.com/kmgcc/melismakit-ios/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/kmgcc/melismakit-ios/releases/tag/v0.4.0
 [0.3.0]: https://github.com/kmgcc/melismakit/releases/tag/v0.3.0
 [0.2.2]: https://github.com/kmgcc/melismakit/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/kmgcc/melismakit/compare/v0.2.0...v0.2.1

@@ -4,46 +4,49 @@ import UIKit
 
 /// 「我的 → 已下载」下面的播客页。
 ///
-/// 整页就是上游的 `PodcastsViewController`（`UICollectionViewCompositionalLayout`
-/// + diffable data source 的原生页面），外面套一个属于这一页自己的
-/// `UINavigationController`：大标题、下滑毛玻璃、左滑返回都交给系统，
-/// 和上游 App 里的层级完全一致。SwiftUI 这边的导航栏在这页隐藏，
-/// 避免两条栏叠在一起顶出一条白边。
+/// 页面本体还是上游的 `PodcastsViewController`（`UICollectionViewCompositionalLayout`
+/// + diffable data source），但导航交给 SwiftUI：和「我喜欢的音乐」一样，
+/// 用系统的返回按钮与左滑返回，不再自己搭一条导航控制器。
 struct PodcastsView: View {
-    @Environment(\.dismiss) private var dismiss
+    @State private var route: Int?
 
     var body: some View {
-        PodcastUIKitHost(
-            makeRoot: {
-                let controller = PodcastsViewController()
-                controller.onLoginRequired = { [weak controller] in
-                    controller?.presentLoginSheet()
-                }
-                return controller
-            },
-            onBack: { dismiss() }
-        )
-        // 整页铺满屏幕：状态栏、Home 指示条、底部标签栏后面都由
-        // 内嵌导航控制器自己的安全区处理。不 ignore 的话，SwiftUI
-        // 会在这些区域露出自己的底色，看起来就是上下两条白边。
-        .ignoresSafeArea()
-        .toolbar(.hidden, for: .navigationBar)
+        PodcastPagesRepresentable { route = $0 }
+            .navigationTitle("播客")
+            .navigationBarTitleDisplayMode(.large)
+            // 上游下滑后是毛玻璃。UIKit 集合视图不归 SwiftUI 的滚动观察管，
+            // 这里直接常驻毛玻璃，和系统大标题栏的观感一致。
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            .navigationDestination(item: $route) { id in
+                PodcastRadioScreen(radioID: id)
+            }
+    }
+}
+
+/// 一档播客（上游同款 `PodcastRadioViewController`），推入 SwiftUI 导航栈。
+struct PodcastRadioScreen: View {
+    let radioID: Int
+    @State private var title = String(localized: "播客")
+
+    var body: some View {
+        PodcastRadioPageRepresentable(radioID: radioID, onTitleChange: { title = $0 })
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 /// 搜索等列表里的播客（带完整的 `PodcastRadio`，可以先显示名字）。
-/// 和播客主页同一套上游原生页面：自己的导航控制器、大标题、毛玻璃。
 struct PodcastDetailView: View {
     let radio: PodcastRadio
-    @Environment(\.dismiss) private var dismiss
+    @State private var title = String(localized: "播客")
 
     var body: some View {
-        PodcastUIKitHost(
-            makeRoot: { PodcastRadioViewController(radioID: radio.id, seed: radio) },
-            onBack: { dismiss() }
-        )
-        .ignoresSafeArea()
-        .toolbar(.hidden, for: .navigationBar)
+        PodcastRadioPageRepresentable(
+            radioID: radio.id, seed: radio,
+            onTitleChange: { title = $0 })
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -76,139 +79,51 @@ struct PodcastCard: View {
 
 // MARK: - UIKit hosting
 
-/// 播客页的宿主：内嵌一条导航控制器，页面本身、推入的播客详情、
-/// 大标题与模糊导航栏全部是上游原生的那一套。
-private struct PodcastUIKitHost: UIViewControllerRepresentable {
-    let makeRoot: () -> UIViewController
-    let onBack: () -> Void
+/// 播客主页：直接挂上游页面，导航栏由 SwiftUI 负责（系统返回按钮 + 左滑）。
+private struct PodcastPagesRepresentable: UIViewControllerRepresentable {
+    let onOpenRadio: (Int) -> Void
 
-    func makeUIViewController(context: Context) -> PodcastsHostController {
-        let controller = PodcastsHostController(root: makeRoot())
-        controller.onBack = onBack
+    func makeUIViewController(context: Context) -> PodcastsViewController {
+        let controller = PodcastsViewController()
+        controller.onLoginRequired = { [weak controller] in
+            controller?.presentLoginSheet()
+        }
+        controller.onOpenRadio = { onOpenRadio($0) }
+        // 页面本身是系统分组背景；不显式铺底时容器会在上下露出自己的底色。
+        controller.view.backgroundColor = .systemGroupedBackground
         return controller
     }
 
-    func updateUIViewController(_ controller: PodcastsHostController, context: Context) {
-        controller.onBack = onBack
+    func updateUIViewController(_ controller: PodcastsViewController, context: Context) {
+        controller.onOpenRadio = { onOpenRadio($0) }
     }
 }
 
-private final class PodcastsHostController: UIViewController,
-                                          UINavigationControllerDelegate,
-                                          UIGestureRecognizerDelegate {
-    var onBack: (() -> Void)?
+private struct PodcastRadioPageRepresentable: UIViewControllerRepresentable {
+    let radioID: Int
+    var seed: PodcastRadio?
+    var onTitleChange: ((String) -> Void)?
 
-    private let navigation = UINavigationController()
-    private let root: UIViewController
-    private var edgeSwipe: UIPanGestureRecognizer?
-    /// 这次边缘拖动是不是从最左侧开始的：是才允许接管，
-    /// 否则列表的纵向滚动会被误判成返回。
-    private var edgeSwipeArmed = false
+    final class Coordinator {
+        var onTitleChange: ((String) -> Void)?
 
-    init(root: UIViewController) {
-        self.root = root
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .systemBackground
-        navigation.navigationBar.prefersLargeTitles = true
-        navigation.delegate = self
-        navigation.viewControllers = [root]
-
-        addChild(navigation)
-        navigation.view.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(navigation.view)
-        NSLayoutConstraint.activate([
-            navigation.view.topAnchor.constraint(equalTo: view.topAnchor),
-            navigation.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            navigation.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            navigation.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-        ])
-        navigation.didMove(toParent: self)
-
-        // SwiftUI 的导航栏在这页是隐藏的，返回按钮由这条系统导航栏提供。
-        root.navigationItem.leftBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "chevron.backward"),
-            style: .plain,
-            target: self,
-            action: #selector(goBack)
-        )
-
-        // SwiftUI 导航栏隐藏后系统不再提供边缘返回手势；这一页自己做一条。
-        // 用普通 pan 而不是 UIScreenEdgePanGestureRecognizer：集合视图的
-        // 纵向 pan 会先识别，屏幕边缘手势经常被它取消，左滑就退不出去。
-        // 这里只接管「从最左侧开始、以横向为主」的拖动，并允许和列表
-        // 滚动同时识别；推入播客详情后交给内层导航自己的左滑。
-        let swipe = UIPanGestureRecognizer(target: self, action: #selector(handleEdgePan(_:)))
-        swipe.delegate = self
-        swipe.cancelsTouchesInView = false
-        view.addGestureRecognizer(swipe)
-        edgeSwipe = swipe
-    }
-
-    func navigationController(_ navigationController: UINavigationController,
-                              didShow viewController: UIViewController, animated: Bool) {
-        edgeSwipe?.isEnabled = navigationController.viewControllers.count == 1
-    }
-
-    @objc private func goBack() {
-        onBack?()
-    }
-
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
-              pan === edgeSwipe else { return true }
-        guard navigation.viewControllers.count == 1 else {
-            edgeSwipeArmed = false
-            return false
+        init(onTitleChange: ((String) -> Void)?) {
+            self.onTitleChange = onTitleChange
         }
-        let location = pan.location(in: view)
-        let translation = pan.translation(in: view)
-        guard location.x <= 36,
-              translation.x > 0,
-              abs(translation.x) >= abs(translation.y) else {
-            edgeSwipeArmed = false
-            return false
-        }
-        edgeSwipeArmed = true
-        return true
     }
 
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        gestureRecognizer === edgeSwipe || otherGestureRecognizer === edgeSwipe
+    func makeCoordinator() -> Coordinator { Coordinator(onTitleChange: onTitleChange) }
+
+    func makeUIViewController(context: Context) -> PodcastRadioViewController {
+        let controller = PodcastRadioViewController(radioID: radioID, seed: seed)
+        controller.onTitleChange = { [weak coordinator = context.coordinator] in
+            coordinator?.onTitleChange?($0)
+        }
+        return controller
     }
 
-    /// 跟着手指往右推整页，松手后超过阈值就交给 SwiftUI 弹出。
-    @objc private func handleEdgePan(_ gesture: UIPanGestureRecognizer) {
-        guard edgeSwipeArmed, navigation.viewControllers.count == 1 else { return }
-        let translation = max(0, gesture.translation(in: view).x)
-        switch gesture.state {
-        case .changed:
-            navigation.view.transform = CGAffineTransform(translationX: translation, y: 0)
-        case .ended, .cancelled:
-            let velocity = gesture.velocity(in: view).x
-            let shouldClose = translation > 88 || (translation > 28 && velocity > 520)
-            if shouldClose {
-                navigation.view.transform = .identity
-                edgeSwipeArmed = false
-                onBack?()
-            } else {
-                UIView.animate(
-                    withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.9,
-                    initialSpringVelocity: 0, options: [.curveEaseOut]
-                ) {
-                    self.navigation.view.transform = .identity
-                }
-            }
-        default:
-            break
-        }
+    func updateUIViewController(_ controller: PodcastRadioViewController, context: Context) {
+        context.coordinator.onTitleChange = onTitleChange
     }
 }
 #endif

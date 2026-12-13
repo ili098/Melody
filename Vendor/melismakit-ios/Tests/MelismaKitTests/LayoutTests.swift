@@ -1,0 +1,466 @@
+import CoreText
+import XCTest
+@testable import MelismaKit
+
+final class LayoutTests: XCTestCase {
+    func testFlatLRCLineIsNotTreatedAsKaraokeWordTiming() {
+        let word = LyricWord(id: "line", text: "A whole LRC line", range: .init(1, 4))
+        let line = LyricLine(id: "line", range: .init(1, 4), words: [word], isWordTimed: true)
+        XCTAssertFalse(line.hasEffectiveWordTiming)
+        let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
+        let layout = TextLayoutEngine().group(
+            group, width: 760, config: LyricsConfiguration(),
+            dynamic: line.hasEffectiveWordTiming, hasDuet: false
+        )
+        XCTAssertFalse(layout.main.isDynamic)
+    }
+
+    func testWordModeSingleSpanGetsVisualWordTimingOnlyInWordMode() {
+        let word = LyricWord(id: "line", text: "CB on the beat", range: .init(1, 4))
+        let line = LyricLine(id: "line", range: .init(1, 4), words: [word], isWordTimed: true)
+        let wordDocument = LyricsDocument(
+            groups: [LyricGroup(main: line)],
+            title: "single-span-word-mode",
+            duration: 4,
+            diagnostics: [],
+            timingMode: .word
+        )
+        XCTAssertTrue(usesVisualWordTiming(line, document: wordDocument))
+        let layout = TextLayoutEngine().group(
+            PreparedGroup(source: .init(main: line), main: line, background: nil),
+            width: 760,
+            config: LyricsConfiguration(),
+            dynamic: usesVisualWordTiming(line, document: wordDocument),
+            hasDuet: false
+        )
+        XCTAssertTrue(layout.main.isDynamic)
+
+        var lineDocument = wordDocument
+        lineDocument.timingMode = .line
+        XCTAssertFalse(usesVisualWordTiming(line, document: lineDocument))
+        XCTAssertEqual(line.words[0].range, .init(1, 4))
+    }
+
+    func testDistinctWordRangesEnableKaraokeWordTiming() {
+        let words = [
+            LyricWord(id: "a", text: "One", range: .init(1, 2)),
+            LyricWord(id: "b", text: "Two", range: .init(2, 4))
+        ]
+        let line = LyricLine(id: "line", range: .init(1, 4), words: words, isWordTimed: true)
+        XCTAssertTrue(line.hasEffectiveWordTiming)
+    }
+
+    func testIndependentFontWeightsResolveConcreteFamilyFaces() {
+        guard fontFamilyAvailable("Helvetica Neue") else { return }
+        let word = LyricWord(id: "word", text: "Weight", range: .init(0, 2))
+        let line = LyricLine(id: "line", range: .init(0, 2), words: [word])
+        let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
+        var thin = LyricsConfiguration(); thin.fontName = "Helvetica Neue"; thin.fontWeight = -0.6
+        var bold = thin; bold.fontWeight = 0.6
+        let thinLayout = TextLayoutEngine().group(group, width: 760, config: thin, dynamic: false, hasDuet: false)
+        let boldLayout = TextLayoutEngine().group(group, width: 760, config: bold, dynamic: false, hasDuet: false)
+        guard let thinFont = thinLayout.main.words.first?.pieces.first?.font,
+              let boldFont = boldLayout.main.words.first?.pieces.first?.font else {
+            return XCTFail("Expected shaped glyphs")
+        }
+        let thinName = String(CTFontCopyPostScriptName(thinFont))
+        let boldName = String(CTFontCopyPostScriptName(boldFont))
+        XCTAssertNotEqual(thinName, boldName)
+        XCTAssertTrue(thinName.localizedCaseInsensitiveContains("ultralight") || thinName.localizedCaseInsensitiveContains("thin"))
+        XCTAssertTrue(boldName.localizedCaseInsensitiveContains("bold"))
+    }
+
+    /// The defaults are the system font (SF Pro) for Latin and PingFang for CJK,
+    /// both bold-ish, with a translation at 0.55 of the main size.
+    func testDefaultFontsAreSystemAndPingFang() throws {
+        let latin = LyricWord(id: "latin", text: "Sun ", range: .init(0, 1))
+        let cjk = LyricWord(id: "cjk", text: "太阳", range: .init(1, 2))
+        var line = LyricLine(id: "line", range: .init(0, 2), words: [latin, cjk])
+        line.translations = [LyricTextLayer(language: "zh-Hans", text: "太阳")]
+        let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
+        let config = LyricsConfiguration()
+        let layout = TextLayoutEngine().group(group, width: 390, config: config, dynamic: false, hasDuet: false)
+        let latinFont = try XCTUnwrap(layout.main.words.first?.pieces.first?.font)
+        let cjkFont = try XCTUnwrap(layout.main.words.last?.pieces.first?.font)
+        let latinName = String(CTFontCopyPostScriptName(latinFont))
+        XCTAssertEqual(String(CTFontCopyFamilyName(latinFont)), String(CTFontCopyFamilyName(UIFont.systemFont(ofSize: 10) as CTFont)), latinName)
+        let weight = (CTFontCopyTraits(latinFont) as NSDictionary)[kCTFontWeightTrait as String] as? Double ?? 0
+        XCTAssertEqual(weight, Double(UIFont.Weight.bold.rawValue), accuracy: 0.01, latinName)
+        if fontFamilyAvailable("PingFang SC") {
+            let cjkName = String(CTFontCopyPostScriptName(cjkFont))
+            XCTAssertTrue(cjkName.hasPrefix("PingFangSC-"), cjkName)
+            XCTAssertTrue(cjkName.localizedCaseInsensitiveContains("semibold"), cjkName)
+        }
+        let translation = try XCTUnwrap(layout.main.sublines.first)
+        XCTAssertEqual(CTFontGetSize(translation.font), CGFloat(config.fontSize * 0.55), accuracy: 0.01)
+    }
+
+    /// Helvetica Neue lists Condensed Bold and Condensed Black in the same
+    /// family; a heavier lyric weight must not switch to a condensed face.
+    func testHeavyWeightsKeepTheNormalWidth() {
+        guard fontFamilyAvailable("Helvetica Neue") else { return }
+        let word = LyricWord(id: "word", text: "Weight", range: .init(0, 2))
+        let line = LyricLine(id: "line", range: .init(0, 2), words: [word])
+        let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
+        for weight in [0.6, 0.7, 0.8, 1.0] {
+            var config = LyricsConfiguration(); config.fontName = "Helvetica Neue"; config.fontWeight = weight
+            let layout = TextLayoutEngine().group(group, width: 760, config: config, dynamic: false, hasDuet: false)
+            guard let font = layout.main.words.first?.pieces.first?.font else { return XCTFail("Expected shaped glyphs") }
+            let name = String(CTFontCopyPostScriptName(font))
+            XCTAssertFalse(name.localizedCaseInsensitiveContains("condensed"), "weight \(weight) resolved to \(name)")
+            XCTAssertTrue(name.localizedCaseInsensitiveContains("bold"), "weight \(weight) resolved to \(name)")
+        }
+    }
+
+    func testScriptSpecificFamiliesAndExtremeWeightsReachGlyphs() {
+        guard fontFamilyAvailable("Inter"),
+              fontFamilyAvailable("PingFang SC") else { return }
+        let word = LyricWord(id:"mixed",text:"Hello 世界",range:.init(0,4))
+        let line = LyricLine(id:"mixed",range:.init(0,4),words:[word])
+        let group = PreparedGroup(source:.init(main:line),main:line,background:nil)
+        var config = LyricsConfiguration()
+        config.fontName = "Inter"
+        config.fontNameCJK = "PingFang SC"
+        config.fontWeight = 1
+        let layout = TextLayoutEngine().group(group,width:760,config:config,dynamic:false,hasDuet:false)
+        let names = layout.main.words.flatMap(\.pieces).map { String(CTFontCopyPostScriptName($0.font)) }
+        XCTAssertTrue(names.contains { $0.localizedCaseInsensitiveContains("Black") || $0.localizedCaseInsensitiveContains("ExtraBold") })
+        XCTAssertTrue(names.contains { $0.localizedCaseInsensitiveContains("PingFang") })
+
+        var thin = config
+        thin.fontWeight = -0.6
+        let thinLayout = TextLayoutEngine().group(group,width:760,config:thin,dynamic:false,hasDuet:false)
+        let thinNames = thinLayout.main.words.flatMap(\.pieces).map { String(CTFontCopyPostScriptName($0.font)) }
+        XCTAssertTrue(thinNames.contains { $0.localizedCaseInsensitiveContains("Thin") || $0.localizedCaseInsensitiveContains("ExtraLight") })
+    }
+
+    func testMaskDwellsBetweenWordsAndReachesEnd() {
+        let a = LyricWord(id:"a",text:"Alpha",range:.init(1,2)), b = LyricWord(id:"b",text:"Beta",range:.init(4,5))
+        let placements = [a,b].map { WordPlacement(atom:TextAtom(word:$0),rect:.zero,pieces:[],width:100,fontSize:40,fadeHeight:48) }
+        let path = MaskPath(placements,fadeWidth:20)
+        XCTAssertEqual(path.position(at:0),-40)
+        XCTAssertEqual(path.position(at:2),90)
+        XCTAssertEqual(path.position(at:3),90)
+        XCTAssertEqual(path.position(at:5),200)
+        XCTAssertEqual(path.position(at:4.5),145)
+    }
+    func testFlattenedSingleSpanStillHasAContinuousSweep() {
+        let line = LyricLine(
+            id: "good-night",
+            range: .init(0, 4),
+            words: [LyricWord(id: "good-night-word", text: "good night", range: .init(0, 4))],
+            isWordTimed: false
+        )
+        let layout = TextLayoutEngine().group(
+            PreparedGroup(source: .init(main: line), main: line, background: nil),
+            width: 760,
+            config: LyricsConfiguration(),
+            dynamic: false,
+            hasDuet: false
+        ).main
+        let layers = LineLayers(layout, cache: GlyphCache(), scale: 2, config: LyricsConfiguration(), previous: nil, now: 0)
+        layers.update(now: 0, media: 0, floatTime: 0, active: false, alpha: 0, background: false, config: LyricsConfiguration(), seek: true)
+        let start = layers.renderedCursor
+        layers.update(now: 1, media: 2, floatTime: 2, active: true, alpha: 1, background: false, config: LyricsConfiguration())
+        let middle = layers.renderedCursor
+        layers.update(now: 2, media: 4, floatTime: 4, active: true, alpha: 1, background: false, config: LyricsConfiguration())
+        let end = layers.renderedCursor
+        XCTAssertGreaterThan(middle, start)
+        XCTAssertGreaterThan(end, middle)
+    }
+    func testTimedRubyControlsBaseSweep() {
+        let word = LyricWord(id:"a",text:"星空",range:.init(1,5),ruby:[.init(text:"ほし",range:.init(1,2)),.init(text:"ぞら",range:.init(4,5))])
+        let path = MaskPath([WordPlacement(atom:TextAtom(word:word),rect:.zero,pieces:[],width:100,fontSize:40,fadeHeight:48)],fadeWidth:10)
+        XCTAssertEqual(path.position(at:2),45); XCTAssertEqual(path.position(at:3),45); XCTAssertEqual(path.position(at:5),100)
+    }
+    @MainActor func testResizeDoesNotResetTimelineOrJumpGroupPosition() throws {
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='12s'><span begin='1s' end='5s'>Watch </span><span begin='5s' end='12s'>the stars moving across the sky</span></p></div></body></tt>".utf8),playing:true,hostTime:0)
+        for i in 0...600 { view.render(at:Double(i)/120) }
+        let before = view.render(at:5)
+        view.frame.size = CGSize(width:390,height:600)
+        let after = view.render(at:5)
+        XCTAssertEqual(after.timeline,before.timeline)
+        XCTAssertEqual(after.groups[0].y,before.groups[0].y,accuracy:0.001)
+        XCTAssertGreaterThan(after.layoutCount,before.layoutCount)
+        let steady = view.render(at:5.1); XCTAssertEqual(steady.layoutCount,after.layoutCount)
+    }
+    @MainActor func testResizeUsesGentleReflowForWrappedLine() throws {
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='12s'><span begin='1s' end='12s'>Watch the stars moving across the sky tonight</span></p><p begin='12s' end='20s'>Next line</p></div></body></tt>".utf8),playing:true,hostTime:0)
+        for i in 0...600 { _ = view.render(at:Double(i)/120) }
+        let before = view.render(at:5)
+        view.frame.size = CGSize(width:390,height:600)
+        let atResize = view.render(at:5)
+        let first = view.render(at:5.08)
+        let second = view.render(at:5.18)
+        let target = view.render(at:7).groups[0].y
+        XCTAssertEqual(atResize.groups[0].y,before.groups[0].y,accuracy:0.001)
+        if target < atResize.groups[0].y {
+            XCTAssertLessThan(first.groups[0].y,atResize.groups[0].y)
+            XCTAssertLessThan(second.groups[0].y,first.groups[0].y)
+            XCTAssertGreaterThanOrEqual(second.groups[0].y,target-0.01)
+        } else {
+            XCTAssertGreaterThan(first.groups[0].y,atResize.groups[0].y)
+            XCTAssertGreaterThan(second.groups[0].y,first.groups[0].y)
+            XCTAssertLessThanOrEqual(second.groups[0].y,target+0.01)
+        }
+    }
+    @MainActor func testInvalidReloadPreservesSurface() throws {
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let valid = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='3s'>Keep me</p></div></body></tt>".utf8)
+        try view.load(ttml:valid,hostTime:0)
+        let before = view.document
+        XCTAssertThrowsError(try view.load(ttml:Data("bad xml".utf8)))
+        XCTAssertEqual(view.document,before)
+    }
+    @MainActor func testClearRemovesDocumentAndStopsAutomaticUpdates() throws {
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720))
+        view.automaticDisplayUpdates = false
+        try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='3s'>Clear me</p></div></body></tt>".utf8),playing:true,hostTime:0)
+        XCTAssertNotNil(view.document)
+        view.clear(time:2,playing:true,hostTime:10)
+        XCTAssertNil(view.document)
+        XCTAssertNil(view.lastFrame)
+        XCTAssertFalse(view.isDisplayUpdateRunning)
+    }
+    @MainActor func testInterludeDotLayersReappearAfterClearAndReload() throws {
+        let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='8s' end='10s'>First</p><p begin='15s' end='17s'>Second</p></div></body></tt>".utf8)
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
+        view.automaticDisplayUpdates = false
+        view.configuration.timing.enabled = false
+        try view.load(ttml: data, playing: true, hostTime: 0)
+        let intro = view.render(at: 2)
+        XCTAssertEqual(intro.timeline.interlude?.anchor, -1)
+        XCTAssertNotNil(intro.interlude)
+        XCTAssertTrue(view.areInterludeDotLayersVisible)
+
+        view.clear(time: 2, playing: true, hostTime: 2)
+        try view.load(ttml: data, time: 2, playing: true, hostTime: 2)
+        XCTAssertNotNil(view.render(at: 3).interlude)
+        XCTAssertTrue(view.areInterludeDotLayersVisible)
+    }
+    @MainActor func testPlayingViewAdvancesFromHostClockAndPauseFreezes() throws {
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720))
+        view.automaticDisplayUpdates = false
+        try view.load(
+            ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='10s'><span begin='0s' end='10s'>Moving</span></p></div></body></tt>".utf8),
+            time:1,
+            playing:true,
+            hostTime:100
+        )
+        let first = view.render(at:100)
+        let advanced = view.render(at:102.5)
+        XCTAssertEqual(first.timeline.time,1,accuracy:0.0001)
+        XCTAssertEqual(advanced.timeline.time,3.5,accuracy:0.0001)
+        XCTAssertGreaterThan(advanced.groups[0].maskPosition,first.groups[0].maskPosition)
+
+        // Pause may be accompanied by a stale presentation sample. The
+        // transition must freeze at the predicted clock boundary, not at the
+        // older sample supplied by the callback.
+        view.synchronize(time:3.8,playing:false,hostTime:103)
+        let frozen = view.render(at:200)
+        XCTAssertEqual(frozen.timeline.time,4,accuracy:0.0001)
+        view.synchronize(time:3.8,playing:true,hostTime:204)
+        let resumed = view.render(at:205)
+        XCTAssertEqual(resumed.timeline.time,5,accuracy:0.0001)
+    }
+    @MainActor func testClickUsesSourceNotVisualAdvance() throws {
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        view.configuration.timing.trackOffset = 0.5
+        view.configuration.timing.seekOffset = 0.5
+        view.configuration.timing.globalAdvance = 0.2
+        try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='5s' end='8s'>Seek here</p></div></body></tt>".utf8),hostTime:0)
+        XCTAssertEqual(view.seekTime(forGroup:0),5.5)
+    }
+
+    func testCoverBlurRenderLayersSelectChannels() {
+        let word = LyricWord(id:"word",text:"Highlight",range:.init(0,2))
+        let line = LyricLine(id:"line",range:.init(0,2),words:[word],isWordTimed:true)
+        let group = PreparedGroup(source:.init(main:line),main:line,background:nil)
+        let configBase = LyricsConfiguration()
+        let layout = TextLayoutEngine().group(group,width:760,config:configBase,dynamic:true,hasDuet:false).main
+        let cache = GlyphCache(); cache.budget = 8*1024*1024
+        let now = 1.5
+
+        func opacities(_ layer: LyricsRenderLayer, hideActive: Bool = false) -> (Float,Float) {
+            var config = configBase
+            config.surface = .coverBlurLight; config.coverBlurRenderLayer = layer; config.coverBlurHideActiveMainLine = hideActive
+            let lines = LineLayers(layout,cache:cache,scale:2,config:config,previous:nil,now:0)
+            lines.update(now:0,media:0,floatTime:0,active:true,alpha:1,background:false,config:config)
+            lines.update(now:now,media:1.5,floatTime:1.5,active:true,alpha:1,background:false,config:config)
+            let glyph = lines.words.first!.glyphs.first!
+            return (Float(glyph.baseOpacity),Float(glyph.highlightOpacity))
+        }
+
+        let full = opacities(.full)
+        XCTAssertGreaterThan(full.0,0); XCTAssertGreaterThan(full.1,0)
+        let base = opacities(.base)
+        XCTAssertGreaterThan(base.0,0); XCTAssertEqual(base.1,0)
+        let highlight = opacities(.highlight)
+        XCTAssertEqual(highlight.0,0); XCTAssertGreaterThan(highlight.1,0)
+        let hidden = opacities(.full,hideActive:true)
+        XCTAssertEqual(hidden.0,0); XCTAssertEqual(hidden.1,0)
+    }
+
+    func testGenericCoverDoesNotLeakIntoWindowSurface() {
+        var config = LyricsConfiguration()
+        config.coverBlurGenericMode = true
+        config.coverBlurRenderLayer = .highlight
+        config.surface = .window
+        XCTAssertFalse(config.usesCoverBlurCompositing)
+        XCTAssertEqual(config.effectiveRenderLayer,.full)
+        config.surface = .appleStyle
+        XCTAssertTrue(config.usesCoverBlurCompositing)
+        XCTAssertEqual(config.effectiveRenderLayer,.highlight)
+    }
+
+    @MainActor func testNoPerFrameTextLayoutAndBoundedGlyphCache() throws {
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        view.configuration.cacheBudgetBytes = 1024*1024
+        try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='8s'><span begin='1s' end='8s'>天空 👩🏽‍🚀 é ffi</span></p></div></body></tt>".utf8),playing:true,hostTime:0)
+        let count = view.lastFrame!.layoutCount
+        for i in 0...600 { let frame = view.render(at:Double(i)/120); XCTAssertEqual(frame.layoutCount,count); XCTAssertLessThanOrEqual(frame.glyphCacheBytes,1024*1024) }
+    }
+
+    func testWrappedLinesNeverStartWithLeadingWhitespace() {
+        let rawWords = [
+            ("If ", 1.0, 1.3), ("you ", 1.3, 1.6), ("draw ", 1.6, 2.0),
+            ("that ", 2.0, 2.4), ("line, ", 2.4, 2.8), ("bae, ", 2.8, 3.2),
+            ("I ", 3.2, 3.4), ("hope ", 3.4, 3.8), ("you ", 3.8, 4.1),
+            ("know ", 4.1, 4.5), ("I'm ", 4.5, 4.8), ("crossing ", 4.8, 5.3),
+            ("it", 5.3, 5.6)
+        ]
+        let words = rawWords.enumerated().map { i, item in
+            LyricWord(id: "w-\(i)", text: item.0, range: .init(item.1, item.2))
+        }
+        let line = LyricLine(id: "line", range: .init(1.0, 5.6), words: words, isWordTimed: true)
+        let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
+        var config = LyricsConfiguration()
+        config.fontSize = 28
+        // Using a narrow width of 240 forces multiple line wraps, mirroring the user-reported view
+        let layout = TextLayoutEngine().group(group, width: 240, config: config, dynamic: true, hasDuet: false).main
+        XCTAssertGreaterThan(layout.words.count, 0)
+
+        // Group placements by their line row (distinct Y origins)
+        let rows = Dictionary(grouping: layout.words, by: { round($0.rect.origin.y * 10) / 10 })
+        XCTAssertGreaterThan(rows.count, 1, "The narrow width must trigger multiple wrapped rows")
+
+        for (_, rowWords) in rows {
+            let sorted = rowWords.sorted { $0.rect.origin.x < $1.rect.origin.x }
+            guard let firstWord = sorted.first else { continue }
+            // The first word on each row must start exactly at x = 0 (no leading whitespace offset)
+            XCTAssertEqual(firstWord.rect.origin.x, 0, accuracy: 0.001, "First word in a wrapped row must start at 0, got \(firstWord.rect.origin.x) for '\(firstWord.atom.word.text)'")
+            let firstPieceText = firstWord.pieces.first?.text ?? ""
+            XCTAssertFalse(firstPieceText.hasPrefix(" "), "First glyph piece must not be or start with a space")
+        }
+    }
+
+    private func romanizationTTML(_ romanSpans: [(String, String, String)]) -> String {
+        let spans = romanSpans.map {
+            "<span begin=\"\($0.1)\" end=\"\($0.2)\" xmlns=\"http://www.w3.org/ns/ttml\">\($0.0)</span>"
+        }.joined(separator: " ")
+        return """
+        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word" xml:lang="zh-Hant"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><transliterations><transliteration xml:lang="zh-Latn-pinyin"><text for="L1">\(spans)</text></transliteration></transliterations></iTunesMetadata></metadata></head><body><div><p begin="1.000" end="2.600" itunes:key="L1"><span begin="1.000" end="1.300">好</span><span begin="1.300" end="1.900">險</span><span begin="2.100" end="2.600">這個</span></p></div></body></tt>
+        """
+    }
+
+    /// Romanization pieces are the ones set in the half-size face.
+    private func romanText(_ placement: WordPlacement) -> String {
+        placement.pieces.filter { Double(CTFontGetSize($0.font)) < placement.fontSize*0.75 }.map(\.text).joined()
+    }
+
+    private func layoutLine(_ ttml: String, trackOffset: Double = 0, width: Double = 760, showRomanization: Bool = true) throws -> LineTextLayout {
+        let document = try TTMLDecoder().decode(Data(ttml.utf8))
+        var config = LyricsConfiguration()
+        config.timing.trackOffset = trackOffset
+        config.showRomanization = showRomanization
+        let group = try XCTUnwrap(TimingPolicy.prepare(document, config).first)
+        return TextLayoutEngine().group(group, width: width, config: config, dynamic: true, hasDuet: false).main
+    }
+
+    private func romanizationByWord(_ ttml: String, trackOffset: Double) throws -> [String: String] {
+        var result: [String: String] = [:]
+        for placement in try layoutLine(ttml, trackOffset: trackOffset).words {
+            result[placement.atom.word.text, default: ""] += romanText(placement)
+        }
+        return result
+    }
+
+    func testRomanizationSyllablesStayOnTheirWordsUnderTimingOffset() throws {
+        let ttml = romanizationTTML([("hao", "1.000", "1.300"), ("xian", "1.300", "1.900"), ("zhe ge", "2.100", "2.600")])
+        for offset in [0, -0.3, 0.4] {
+            let roman = try romanizationByWord(ttml, trackOffset: offset)
+            XCTAssertEqual(roman["好"], "hao", "offset \(offset)")
+            XCTAssertEqual(roman["險"], "xian", "offset \(offset)")
+            // Each syllable of a multi-character word sits under its own character.
+            XCTAssertEqual(roman["這"], "zhe", "offset \(offset)")
+            XCTAssertEqual(roman["個"], "ge", "offset \(offset)")
+        }
+    }
+
+    func testTimeMatchedRomanizationFollowsTimingOffset() throws {
+        // Unequal span counts fall back to time pairing, which must use the
+        // same shifted clock as the main words.
+        let ttml = romanizationTTML([("hao", "1.000", "1.300"), ("xian", "1.300", "1.900")])
+        let roman = try romanizationByWord(ttml, trackOffset: -0.3)
+        XCTAssertEqual(roman["好"], "hao")
+        XCTAssertEqual(roman["險"], "xian")
+        XCTAssertEqual(roman["這"] ?? "", "")
+    }
+
+    private let longWordTTML = """
+    <tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word" xml:lang="zh-Hant"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><transliterations><transliteration xml:lang="zh-Latn-pinyin"><text for="L1"><span begin="57.070" end="59.260" xmlns="http://www.w3.org/ns/ttml">duo shao de lei shui dou mei ban</span> <span begin="59.260" end="59.653" xmlns="http://www.w3.org/ns/ttml">fa</span> <span begin="59.891" end="62.038" xmlns="http://www.w3.org/ns/ttml">ba wo bian cheng</span> <span begin="62.038" end="63.627" xmlns="http://www.w3.org/ns/ttml">ni</span></text></transliteration></transliterations></iTunesMetadata></metadata></head><body><div><p begin="57.070" end="63.627" itunes:key="L1"><span begin="57.070" end="59.260">多少的淚水都沒辦</span><span begin="59.260" end="59.653">法</span><span begin="59.891" end="62.038">把我變成</span><span begin="62.038" end="63.627">你</span></p></div></body></tt>
+    """
+
+    func testLongRomanizedWordWrapsAndKeepsEverySyllable() throws {
+        // A narrow column forces the eight-character word to wrap. Every
+        // syllable must survive, in order, and each row must start flush left
+        // with its romanization starting under its first glyph.
+        let layout = try layoutLine(longWordTTML, width: 300)
+        let rows = Dictionary(grouping: layout.words) { ($0.rect.minY*10).rounded()/10 }
+        XCTAssertGreaterThan(rows.count, 1)
+        var syllables: [String] = []
+        for key in rows.keys.sorted() {
+            let row = rows[key]!.sorted { $0.rect.minX < $1.rect.minX }
+            XCTAssertEqual(row[0].rect.minX, 0, accuracy: 0.001)
+            let first = row[0]
+            if let roman = first.pieces.first(where: { Double(CTFontGetSize($0.font)) < first.fontSize*0.75 }) {
+                XCTAssertEqual(roman.origin.x, first.pieces[0].origin.x, accuracy: 0.001)
+            }
+            syllables += row.map(romanText).filter { !$0.isEmpty }
+        }
+        XCTAssertEqual(syllables.joined(separator: " "), "duo shao de lei shui dou mei ban fa ba wo bian cheng ni")
+    }
+
+    func testEachSyllableStartsUnderItsOwnCharacter() throws {
+        // Apple sidecars often author one span over several characters, and
+        // sometimes over a space ("歡 什麼都不"). Every syllable must still
+        // start under its own glyph, and no two syllables may touch.
+        let ttml = """
+        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word" xml:lang="zh-Hant"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><transliterations><transliteration xml:lang="zh-Latn-pinyin"><text for="L1"><span begin="1.000" end="1.600" xmlns="http://www.w3.org/ns/ttml">ni xi</span> <span begin="1.600" end="3.000" xmlns="http://www.w3.org/ns/ttml">huan shen me dou bu</span> <span begin="3.000" end="3.500" xmlns="http://www.w3.org/ns/ttml">shuo</span></text></transliteration></transliterations></iTunesMetadata></metadata></head><body><div><p begin="1.000" end="3.500" itunes:key="L1"><span begin="1.000" end="1.600">你喜</span><span begin="1.600" end="3.000">歡 什麼都不</span><span begin="3.000" end="3.500">說</span></p></div></body></tt>
+        """
+        let layout = try layoutLine(ttml)
+        var syllables: [String] = []
+        var previousEnd = -Double.infinity
+        for placement in layout.words.sorted(by: { $0.rect.minX < $1.rect.minX }) {
+            let small = placement.pieces.filter { Double(CTFontGetSize($0.font)) < placement.fontSize*0.75 }
+            guard let first = small.first else { continue }
+            let glyph = try XCTUnwrap(placement.pieces.first)
+            XCTAssertEqual(first.origin.x, glyph.origin.x, accuracy: 0.001, placement.atom.word.text)
+            let start = placement.rect.minX + first.origin.x
+            XCTAssertGreaterThan(start, previousEnd, placement.atom.word.text)
+            previousEnd = placement.rect.minX + (small.map { $0.origin.x+$0.width }.max() ?? 0)
+            syllables.append(small.map(\.text).joined())
+        }
+        XCTAssertEqual(syllables, ["ni", "xi", "huan", "shen", "me", "dou", "bu", "shuo"])
+    }
+
+    func testRomanizationKeepsTheLyricsOwnCharacters() throws {
+        // The lyric is cut the same way with or without romanization, so
+        // switching it can move words but never re-split them.
+        let on = try layoutLine(longWordTTML, showRomanization: true).words.map(\.atom.word.id)
+        let off = try layoutLine(longWordTTML, showRomanization: false).words.map(\.atom.word.id)
+        XCTAssertEqual(on, off)
+    }
+}

@@ -28,10 +28,9 @@ final class MelismaLyricsModel: ObservableObject {
     /// 而不是瞬间平移。只对点击生效，拖动进度条仍是 `.immediate`。
     private var cascadeSeekPending = false
     private var cascadeSeekDeadline = ContinuousClock.now
-    /// 点歌词后的 seek 缓冲窗口。这段时间按「播放意图」算，别让渲染器
-    /// 收到一帧暂停态：那会把刚起跳的 cascade 和逐字一起定住，恢复时
-    /// 再冲一下，就是点完一抽一抽的观感（MeloX 同样保持 playing）。
-    private var lyricTapSeekUntil = ContinuousClock.now
+    /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
+    private var visibleAlignHeight: CGFloat = 0
+    private var chromeIsHidden = false
     /// 最近一次 reload 的输入，自愈重装时原样重放。
     private var lastReloadInputs: (lyrics: ParsedLyrics?, ttml: TTMLPresentation?, duration: TimeInterval)?
     private var installedDuration: TimeInterval = -1
@@ -46,12 +45,9 @@ final class MelismaLyricsModel: ObservableObject {
     /// 上一次装载的是哪首歌。切歌时 currentTrack 与 lyrics 会各自发布一次，
     /// 两次都走 reload 会让同一份文档装两遍，旧图层叠在新图层下面就是鬼影。
     private var installedTrackKey: String?
-    /// 长歌词降级档：行数一多，弹簧滚动每帧都要烘焙模糊位图，
-    /// 主线程直接顶到帧预算。开着混音引擎时更明显。
+    /// 长歌词降级档：行数一多，滚动时每帧烘焙模糊位图会把主线程顶满。
     private var heavyDocument = false
-    /// 混音引擎的显示时钟。双 deck 引擎的位置要走音频队列同步取，
-    /// 心跳里每 0.2 秒读一次会卡主线程，队列忙时还会拿到上一拍的镜像值，
-    /// 歌词就忽前忽后。这里改用引擎已经发布到主线程的 `progress` 外推。
+    /// 混音引擎的显示时钟（只用主线程上已发布的 `progress` 外推）。
     private var autoMixClock = AutoMixLyricsClock()
     private var autoMixClockAnchored = false
 
@@ -83,7 +79,6 @@ final class MelismaLyricsModel: ObservableObject {
                 self.onLyricTap?()
                 self.cascadeSeekPending = true
                 self.cascadeSeekDeadline = ContinuousClock.now + .seconds(2)
-                self.lyricTapSeekUntil = ContinuousClock.now + .milliseconds(1500)
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
                 // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
                 self.onSeek?(time - self.installedTTMLShift)
@@ -109,9 +104,10 @@ final class MelismaLyricsModel: ObservableObject {
         // 三个点的间奏指示器默认只有正文的 1.15 倍，实机上太小、
         // 几乎看不出那里是「等一拍」。
         config.interludeDotScale = 1.9
-        // 间奏点只在两行之间占一个槽位，不接管焦点，也不把滚动中心
-        // 挪到三个点上。
-        config.motion.focusInterludeSlot = false
+        // 恢复 MelismaKit 原版：间奏点只在两行之间占一个槽位，不接管焦点，
+        // 也不把滚动中心挪到三个点上。之前「间奏即焦点」那次改动会让整页
+        // 在间奏时多滚一段，已按原版行为撤回。
+        config.interludeTakesFocus = false
         config.palette.mainActive = .white
         config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
         config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.45)
@@ -124,15 +120,6 @@ final class MelismaLyricsModel: ObservableObject {
         // 未播放行跟着原文一起压暗，不会反过来比原文更亮。
         config.palette.translation = LyricsColor(1, 1, 1, alpha: 0.3)
         config.palette.lineTimingSubInactive = LyricsColor(1, 1, 1, alpha: 0.3)
-        // 播放器喂进来的是真实媒体时间，渲染器不要再自己提前 0.6 秒
-        //（`leadIn` 默认值）：那会让逐字和整行都跑在人声前面。
-        // MeloX 在 iOS 上同样关掉这一层。
-        config.timing.enabled = false
-        // 两句之间的短呼吸（≤1.8 秒）直接把上一行的活跃区间接到下一行，
-        // 不在换句前原地缩小/模糊一下再滚走——那就是「一顿一顿」的来源。
-        config.timing.bridgeShortGap = 1.8
-        // 非当前行整体再压一点，配合 `.plusLighter` 的亮度。
-        config.inactiveRowOpacity = 0.90
         config.motion.blurRadius = 1.0
         config.motion.maximumBlurRadius = 2.0
         // 换句时渲染器会把刚被换下的那一行「补扫」到行尾，补扫期间它仍按
@@ -140,9 +127,10 @@ final class MelismaLyricsModel: ObservableObject {
         // 一帧量级，让它直接淡出，不再闪白。
         config.motion.catchUpMinimum = 0.02
         config.motion.catchUpMaximum = 0.06
-        // 0.5.x 的模糊是四档渐进阶梯，过渡抱够时间才能看到中间态；
-        // 0.4 时代「直接跳变」的鬼影问题已经由新的烘焙管线解决。
-        config.motion.blurTransition = 0.40
+        // 模糊行是烘焙位图，iOS 上每帧只烘一行。半径如果按 0.2 秒渐变，
+        // 换句时几行会连续重烘、旧位图又以 0.2 秒淡出——两层叠在一起就是
+        // 偶发的鬼影。直接跳到目标半径，每行一次烘完，不留中间态。
+        config.motion.blurTransition = 0
         // 0 = 跟随屏幕刷新率（ProMotion 120Hz 跑满，普通屏 60）。
         // Info.plist 里的 CADisableMinimumFrameDurationOnPhone 已打开，
         // 系统才会把帧率上限放开到 120。
@@ -159,9 +147,8 @@ final class MelismaLyricsModel: ObservableObject {
         baseConfiguration = config
         lyricsView.configuration = config
         lyricsView.automaticDisplayUpdates = true
-        lyricsView.onUserScroll = { [weak self] event in
-            guard event.phase == .changed else { return }
-            self?.onUserScroll?(CGFloat(event.delta))
+        lyricsView.onUserScrollDelta = { [weak self] delta in
+            self?.onUserScroll?(delta)
         }
         relaxHorizontalDrag()
         observeAppearance()
@@ -187,14 +174,10 @@ final class MelismaLyricsModel: ObservableObject {
     private func applyAppearance() {
         // 双保险：compact 不接管外观设置。
         guard !compact else { return }
-        let config = configuration(lineTimingOnly: lineTimingOnly)
-        // 配置没变就别重设：`configuration` 的 didSet 会触发整页重排。
-        if lyricsView.configuration != config {
-            lyricsView.configuration = config
-        }
+        lyricsView.configuration = configuration(lineTimingOnly: lineTimingOnly)
         // 左右位置这类只改几何的配置，didSet 里的脏检查一旦漏字段就
-        // 完全没反应；这里再排一次版，拖动必须立刻可见。
-        lyricsView.setNeedsLayout()
+        // 完全没反应；这里再强制排一次，拖动必须立刻可见。
+        lyricsView.refreshLayout()
     }
 
     /// 当前字号 / 字重 + 指定的高亮模式。外观设置和歌词本体都会重建
@@ -205,7 +188,11 @@ final class MelismaLyricsModel: ObservableObject {
             let settings = SettingsManager.shared
             config.fontSize = settings.lyricsFontSize
             config.fontWeight = settings.lyricsFontWeight
-            // 正在唱的那一行落在屏幕多高。
+            // 对唱左右两列各自贴边；默认 20pt，正好落在顶部操作按钮的
+            // 安全边距下面。普通歌词不吃这两个值。
+            config.duetLeftInset = settings.duetLeftInset
+            config.duetRightInset = settings.duetRightInset
+            // 正在唱的那一行落在屏幕多高；控制栏收起时会按高度比反算。
             config.alignPosition = settings.lyricsFocusPosition
             config.showTranslation = settings.showLyricsTranslation
             // 这一页以前固定开着罗马音 / 注音，设置页的「日文歌词读音」
@@ -227,7 +214,6 @@ final class MelismaLyricsModel: ObservableObject {
             config.renderScale = 0.95
         }
         if lineTimingOnly {
-            // 整行歌词每行都是宽文本，模糊烘焙更贵，半径再收一点。
             config.motion.blurRadius = min(config.motion.blurRadius, 0.7)
             config.motion.maximumBlurRadius = min(config.motion.maximumBlurRadius, 1.4)
         }
@@ -322,14 +308,20 @@ final class MelismaLyricsModel: ObservableObject {
             reload(last.lyrics, ttml: last.ttml, duration: last.duration, force: true)
             return
         }
+        // 控制栏可见期间持续记录视图高度；隐藏后冻结在最后值。
+        // 渲染器拿它当焦点参考高度，视口变高焦点也钉在原像素上。
+        if !chromeIsHidden {
+            let height = lyricsView.bounds.height
+            if height > 1 { visibleAlignHeight = height }
+        }
+        lyricsView.focusReferenceHeight = visibleAlignHeight
         let now = ContinuousClock.now
         // TTML 与基准版本整体差一个前奏时，文档时间 = 播放时间 + 偏移。
         // 平台逐字歌词的偏移恒为 0，这条路径和以前完全一致。
         //
         // 混音引擎不能每拍去读 `livePlaybackTime`：那要从音频队列同步取，
-        // 队列忙时会等主线程（就是混音时整页掉帧的原因），返回的还可能是
-        // 上一拍的镜像值，歌词就忽前忽后。改用引擎已经发布到主线程的
-        // `progress` 外推。
+        // 队列忙时会等主线程（混音时整页掉帧的来源），返回的还可能是旧
+        // 镜像值。改用引擎已经发布到主线程的 `progress` 外推。
         let time: TimeInterval
         if player.isAutoMixEngaged {
             time = autoMixDisplayTime(player) + installedTTMLShift
@@ -341,8 +333,7 @@ final class MelismaLyricsModel: ObservableObject {
             lastAdvanceAt = now
         }
         let stalled = player.isPlaying && (now - lastAdvanceAt) > .milliseconds(500)
-        let playing = (player.isAudiblyPlaying
-            || (player.isPlaying && now < lyricTapSeekUntil)) && !stalled
+        let playing = player.isAudiblyPlaying && !stalled
 
         // 渲染器内部时钟一旦被某次暂停/缓冲采样锚在旧位置，只靠
         // synchronize 的「差值 > 0.5 秒才当 seek」判断不一定能拉回来：
@@ -353,10 +344,8 @@ final class MelismaLyricsModel: ObservableObject {
             cascadeSeekPending = false
         }
         // 点击后的跳变门槛放低：相邻两句常常只差零点几秒，用 1 秒的
-        // 阈值会漏掉，点完还是硬切。渲染时间取上一帧的时间轴位置
-        //（0.5.x 不再暴露 currentMediaTime）。
-        let shown = lyricsView.lastFrame?.timeline.time ?? time
-        let drift = abs(time - shown)
+        // 阈值会漏掉，点完还是硬切。
+        let drift = abs(time - lyricsView.currentMediaTime)
         if lyricsView.isFollowing, drift > (cascadeSeekPending ? 0.2 : 1.0) {
             let motion: LyricsSeekMotion = cascadeSeekPending ? .cascade : .immediate
             cascadeSeekPending = false
@@ -372,9 +361,8 @@ final class MelismaLyricsModel: ObservableObject {
         }
     }
 
-    /// 混音引擎的显示时间：引擎每 0.2 秒把位置发布到主线程的 `progress`，
-    /// 这里只做外推，不再回音频队列取数。节奏与 MeloX 的
-    /// `PlaybackTimelineClock` 一致，没有额外的 seek 保持窗口。
+    /// 混音引擎的显示时间：只用主线程上已发布的 `progress` 外推，
+    /// 不回音频队列取数（那是混音时整页卡顿的来源）。
     private func autoMixDisplayTime(_ player: PlayerService) -> TimeInterval {
         let measured = player.clock.progress
         let playing = player.isAudiblyPlaying
@@ -390,42 +378,21 @@ final class MelismaLyricsModel: ObservableObject {
         return autoMixClock.position(at: host, duration: duration)
     }
 
-    /// 歌词视图进入 window / 重新可见：补一次装载或同步并主动画一帧。
-    /// 「切歌没歌词，滑到评论页再滑回来才有」就是这条路径漏了。
-    func hostDidAppear() {
-        guard lyricsView.window != nil else { return }
-        let size = lyricsView.bounds.size
-        guard size.width > 0, size.height > 0 else { return }
-        lyricsView.setNeedsLayout()
-        if lyricsView.document?.groups.isEmpty != false, let last = lastReloadInputs {
-            installedLyrics = nil
-            installedTTML = nil
-            installedTrackKey = nil
-            reload(last.lyrics, ttml: last.ttml, duration: last.duration, force: true)
-        } else {
-            push(PlayerService.shared)
-        }
-        _ = lyricsView.render(at: CACurrentMediaTime())
-    }
-
-    /// 视图尺寸变化（分页器落位、控制栏收放）：只重排，不抢渲染。
-    /// 控制栏收放动画每一帧都会改一次高度，这里如果每帧都 refresh+render，
-    /// 整页就会在动画期间掉帧；真正的重绘交给渲染器自己的 layoutSubviews。
-    func hostLayoutChanged() {
-        guard lyricsView.window != nil else { return }
-        guard lyricsView.document?.groups.isEmpty == false else { return }
-        guard lyricsView.bounds.height > 1 else { return }
-        lyricsView.setNeedsLayout()
-    }
-
     func unbind() {
         cancellables.removeAll()
         heartbeat?.invalidate()
         heartbeat = nil
     }
 
-    /// 控制栏收起/展开后焦点位置按新视口比例重算。
+    /// 换歌前的硬重置：把渲染器里的旧图层、旧位图缓存全部丢掉。
+    /// `clear` 只拆图层，烘焙缓存还在；同一块区域复用缓存时，上一首的
+    /// 高亮残影会跟着新歌词一起浮上来——也就是换歌时那一下「鬼影」。
+    /// 控制栏收起后歌词区会变高，按比例把 alignPosition 反算，
+    /// 让正在唱的那句停在收起前的同一绝对高度。
     func setChromeHidden(_ hidden: Bool) {
+        chromeIsHidden = hidden
+        // visibleAlignHeight 不清零：它恒等于「最近一次控制栏可见时的
+        // 视口高度」，显示/隐藏两个状态都用它做焦点参考，位置不漂。
         if !hidden { applyAppearance() }
     }
 
@@ -514,7 +481,7 @@ final class MelismaLyricsModel: ObservableObject {
         // 已经把它设成 0 或恢复点），不能用 livePlaybackTime——那一刻
         // AVPlayer 往往还停在上一首，把新歌词装到旧时间轴上。
         let fresh = trackChanged || wasEmpty
-        // 换歌后混音显示时钟要重新锚到新曲的位置，别沿用上一首的锚点。
+        // 换歌后混音显示时钟要重新锚到新曲的位置。
         if fresh { autoMixClockAnchored = false }
         let ttmlShift = ttml?.shift ?? 0
         let base: TimeInterval = fresh
@@ -539,17 +506,13 @@ final class MelismaLyricsModel: ObservableObject {
         // 逐字标记——两者时间轴粒度不一定一样。
         let wantsLineTiming = ttml.map { !$0.document.isWordTimed }
             ?? !(lyrics?.hasWordTiming ?? false)
-        // 长歌词降级档：行数一多，滚动时每帧烘焙模糊位图会把主线程顶满，
-        // 表现就是整页掉帧、控制栏收放也卡。压缩预渲染范围、降一点
-        // 渲染分辨率并放大位图缓存。
+        // 长歌词降级：压缩预渲染范围、降一点渲染分辨率、放大位图缓存，
+        // 避免滚动时每帧烘焙模糊把主线程顶满。
         let heavy = (ttml?.document.groups.count ?? lyrics?.lines.count ?? 0) > 60
         if wantsLineTiming != lineTimingOnly || heavy != heavyDocument {
             lineTimingOnly = wantsLineTiming
             heavyDocument = heavy
-            let config = configuration(lineTimingOnly: wantsLineTiming)
-            if lyricsView.configuration != config {
-                lyricsView.configuration = config
-            }
+            lyricsView.configuration = configuration(lineTimingOnly: wantsLineTiming)
         }
 
         // 换歌/换歌词时先清掉旧文档。install 只是换数据源，上一层已经
@@ -586,6 +549,7 @@ final class MelismaLyricsModel: ObservableObject {
             // 回来才有」。这里主动排一次，再强制下一帧重排，双保险。
             lyricsView.setNeedsLayout()
             lyricsView.layoutIfNeeded()
+            lyricsView.refreshLayout()
         }
     }
 
@@ -724,20 +688,12 @@ struct MelismaLyricsSurface: View {
     var active: Bool = true
 
     var body: some View {
-        MelismaLyricsHost(
-            view: model.lyricsView,
-            onUpdate: { [model] _ in
-                // 不能同步装：updateUIView 在 SwiftUI 的布局过程里，install
-                // 会同步做布局+渲染，重入布局会直接把界面卡死。挪到本轮
-                // 更新结束后再装（reload 内部判重）。
-                Task { @MainActor in
-                    model.reload(player.lyrics, ttml: player.lyricTTML,
-                                 duration: player.duration)
-                }
-            },
-            onAppear: { [model] in model.hostDidAppear() },
-            onLayout: { [model] in model.hostLayoutChanged() }
-        )
+        MelismaKitViewRepresentable(view: model.lyricsView) { [model] _ in
+            // SwiftUI 刷新必达：player 的歌/词/TTML 任一变化都会让本视图
+            // 重算并走到这里。装载不再依赖订阅链的时序，哪一环漏了也能
+            // 在下一拍补上（reload 内部判重，重复调用无副作用）。
+            model.reload(player.lyrics, ttml: player.lyricTTML, duration: player.duration)
+        }
             .background(Color.clear)
             .mask {
                 if edgeFade {
@@ -808,60 +764,8 @@ struct MelismaLyricsSurface: View {
 
 }
 
-/// 把 `LyricsView` 放进一个带生命周期的容器。
-///
-/// 分页器把歌词页滑走再滑回来、播放页重新出现时，`didMoveToWindow` /
-/// `layoutSubviews` 是唯一必然发生的信号；只靠 SwiftUI 的 onAppear 与
-/// 心跳，装进去的文档可能一直没人画——用户看到的就是「切歌没歌词，
-/// 去评论区滑一下再回来才有」。
-private struct MelismaLyricsHost: UIViewRepresentable {
-    let view: LyricsView
-    let onUpdate: (LyricsView) -> Void
-    let onAppear: () -> Void
-    let onLayout: () -> Void
-
-    func makeUIView(context: Context) -> Container {
-        let container = Container()
-        container.backgroundColor = .clear
-        container.clipsToBounds = true
-        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        container.addSubview(view)
-        return container
-    }
-
-    func updateUIView(_ container: Container, context: Context) {
-        container.onAppear = onAppear
-        container.onLayout = onLayout
-        if view.superview !== container {
-            container.addSubview(view)
-        }
-        view.frame = container.bounds
-        onUpdate(view)
-    }
-
-    final class Container: UIView {
-        var onAppear: (() -> Void)?
-        var onLayout: (() -> Void)?
-        private var lastSize = CGSize.zero
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            guard window != nil else { return }
-            onAppear?()
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            subviews.first?.frame = bounds
-            guard bounds.size != lastSize else { return }
-            lastSize = bounds.size
-            onLayout?()
-        }
-    }
-}
-
 /// 混音引擎的显示时钟（MeloX `PlaybackTimelineClock` 同款）。
-/// 引擎把位置发布成 0.2 秒一拍的粗采样，这里按死区 / 单向修正磨平，
+/// 引擎每 0.2 秒把位置发布到主线程，这里按死区 / 单向修正磨平，
 /// 保证喂给渲染器的时间连续、不倒退。
 private struct AutoMixLyricsClock {
     private var anchorMedia: TimeInterval = 0

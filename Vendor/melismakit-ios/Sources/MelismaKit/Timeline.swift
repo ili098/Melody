@@ -24,8 +24,12 @@ struct LyricsTimeline {
     let profile: LyricsProfile
     let interludes: [LyricInterlude]
     let preserveParallelHighlight: Bool
-    init(bounds: [LyricRange], profile: LyricsProfile, preserveParallelHighlight: Bool = true) {
+    /// 间奏（三个点）是否作为「正在播放的行」：开启后间奏期间上一句退暗、
+    /// 焦点挪到间奏下方，三个点成为唯一以激活色亮着的内容。
+    let interludeTakesFocus: Bool
+    init(bounds: [LyricRange], profile: LyricsProfile, preserveParallelHighlight: Bool = true, interludeTakesFocus: Bool = false) {
         self.bounds = bounds; self.profile = profile; self.preserveParallelHighlight = preserveParallelHighlight
+        self.interludeTakesFocus = interludeTakesFocus
         var end = 0.0, gaps: [LyricInterlude] = []
         for i in bounds.indices {
             let gapEnd = max(end,bounds[i].start-(profile == .currentPlayer ? 0.25 : 0))
@@ -68,6 +72,12 @@ struct LyricsTimeline {
             snapshot.highlighted.removeAll()
         }
         if profile == .upstream && ((snapshot.interlude != nil && hot.isEmpty) || snapshot.endOfSong) { snapshot.highlighted.removeAll() }
+        // 间奏即当前行：上一句不再保持高亮，焦点挪到间奏之后的行——
+        // 三个点贴在它的上方，滚动中心与「正在播放」的内容保持一致。
+        if interludeTakesFocus, let gap = snapshot.interlude, hot.isEmpty {
+            snapshot.highlighted.removeAll()
+            snapshot.focus = min(gap.anchor+1, bounds.count-1)
+        }
         if snapshot.endOfSong && snapshot.highlighted.isEmpty {
             snapshot.focus = hasBottom ? bounds.count : max(0,bounds.count-1)
         }
@@ -98,8 +108,8 @@ struct LyricsInteraction {
         // lyric surface, not while the user is still moving over it.
         resumeArmedAt = now
     }
-    mutating func update(now: Double, profile: LyricsProfile, allowAutoResume: Bool = true, resumeDelay: Double? = nil) -> Bool {
-        let delay = resumeDelay ?? (profile == .upstream ? 5.15 : 5.0)
+    mutating func update(now: Double, profile: LyricsProfile, allowAutoResume: Bool = true) -> Bool {
+        let delay = profile == .upstream ? 5.15 : 5.0
         if allowAutoResume && suspended && now-resumeArmedAt >= delay { resume(); return true }; return false
     }
     func dotsHidden(_ time: Double) -> Bool { time-lastWheel < 0.22 }
