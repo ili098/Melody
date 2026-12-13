@@ -28,6 +28,12 @@ final class MelismaLyricsModel: ObservableObject {
     /// 而不是瞬间平移。只对点击生效，拖动进度条仍是 `.immediate`。
     private var cascadeSeekPending = false
     private var cascadeSeekDeadline = ContinuousClock.now
+    /// 点击跳句后：立即起一次 cascade，并在 1.5 秒内只按点击目标外推，
+    /// 忽略 seek 落定前报回的旧位置——否则那一帧会把渲染器拉回上一句，
+    /// 弹簧被打断，逐字重扫。
+    private var lyricTapTarget: TimeInterval = 0
+    private var lyricTapHost: CFTimeInterval = 0
+    private var lyricTapHoldUntil = ContinuousClock.now
     /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
     private var visibleAlignHeight: CGFloat = 0
     private var chromeIsHidden = false
@@ -77,6 +83,18 @@ final class MelismaLyricsModel: ObservableObject {
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
                 // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
                 self.onSeek?(time - self.installedTTMLShift)
+                // 不管偏差多小都起一次 cascade，保证弹簧一定出现；
+                // 随后的旧位置采样由 lyricTapHold 挡住。
+                let target = max(0, time)
+                self.cascadeSeekPending = false
+                self.lyricTapTarget = target
+                self.lyricTapHost = CACurrentMediaTime()
+                self.lyricTapHoldUntil = .now + .milliseconds(1500)
+                _ = self.lyricsView.synchronize(
+                    time: target,
+                    playing: PlayerService.shared.isPlaying,
+                    seek: true,
+                    motion: .cascade)
             }
         }
     }
@@ -299,7 +317,11 @@ final class MelismaLyricsModel: ObservableObject {
         let now = ContinuousClock.now
         // TTML 与基准版本整体差一个前奏时，文档时间 = 播放时间 + 偏移。
         // 平台逐字歌词的偏移恒为 0，这条路径和以前完全一致。
-        let time = player.livePlaybackTime + installedTTMLShift
+        var time = player.livePlaybackTime + installedTTMLShift
+        if now < lyricTapHoldUntil {
+            time = lyricTapTarget
+                + (CACurrentMediaTime() - lyricTapHost) * (player.isPlaying ? 1 : 0)
+        }
         if abs(time - lastPushedTime) > 0.01 {
             lastPushedTime = time
             lastAdvanceAt = now
@@ -318,7 +340,8 @@ final class MelismaLyricsModel: ObservableObject {
         // 点击后的跳变门槛放低：相邻两句常常只差零点几秒，用 1 秒的
         // 阈值会漏掉，点完还是硬切。
         let drift = abs(time - lyricsView.currentMediaTime)
-        if lyricsView.isFollowing, drift > (cascadeSeekPending ? 0.2 : 1.0) {
+        if now >= lyricTapHoldUntil,
+           lyricsView.isFollowing, drift > (cascadeSeekPending ? 0.2 : 1.0) {
             let motion: LyricsSeekMotion = cascadeSeekPending ? .cascade : .immediate
             cascadeSeekPending = false
             _ = lyricsView.synchronize(
