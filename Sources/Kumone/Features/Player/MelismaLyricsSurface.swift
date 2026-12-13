@@ -378,6 +378,33 @@ final class MelismaLyricsModel: ObservableObject {
         return autoMixClock.position(at: host, duration: duration)
     }
 
+    /// 歌词视图进入 window / 重新可见：补一次装载或同步并主动画一帧。
+    /// 「切歌没歌词，滑到评论页再滑回来才有」就是这条路径漏了。
+    func hostDidAppear() {
+        guard lyricsView.window != nil else { return }
+        let size = lyricsView.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        lyricsView.setNeedsLayout()
+        if lyricsView.document?.groups.isEmpty != false, let last = lastReloadInputs {
+            installedLyrics = nil
+            installedTTML = nil
+            installedTrackKey = nil
+            reload(last.lyrics, ttml: last.ttml, duration: last.duration, force: true)
+        } else {
+            push(PlayerService.shared)
+        }
+        _ = lyricsView.render(at: CACurrentMediaTime())
+    }
+
+    /// 视图尺寸变化（分页器落位、控制栏收放）：只排一次版，重绘交给
+    /// 渲染器自己的 layoutSubviews，避免动画期间每帧重排。
+    func hostLayoutChanged() {
+        guard lyricsView.window != nil else { return }
+        guard lyricsView.document?.groups.isEmpty == false else { return }
+        guard lyricsView.bounds.height > 1 else { return }
+        lyricsView.setNeedsLayout()
+    }
+
     func unbind() {
         cancellables.removeAll()
         heartbeat?.invalidate()
@@ -688,12 +715,20 @@ struct MelismaLyricsSurface: View {
     var active: Bool = true
 
     var body: some View {
-        MelismaKitViewRepresentable(view: model.lyricsView) { [model] _ in
-            // SwiftUI 刷新必达：player 的歌/词/TTML 任一变化都会让本视图
-            // 重算并走到这里。装载不再依赖订阅链的时序，哪一环漏了也能
-            // 在下一拍补上（reload 内部判重，重复调用无副作用）。
-            model.reload(player.lyrics, ttml: player.lyricTTML, duration: player.duration)
-        }
+        MelismaLyricsHost(
+            view: model.lyricsView,
+            onUpdate: { [model] _ in
+                // 不能同步装：updateUIView 在 SwiftUI 的布局过程里，install
+                // 会同步做布局+渲染，重入布局会直接把界面卡死。挪到本轮
+                // 更新结束后再装（reload 内部判重）。
+                Task { @MainActor in
+                    model.reload(player.lyrics, ttml: player.lyricTTML,
+                                 duration: player.duration)
+                }
+            },
+            onAppear: { [model] in model.hostDidAppear() },
+            onLayout: { [model] in model.hostLayoutChanged() }
+        )
             .background(Color.clear)
             .mask {
                 if edgeFade {
@@ -762,6 +797,56 @@ struct MelismaLyricsSurface: View {
             }
     }
 
+}
+
+/// 把 `LyricsView` 放进一个带生命周期的容器。
+///
+/// 分页器把歌词页滑走再滑回来、播放页重新出现时，`didMoveToWindow` /
+/// `layoutSubviews` 是唯一必然发生的信号；装进去的文档才不会被漏画。
+private struct MelismaLyricsHost: UIViewRepresentable {
+    let view: LyricsView
+    let onUpdate: (LyricsView) -> Void
+    let onAppear: () -> Void
+    let onLayout: () -> Void
+
+    func makeUIView(context: Context) -> Container {
+        let container = Container()
+        container.backgroundColor = .clear
+        container.clipsToBounds = true
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(view)
+        return container
+    }
+
+    func updateUIView(_ container: Container, context: Context) {
+        container.onAppear = onAppear
+        container.onLayout = onLayout
+        if view.superview !== container {
+            container.addSubview(view)
+        }
+        view.frame = container.bounds
+        onUpdate(view)
+    }
+
+    final class Container: UIView {
+        var onAppear: (() -> Void)?
+        var onLayout: (() -> Void)?
+        private var lastSize = CGSize.zero
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            onAppear?()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            subviews.first?.frame = bounds
+            guard bounds.size != lastSize else { return }
+            lastSize = bounds.size
+            onLayout?()
+        }
+    }
 }
 
 /// 混音引擎的显示时钟（MeloX `PlaybackTimelineClock` 同款）。
