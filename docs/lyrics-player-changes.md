@@ -183,7 +183,10 @@ MelismaKit.LyricsView（install / synchronize / render）
 
 ---
 
-## 5. 回退方法
+## 5. 应急回退方法（仅排障时手动执行，当前未执行）
+
+> 下面只是以后出问题时的备用操作，不代表这些功能已被回退。
+> 当前代码里流动光影、Apple TTML 都是启用状态。
 
 ```bash
 # 只回退歌词宿主（会丢掉 MeloX 对齐、消毒、降级档）
