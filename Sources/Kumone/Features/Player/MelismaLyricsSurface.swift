@@ -345,10 +345,14 @@ final class MelismaLyricsModel: ObservableObject {
         let drift = abs(time - lyricsView.currentMediaTime)
         if now >= lyricTapHoldUntil,
            lyricsView.isFollowing, drift > (cascadeSeekPending ? 0.2 : 1.0) {
-            let motion: LyricsSeekMotion = cascadeSeekPending ? .cascade : .immediate
+            // 进度条点击/拖动、外设跳转也走 cascade：`.immediate` 会把整页
+            // 硬切到新位置，看起来是「闪一下直接定位」。cascade 让上下两段
+            // 按阅读方向滚过去。跳变后同样立一个短窗口，seek 落定前报回的
+            // 旧位置不会把刚起跳的滚动再拽回去。
             cascadeSeekPending = false
+            lyricTapHoldUntil = .now + .milliseconds(800)
             _ = lyricsView.synchronize(
-                time: time, playing: playing, seek: true, motion: motion)
+                time: time, playing: playing, seek: true, motion: .cascade)
         }
         _ = lyricsView.synchronize(time: time, playing: playing)
         // 暂停状态下渲染器的帧循环不推进：装载/换页后的文档要靠这里
