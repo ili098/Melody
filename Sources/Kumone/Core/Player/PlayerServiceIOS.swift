@@ -216,7 +216,13 @@ final class PlayerService: ObservableObject {
     /// Live playback position straight from the player, for smooth per-frame
     /// karaoke highlighting (the published `progress` is intentionally coarse).
     var livePlaybackTime: TimeInterval {
-        if usesAutoMixEngine { return autoMixBackend?.position ?? progress }
+        if usesAutoMixEngine {
+            // 交接瞬间后端可能短暂 isLoaded=false；此时退回 AVPlayer 的时钟，
+            // 不要退回 0.2 秒粗采样的 progress——那会让歌词整首停住。
+            if let t = autoMixBackend?.position { return t }
+            let t = engine.currentTime().seconds
+            return t.isFinite ? t : progress
+        }
         let t = engine.currentTime().seconds
         return t.isFinite ? t : progress
     }

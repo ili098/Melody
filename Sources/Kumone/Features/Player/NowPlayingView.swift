@@ -3281,6 +3281,12 @@ struct NowPlayingScrubber: View {
                     // 一条比高度还窄的胶囊会画成两头尖的透镜，左端圆角也丢了。
                     Rectangle()
                         .fill(.white.opacity(dragging == nil ? 0.78 : 1))
+                        // splayer-next：混音时给已播放轨道加两层 drop-shadow，
+                        // 0–3pt @0.8 + 0–8pt @0.35，看起来就是进度条在发光。
+                        .shadow(color: player.autoMixTransitioning
+                                ? .white.opacity(0.80) : .clear, radius: 3)
+                        .shadow(color: player.autoMixTransitioning
+                                ? .white.opacity(0.35) : .clear, radius: 8)
                         .frame(width: max(0, width * fraction))
                 }
                 .frame(height: dragging == nil ? 7 : 12)

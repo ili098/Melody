@@ -425,6 +425,9 @@ final class MelismaLyricsModel: ObservableObject {
         ttml: TTMLPresentation? = nil,
         duration: TimeInterval
     ) {
+        guard !isReloading else { return }
+        isReloading = true
+        defer { isReloading = false }
         let verbatim = SettingsManager.shared.verbatimLyrics
         let translation = SettingsManager.shared.showLyricsTranslation
         let rawTTMLKey = Self.ttmlKey(ttml)
@@ -797,10 +800,13 @@ struct MelismaLyricsSurface: View {
         MelismaLyricsHost(
             view: model.lyricsView,
             onUpdate: { [model] _ in
-                // SwiftUI 刷新必达：player 的歌/词/TTML 任一变化都会让本视图
-                // 重算并走到这里。装载不再依赖订阅链的时序，哪一环漏了也能
-                // 在下一拍补上（reload 内部判重，重复调用无副作用）。
-                model.reload(player.lyrics, ttml: player.lyricTTML, duration: player.duration)
+                // 不能同步装：updateUIView 在 SwiftUI 的布局过程里，install
+                // 会同步做布局+渲染，重入布局会直接把界面卡死。挪到本轮
+                // 更新结束后再装（reload 内部判重）。
+                Task { @MainActor in
+                    model.reload(player.lyrics, ttml: player.lyricTTML,
+                                 duration: player.duration)
+                }
             },
             onAppear: { [model] in model.hostDidAppear() },
             onLayout: { [model] in model.hostLayoutChanged() }
