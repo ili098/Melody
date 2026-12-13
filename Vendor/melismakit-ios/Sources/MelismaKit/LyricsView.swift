@@ -749,7 +749,14 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             : configuredSpring
         // Clicks cascade in visual reading order. Scrubbing moves the stack
         // directly, and cannot leave delayed springs from a previous click.
-        let seekCascade = ((seek && seekMotion == .cascade) || returning) && !reflowed && configuration.spring
+        //
+        // An explicit `.cascade` seek survives a reflow in the same frame:
+        // tapping a lyric can resize the host (chrome show/hide) and reflow
+        // the viewport, and killing the cascade there is exactly what made
+        // the jump read as a smooth slide instead of the spring. The target
+        // offsets below are recomputed for the new size anyway.
+        let seekCascade = ((seek && seekMotion == .cascade) || (returning && !reflowed))
+            && configuration.spring
         let immediateSeek = seek && seekMotion == .immediate
         if seekCascade { cascadeUntil = now+0.7 }
         if immediateSeek { cascadeUntil = 0 }

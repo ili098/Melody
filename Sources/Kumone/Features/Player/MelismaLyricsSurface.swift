@@ -77,19 +77,23 @@ final class MelismaLyricsModel: ObservableObject {
                 // 点击是「跳句」，不是拖进度条：紧跟其后的时钟跳变交给
                 // `.cascade`（MelismaKit 文档里点击行的指定动效），
                 // 让新旧两段歌词按阅读方向级联跟进。
-                self.onLyricTap?()
+                //
+                // 先把点击窗口立起来再唤出控制栏：控制栏一出现歌词区会变矮，
+                // 渲染器同一帧会重排；如果这时窗口还没生效，cascade 会被
+                // 重排的 resize 弹簧顶掉——看起来就是「平滑滑过去」。
+                let target = max(0, time)
                 self.cascadeSeekPending = true
                 self.cascadeSeekDeadline = ContinuousClock.now + .seconds(2)
+                self.lyricTapTarget = target
+                self.lyricTapHost = CACurrentMediaTime()
+                self.lyricTapHoldUntil = .now + .milliseconds(1500)
+                self.onLyricTap?()
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
                 // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
                 self.onSeek?(time - self.installedTTMLShift)
                 // 不管偏差多小都起一次 cascade，保证弹簧一定出现；
                 // 随后的旧位置采样由 lyricTapHold 挡住。
-                let target = max(0, time)
                 self.cascadeSeekPending = false
-                self.lyricTapTarget = target
-                self.lyricTapHost = CACurrentMediaTime()
-                self.lyricTapHoldUntil = .now + .milliseconds(1500)
                 _ = self.lyricsView.synchronize(
                     time: target,
                     playing: PlayerService.shared.isPlaying,
