@@ -35,6 +35,9 @@ actor LyricResolver {
     }
 
     private func resolveUncached(track: Track, options: LyricMatchOptions) async -> ResolvedLyric? {
+        // Apple 只有行级时间（没有逐字）时先记下，不直接上屏：让平台那份
+        // 逐字歌词先有机会命中。平台全都没词时才拿它兜底，不至于整首空白。
+        var appleFallback: ProviderLyric?
         #if os(iOS)
         // 优先级：AMLL TTML → Apple Music TTML → 用户平台顺序。
         // AMLL 先取一份带对唱/伴唱的文档；取不到再走 Apple；两者都失败
@@ -45,13 +48,23 @@ actor LyricResolver {
         }
         if options.appleTTML,
            let apple = await Self.appleLyrics(track: track, options: options) {
-            return wrap(await Self.enrich(apple, track: track, options: options), track: track)
+            if apple.lyrics.hasWordTiming {
+                return wrap(await Self.enrich(apple, track: track, options: options), track: track)
+            }
+            appleFallback = apple
         }
         #endif
 
         guard options.enabled else {
-            guard let legacy = await LyricProviders.netease(track: track) else { return nil }
-            return wrap(legacy, track: track)
+            if let legacy = await LyricProviders.netease(track: track) {
+                return wrap(legacy, track: track)
+            }
+            if let appleFallback {
+                return wrap(
+                    await Self.enrich(appleFallback, track: track, options: options),
+                    track: track)
+            }
+            return nil
         }
 
         let platforms = options.platforms.isEmpty
@@ -87,7 +100,14 @@ actor LyricResolver {
             candidates.append(netease)
         }
 
-        guard !candidates.isEmpty else { return nil }
+        guard !candidates.isEmpty else {
+            if let appleFallback {
+                return wrap(
+                    await Self.enrich(appleFallback, track: track, options: options),
+                    track: track)
+            }
+            return nil
+        }
 
         let verified = candidates.compactMap { candidate -> ProviderLyric? in
             // 自己平台的原始歌词不需要校验；别家歌词要和它比对。
@@ -111,7 +131,15 @@ actor LyricResolver {
         // 校验只会拒绝「不同版本」，全被拒时仍保留自己平台那份。
         let pool = verified.isEmpty ? candidates.filter { $0.platform == .netease } : verified
         guard let best = pool.min(by: { rank($0, options: options, platforms: platforms)
-            < rank($1, options: options, platforms: platforms) }) else { return nil }
+            < rank($1, options: options, platforms: platforms) }) else {
+            // 平台全都没词：退回 Apple 那份行级 TTML，别让这首彻底没歌词。
+            if let appleFallback {
+                return wrap(
+                    await Self.enrich(appleFallback, track: track, options: options),
+                    track: track)
+            }
+            return nil
+        }
         return wrap(best, track: track)
     }
 
