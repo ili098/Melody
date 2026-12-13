@@ -64,6 +64,10 @@ final class MelismaLyricsModel: ObservableObject {
     /// 时间必须是连续的。再叠一层 seek 保持 / 追赶窗口，画面就会领先
     /// 人声，等窗口结束再回拨——渲染器把回拨当成新 seek，整句重扫。
     private var playbackClock = LyricsPlaybackClock()
+    /// 点击跳句后的保护窗口：AVPlayer 的 seek 落定前 `livePlaybackTime`
+    /// 还停在旧位置，拿它校正外推时钟会把画面拉回上一句，等 seek 落定
+    /// 再跳回来——看起来就是「一秒钟后逐字重新扫一遍 / 跳到别的歌词」。
+    private var lyricTapHoldUntil = ContinuousClock.now
 
     /// MelismaKit 自带的 pan 只用来纵向浏览歌词，但它会把手势全部吃掉，
     /// 外层「左滑看评论」的 TabView 就再也收不到水平拖动。用一个 delegate
@@ -95,6 +99,7 @@ final class MelismaLyricsModel: ObservableObject {
                     to: max(0, time),
                     rate: wasPlaying ? 1 : 0,
                     at: CACurrentMediaTime())
+                self.lyricTapHoldUntil = .now + .milliseconds(1500)
                 _ = self.lyricsView.synchronize(
                     time: max(0, time),
                     playing: wasPlaying,
@@ -325,6 +330,11 @@ final class MelismaLyricsModel: ObservableObject {
             : player.livePlaybackTime) + shift
         let limit = duration.isFinite && duration > 0 ? duration : player.duration
         var sample = raw.isFinite ? raw : 0
+        // 点击后的保护窗口：只按点击目标外推，不回读 seek 落定前的旧位置。
+        if ContinuousClock.now < lyricTapHoldUntil {
+            let projected = playbackClock.position(at: host, duration: limit)
+            return (projected.isFinite ? projected : 0, playing)
+        }
         // 混音交接：新曲开头一小段时间播放器可能还在报上一首的进度，
         // 这个值会超过新文档整首的时长。任何超过整首时长的位置都只可能
         // 来自上一首，直接按开头处理——否则新词会先被拉到「最后一句」，
