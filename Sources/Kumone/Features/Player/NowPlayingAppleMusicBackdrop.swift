@@ -2,18 +2,15 @@
 import SwiftUI
 import UIKit
 
-/// MeloX 的 Apple Music 背景移植（SwiftUI 版）：整张封面重度模糊后，
-/// 按 120 / 70 / 90 秒三个慢周期做漂移和呼吸，压暗 + 提高饱和，
-/// 重拍时轻微放大并加深压暗。
+/// MeloX 的 Apple Music 背景：封面网格被三轴慢速旋转重采样，
+/// 叠加旋转层、压暗、对比和饱和，整段在 GPU 上跑（Metal shader）。
 ///
-/// MeloX 原版把同样的运动写进 Metal shader；这里不引 shader，
-/// 只用它的时间常数和压暗/饱和规则，渲染成本低，视觉一致。
+/// 与 MeloX 的差异只有音频频谱：我们没有实时频谱，改把「重拍」脉冲
+/// 喂进同一个 `motionParams` 槽位，重拍时轻微放大、提对比和饱和。
 struct NowPlayingAppleMusicBackdrop: View {
     let artwork: UIImage?
     let isPlaying: Bool
-    /// 播放器发布的播放位置，用来把墙钟映射回媒体时间。
     var progress: TimeInterval = 0
-    /// 当前曲目的重拍轴（秒）。空时不脉冲。
     var beatGrid: [TimeInterval] = []
 
     @State private var anchorMedia: Double = 0
@@ -21,48 +18,30 @@ struct NowPlayingAppleMusicBackdrop: View {
 
     var body: some View {
         TimelineView(
-            .animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying)
+            .animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying)
         ) { context in
             GeometryReader { proxy in
                 let wall = context.date.timeIntervalSinceReferenceDate
                 let media = anchorMedia + (isPlaying ? wall - anchorWall : 0)
-                let time = wall
-                // MeloX `AppleMusicBackdropShader` 的三个旋转周期。
-                let phaseA = time * (2 * .pi / 120)
-                let phaseB = time * (2 * .pi / 70)
-                let phaseC = time * (2 * .pi / 90)
-                let pulse = beatPulseAt(media, grid: beatGrid)
                 let size = proxy.size
 
-                ZStack {
-                    Color.black
-
-                    if let artwork {
-                        Image(uiImage: artwork)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: size.width, height: size.height)
-                            .scaleEffect(1.22 + 0.035 * sin(phaseB) + pulse * 0.018)
-                            .offset(
-                                x: 26 * cos(phaseA),
-                                y: 20 * sin(phaseC)
-                            )
-                            .blur(radius: 42)
-                            .saturation(1.28 + pulse * 0.12)
-                    } else {
-                        LinearGradient(
-                            colors: [.black, Color(white: 0.16)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    }
-
-                    // 和 MeloX 的 blackScrimAlpha 对齐（深色 0.5），
-                    // 重拍时再压一点点，让暗角有呼吸感。
-                    Color.black.opacity(0.46 + pulse * 0.04)
+                if let artwork {
+                    let shader = AppleMusicBackdropRenderer.shader(
+                        artwork: Image(uiImage: artwork),
+                        size: size,
+                        time: wall,
+                        pulse: beatPulseAt(media, grid: beatGrid)
+                    )
+                    Color.white
+                        .colorEffect(shader)
+                        .frame(width: size.width, height: size.height)
+                } else {
+                    LinearGradient(
+                        colors: [.black, Color(white: 0.16)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 }
-                .frame(width: size.width, height: size.height)
-                .clipped()
             }
         }
         .onChange(of: progress) { _, value in
@@ -77,6 +56,46 @@ struct NowPlayingAppleMusicBackdrop: View {
             anchorMedia = progress
             anchorWall = Date().timeIntervalSinceReferenceDate
         }
+    }
+}
+
+enum AppleMusicBackdropRenderer {
+    /// 参数取自 MeloX `AppleMusicBackdropShader`:三个旋转周期 120 / 70 / 90 秒，
+    /// 以及 warp 的 3.5 秒周期。
+    static func shader(
+        artwork: Image,
+        size: CGSize,
+        time: TimeInterval,
+        pulse: Double
+    ) -> Shader {
+        func cosSin(period: Double) -> (Float, Float) {
+            let angle = time.truncatingRemainder(dividingBy: period) / period * 2 * .pi
+            return (Float(cos(angle)), Float(sin(angle)))
+        }
+
+        let (cos0, sin0) = cosSin(period: 120)
+        let (cos1, sin1) = cosSin(period: 70)
+        let (cos2, sin2) = cosSin(period: 90)
+
+        let kick = min(max(pulse, 0), 1)
+        let audioScale = 1.0 + kick * 0.18
+        let inverseAudioScale = Float(1.0 / max(audioScale, 0.001))
+        let contrast = Float(1.0 + kick * 0.08)
+        let saturation = Float(1.32 + kick * 0.16)
+
+        let warpPeriod = 2 * .pi * 3.5
+        let warpPhase = time.truncatingRemainder(dividingBy: warpPeriod) / 3.5
+        let warpMix = Float((sin(warpPhase) + 1.0) * 0.5)
+
+        return ShaderLibrary.appleMusicBackdropCombined(
+            .float2(size),
+            .image(artwork),
+            .float4(cos0, sin0, cos1, sin1),
+            .float2(cos2, sin2),
+            .float4(inverseAudioScale, contrast, saturation, warpMix),
+            // blackScrim / pinchMix / meshIndex / 保留位
+            .float4(0.5, 1, 0, 0)
+        )
     }
 }
 
