@@ -102,11 +102,9 @@ private struct PodcastPagesRepresentable: UIViewControllerRepresentable {
         }
         controller.onOpenRadio = { onOpenRadio($0) }
         controller.view.backgroundColor = .systemGroupedBackground
-        // 全屏后系统栏是叠在内容上的：给滚动内容让出大标题栏与标签栏
-        // 的高度，滚动时内容仍然从毛玻璃下面穿过去。
+        // 不要再追加顶部内边距：SwiftUI 的大标题栏已经把内容让开了，
+        // 再叠一层就会在标题下面留出一大块空白。
         controller.loadViewIfNeeded()
-        controller.additionalSafeAreaInsets = UIEdgeInsets(
-            top: 96, left: 0, bottom: 88, right: 0)
         return controller
     }
 
@@ -135,12 +133,8 @@ private struct PodcastRadioPageRepresentable: UIViewControllerRepresentable {
         controller.onTitleChange = { [weak coordinator = context.coordinator] in
             coordinator?.onTitleChange?($0)
         }
-        // 全屏后系统栏叠在内容上：给滚动的头部/节目列表让出内联导航栏
-        // 与标签栏的高度。
         controller.loadViewIfNeeded()
         controller.view.backgroundColor = .systemBackground
-        controller.additionalSafeAreaInsets = UIEdgeInsets(
-            top: 60, left: 0, bottom: 88, right: 0)
         return controller
     }
 
