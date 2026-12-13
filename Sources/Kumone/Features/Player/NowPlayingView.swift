@@ -40,9 +40,6 @@ struct NowPlayingView: View {
     @State private var showsControlsTuner = false
     /// 沉浸竖屏歌词页：控制栏 5 秒无操作自动收起，点歌词/上滑唤出。
     @State private var showsImmersiveControls = true
-    /// 控制栏自然高度。收起时把它压到 0，歌词就能落到页面最底部；
-    /// 不能用 if 直接移除，否则三层下滑的动效没机会播完。
-    @State private var immersiveControlsHeight: CGFloat = 0
     @State private var immersiveActivity = 0
     /// 上次控制栏交互的时间：拖动的高频 onChanged 只触发节流重排
     @State private var lastControlInteraction = Date.distantPast
@@ -746,10 +743,6 @@ struct NowPlayingView: View {
         let contentWidth = max(size.width - horizontalPadding * 2, 0)
         let artworkDimension = min(contentWidth, size.height * 0.40, 330)
         let showsExpandedArtwork = !showLyricsOnMobile && !showQueueOnMobile
-        let controlsCollapsed = immersiveAutoHidesChrome && !showsImmersiveControls
-        let controlsHeight: CGFloat? = controlsCollapsed
-            ? 0
-            : (immersiveControlsHeight > 0 ? immersiveControlsHeight : nil)
 
         return VStack(spacing: 0) {
             Color.clear.frame(
@@ -777,7 +770,8 @@ struct NowPlayingView: View {
                         IOSImmersiveLyricsColumn(
                             chromeHidden: !showsImmersiveControls,
                             active: showLyricsOnMobile,
-                            onUserScroll: handleLyricsScroll)
+                            onUserScroll: handleLyricsScroll,
+                            onLyricTap: revealImmersiveControls)
                     }
                         .opacity(showLyricsOnMobile ? 1 : 0)
                         // 封面缩小是 0.42s 的 frame 动画，歌词如果同一帧淡入，
@@ -794,29 +788,19 @@ struct NowPlayingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
 
-            immersiveControls
-                // 进度条换成 22pt 高的拖动区后，整块控制栏比原来高；底部补
-                // 一点留白让控制栏整体上移，不贴着 Home 指示条。
-                .padding(.bottom, 12)
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { height in
-                    if height > 1 { immersiveControlsHeight = height }
-                }
-                // 收起时把高度压到 0：歌词接管这块区域一直落到页面底部，
-                // 三层控制各自往下滑出的动效仍在这条裁切线内播完。
-                .frame(
-                    height: controlsHeight,
-                    alignment: .top
-                )
-                // 只在收起（含收起动画）时裁切。可见时不裁：混音呼吸发光
-                // 的光晕要越过控制栏顶边，否则会在进度条上方切出一条直边。
-                .modifier(ImmersiveControlsClip(active: controlsCollapsed))
-                // 原来自己的动效：整条高度和三层一起淡入淡出，不分层错峰。
-                .animation(.easeInOut(duration: 0.24), value: controlsCollapsed)
+            // 和凌晨那一版一致：控制栏整块从底边移入/移出并淡入淡出，
+            // 收起后直接从布局里移除，歌词接管整块高度。
+            if showsImmersiveControls || !immersiveAutoHidesChrome {
+                immersiveControls
+                    // 进度条换成 22pt 高的拖动区后，整块控制栏比原来高；底部补
+                    // 一点留白让控制栏整体上移，不贴着 Home 指示条。
+                    .padding(.bottom, 12)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
         .frame(width: contentWidth)
         .padding(.horizontal, horizontalPadding)
+        .animation(.easeInOut(duration: 0.22), value: showsImmersiveControls)
         // 控制栏隐藏后，点歌词以外的空白处要连点两下才唤醒；
         // 用单点计数而不是 TapGesture(count: 2)，避免双击识别把
         // 歌词自己的单点跳转拖慢半秒。可见时手势照常挂着，
@@ -1067,16 +1051,10 @@ struct NowPlayingView: View {
     }
 
     private var immersiveControls: some View {
-        // 和 MeloX / iOS 26 音乐一样：控制栏不是整块淡出，而是进度条、
-        // 播放键、底部按钮三层各自往下滑，位移和延迟逐层错开。
-        let hidden = immersiveAutoHidesChrome && !showsImmersiveControls
-        return VStack(spacing: 17) {
+        // 和凌晨那一版一致：整块控制栏统一移入/移出，不再分三层错峰。
+        VStack(spacing: 17) {
             NowPlayingScrubber()
-                .modifier(ImmersiveChromeLayer(
-                    hidden: hidden, hiddenOffset: 180, showDelay: 0.025, hideDelay: 0.075))
             CompactTransportControls()
-                .modifier(ImmersiveChromeLayer(
-                    hidden: hidden, hiddenOffset: 165, showDelay: 0.05, hideDelay: 0.05))
             CompactSecondaryControls(
                 showsVolumeControl: $showsVolumeControl,
                 showsLyrics: showLyricsOnMobile,
@@ -1093,8 +1071,6 @@ struct NowPlayingView: View {
                     ? CGFloat(settings.immersiveControlsOffset)
                     : 0
             )
-            .modifier(ImmersiveChromeLayer(
-                hidden: hidden, hiddenOffset: 128, showDelay: 0.10, hideDelay: 0))
             .accessibilityIdentifier("immersiveSecondaryControls")
         }
         .padding(.top, 14)
@@ -1105,7 +1081,6 @@ struct NowPlayingView: View {
         // 控制栏先拿高度：歌词那层再怎么长也不能把它挤出屏幕。
         .layoutPriority(1)
         .simultaneousGesture(immersiveInteractionGestures())
-        .allowsHitTesting(!hidden)
         .accessibilityIdentifier("immersiveControls")
     }
 
@@ -3448,21 +3423,6 @@ private struct ScrubberGlow: View {
     }
 }
 
-/// 控制栏收起时才裁切，展开后不再裁：发光光晕可以越过顶边，
-/// 不会被切出一条直边。
-private struct ImmersiveControlsClip: ViewModifier {
-    let active: Bool
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if active {
-            content.clipped()
-        } else {
-            content
-        }
-    }
-}
-
 // MARK: - Mini lyrics (compact now-playing)
 
 /// Three synced lyric lines (previous / current / next) filling the gap
@@ -3535,19 +3495,3 @@ struct MiniLyricsView: View {
     }
 }
 
-/// 控制栏单层的隐藏动效：下滑 + 淡出，位移与延迟逐层错开。
-/// 数值取自 MeloX 的 `NowPlayingMotionSpec.appleMusic26.interface`
-///（progress 180 / transport 165 / selector 128，`.smooth` 0.24 秒）。
-private struct ImmersiveChromeLayer: ViewModifier {
-    let hidden: Bool
-    let hiddenOffset: CGFloat
-    let showDelay: Double
-    let hideDelay: Double
-
-    func body(content: Content) -> some View {
-        content
-            .offset(y: hidden ? hiddenOffset : 0)
-            .opacity(hidden ? 0 : 1)
-            .animation(.easeInOut(duration: 0.24), value: hidden)
-    }
-}

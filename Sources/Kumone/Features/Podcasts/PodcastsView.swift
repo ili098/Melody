@@ -14,6 +14,10 @@ struct PodcastsView: View {
 
     var body: some View {
         PodcastsHostRepresentable(onBack: { dismiss() })
+            // 整页铺满屏幕：状态栏、Home 指示条、底部标签栏后面都由
+            // 内嵌导航控制器自己的安全区处理。不 ignore 的话，SwiftUI
+            // 会在这些区域露出自己的底色，看起来就是上下两条白边。
+            .ignoresSafeArea()
             .toolbar(.hidden, for: .navigationBar)
     }
 }
