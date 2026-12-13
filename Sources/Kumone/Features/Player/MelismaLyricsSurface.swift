@@ -309,7 +309,12 @@ final class MelismaLyricsModel: ObservableObject {
     ) -> (time: TimeInterval, playing: Bool) {
         let host = CACurrentMediaTime()
         let playing = player.isAudiblyPlaying
-        let raw = player.clock.progress + shift
+        // 非混音路径直接读播放器实时位置：`clock.progress` 是 0.45 秒一次的
+        // 粗采样，外推再准也会整体压在声音后面。混音引擎仍然用主线程上
+        // 已发布的 progress（避免每拍阻塞音频队列）。
+        let raw = (player.isAutoMixEngaged
+            ? player.clock.progress
+            : player.livePlaybackTime) + shift
         let limit = duration.isFinite && duration > 0 ? duration : player.duration
         var sample = raw.isFinite ? raw : 0
         // 点歌词后的窗口：用播放器真实时钟。seek 落定前它还是旧位置，
