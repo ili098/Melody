@@ -762,6 +762,7 @@ struct NowPlayingView: View {
                     NowPlayingLyricsPager(isShown: showLyricsOnMobile, horizontalInset: 32) {
                         IOSImmersiveLyricsColumn(
                             chromeHidden: !showsImmersiveControls,
+                            active: showLyricsOnMobile,
                             onUserScroll: handleLyricsScroll)
                     }
                         .opacity(showLyricsOnMobile ? 1 : 0)
@@ -1905,14 +1906,18 @@ private struct IOSImmersiveLyricsColumn: View {
     // 这里只把 kumone 已解析好的歌词映射过去（见 MelismaLyricsSurface.swift）。
     @StateObject private var melisma: MelismaLyricsModel
     var chromeHidden: Bool = false
+    /// 这一列歌词是否在前台（切到封面/评论页时为 false）。
+    var active: Bool = true
     var onUserScroll: ((CGFloat) -> Void)? = nil
     var onLyricTap: (() -> Void)? = nil
 
     init(horizontal: Bool = false,
          chromeHidden: Bool = false,
+         active: Bool = true,
          onUserScroll: ((CGFloat) -> Void)? = nil,
          onLyricTap: (() -> Void)? = nil) {
         self.chromeHidden = chromeHidden
+        self.active = active
         self.onUserScroll = onUserScroll
         self.onLyricTap = onLyricTap
         // LyricsView 是 UIKit 视图，必须在主线程构造；SwiftUI 的 View init
@@ -1933,7 +1938,8 @@ private struct IOSImmersiveLyricsColumn: View {
                 chromeHidden: chromeHidden,
                 bottomOpaque: chromeHidden ? 0.96 : 0.86,
                 bottomFadeEnd: chromeHidden ? 0.985 : 0.97,
-                onUserScroll: onUserScroll, onLyricTap: onLyricTap)
+                onUserScroll: onUserScroll, onLyricTap: onLyricTap,
+                active: active)
                 .accessibilityIdentifier("syncedLyricsScroll")
                 .overlay(alignment: .topTrailing) {
                     LyricSourceBadge()
@@ -1987,17 +1993,13 @@ private struct IOSImmersiveLyricsColumn: View {
                 }
             }
         }
-        // 新歌词到达时再强制重装一次。
-        //
-        // 只靠 MelismaLyricsSurface 内部的订阅不够：歌词页在切歌时会经历
-        // opacity / 布局切换，子层可能整块被跳过，表现就是「下一首已经
-        // 唱了，歌词还停在上一首或空白，退出播放页再进来才出现」。
-        // 这里在外层常驻层再驱动一次，force 保证文档真的换掉。
+        // 新歌词到达时补一次装载：切歌时这一列可能正被转场跳过，
+        // 订阅链漏掉也能靠这里补上。内部会按内容判重，重复调用无副作用。
         .onReceive(player.$lyrics) { lyrics in
-            melisma.reload(lyrics, duration: player.duration, force: true)
+            melisma.reload(lyrics, duration: player.duration)
         }
         // TTML 是同一首歌的二次装载，可能发生在页面已经稳定显示之后。
-        // 不加 force：内层已经装过时 reload 会按 document 判重直接返回，
+        // 不加 force：内层已经装过时 reload 会按内容判重直接返回，
         // 只有内层被 TabView 跳过时才在这里补装，不会连续装两遍。
         .onReceive(player.$lyricTTML) { ttml in
             melisma.reload(player.lyrics, ttml: ttml, duration: player.duration)

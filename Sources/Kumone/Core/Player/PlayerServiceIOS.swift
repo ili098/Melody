@@ -1866,18 +1866,32 @@ final class PlayerService: ObservableObject {
     private func loadLyrics(for track: Track, generation: Int) async {
         lyricsPhase = .loading
         let scope = offlineAccountScope
-        if let scope, let saved = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope) {
-            guard !Task.isCancelled, generation == resolveGeneration else { return }
-            lyricsTrackID = track.id
-            lyrics = LyricsParser.parse(saved)
-            lyricOrigin = LyricOrigin(
-                platform: .netease,
-                format: (saved.yrc?.lyric?.isEmpty == false) ? .yrc : .lrc,
-                timeShiftMS: 0)
-            updateLyricsCursor(at: progress)
-            if lyrics?.isEmpty == false { lyricsPhase = .loaded }
+        // 离线缓存和在线解析并行跑（上游 0.4.1 #254）：重启后离线库的首次
+        // 扫描很慢，串行等它会让歌词晚 4–5 秒才出现。谁先回来谁先上屏，
+        // 在线结果到了再覆盖缓存那份。
+        let resolverTask = Task {
+            await LyricResolver.shared.resolve(
+                track: track, options: SettingsManager.shared.lyricMatchOptions)
+        }
+        let savedTask: Task<Void, Never>? = scope.map { scope in
+            Task { [weak self] in
+                guard let saved = await OfflineMetadataStore.shared.lyrics(
+                    trackID: track.id, scope: scope) else { return }
+                guard let self, !Task.isCancelled,
+                      self.currentTrack?.id == track.id,
+                      self.lyricsPhase != .loaded else { return }
+                self.lyricsTrackID = track.id
+                self.lyrics = LyricsParser.parse(saved)
+                self.lyricOrigin = LyricOrigin(
+                    platform: .netease,
+                    format: (saved.yrc?.lyric?.isEmpty == false) ? .yrc : .lrc,
+                    timeShiftMS: 0)
+                self.updateLyricsCursor(at: self.progress)
+                if self.lyrics?.isEmpty == false { self.lyricsPhase = .loaded }
+            }
         }
         guard !usesOfflineQueue else {
+            _ = await savedTask?.value
             if lyrics?.isEmpty != false { lyricsPhase = .empty }
             return
         }
@@ -1887,10 +1901,6 @@ final class PlayerService: ObservableObject {
         // 解析不进缓存，下一首切回来又要从头慢一遍——「歌词一直不出来」
         // 就是它。超时只把界面交给空态，解析器继续跑，迟到的结果照样
         // 发布（这首歌还在当前位置时）。
-        let resolverTask = Task {
-            await LyricResolver.shared.resolve(
-                track: track, options: SettingsManager.shared.lyricMatchOptions)
-        }
         var resolved = await Self.waitForLyrics(resolverTask, seconds: 20)
         guard !Task.isCancelled, generation == resolveGeneration else { return }
         if let resolved {
