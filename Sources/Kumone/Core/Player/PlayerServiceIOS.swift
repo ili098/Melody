@@ -140,6 +140,8 @@ final class PlayerService: ObservableObject {
     @Published private(set) var servedQuality: String?
     @Published private(set) var unblockSource: String?
     @Published private(set) var isTrial = false
+    /// 智能混音正在做接歌淡入：进度条据此发亮。
+    @Published private(set) var autoMixTransitioning = false
     let clock = PlaybackClock()
     let lyricsCursor = LyricsCursor()
     let sleepTimer = SleepTimer()
@@ -2891,6 +2893,7 @@ extension PlayerService: AutoMixPlaybackHost {
             }
         }
 
+        lyricsTrackID = nil
         currentTrack = next
         playbackAccountID = AccountStore.shared.profile?.userId
         servedQuality = prepared.level
@@ -2943,6 +2946,7 @@ extension PlayerService: AutoMixPlaybackHost {
 
     func autoMixTick(position: TimeInterval) {
         guard position.isFinite else { return }
+        autoMixTransitioning = autoMixBackend?.isTransitioning ?? false
         updateLyricsCursor(at: position)
         if abs(position - progress) > 0.2 {
             progress = position

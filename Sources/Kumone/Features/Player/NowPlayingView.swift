@@ -3280,7 +3280,14 @@ struct NowPlayingScrubber: View {
                     // 填充是「矩形再裁成胶囊」，不是单独一条胶囊：进度很小时，
                     // 一条比高度还窄的胶囊会画成两头尖的透镜，左端圆角也丢了。
                     Rectangle()
-                        .fill(.white.opacity(dragging == nil ? 0.78 : 1))
+                        .fill(player.autoMixTransitioning
+                              ? AnyShapeStyle(LinearGradient(
+                                    colors: [.white, .cyan.opacity(0.95)],
+                                    startPoint: .leading, endPoint: .trailing))
+                              : AnyShapeStyle(.white.opacity(dragging == nil ? 0.78 : 1)))
+                        .shadow(color: player.autoMixTransitioning
+                                ? .white.opacity(0.85) : .clear,
+                                radius: player.autoMixTransitioning ? 6 : 0)
                         .frame(width: max(0, width * fraction))
                 }
                 .frame(height: dragging == nil ? 7 : 12)

@@ -230,6 +230,9 @@ final class AutoMixPlaybackBackend {
 
     private let analysisGate = AnalysisGate()
 
+    /// 正在做接歌淡入（进度条据此发亮）。
+    var isTransitioning: Bool { engine.handOverStarted }
+
     var volume: Float = 1 {
         didSet { engine.outputVolume = volume }
     }
