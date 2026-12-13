@@ -92,7 +92,7 @@ final class MelismaLyricsModel: ObservableObject {
                 // 一起定住，然后恢复时再冲一下，就是点完一直抽的观感。
                 let wasPlaying = PlayerService.shared.isPlaying
                 self.onLyricTap?()
-                self.seekHoldUntil = .now + .milliseconds(900)
+                self.seekHoldUntil = .now + .milliseconds(1500)
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
                 // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
                 self.onSeek?(time - self.installedTTMLShift)
@@ -313,12 +313,18 @@ final class MelismaLyricsModel: ObservableObject {
     }
 
     /// 播放位置一次跳变超过 0.8 秒就是一次 seek（拖进度条、点击歌词、
-    /// 切歌）。接下来 0.9 秒里播放状态按「意图」走，不被 loading 打断。
+    /// 切歌）。接下来 1.5 秒里播放状态按「意图」走，不被 loading 打断。
     private func noteProgressSample(_ progress: TimeInterval) {
         guard progress.isFinite else { return }
+        let holding = ContinuousClock.now < seekHoldUntil
         if lastProgressSample >= 0, abs(progress - lastProgressSample) > 0.8 {
-            seekHoldUntil = .now + .milliseconds(900)
-            seekReanchorPending = true
+            // seek 还没落定时播放器会先报回旧位置。这个窗口里只认向前
+            // 的大跳；向后的当成旧值忽略，否则逐字刚扫完就被倒带重扫。
+            let stale = holding && progress < lastProgressSample
+            if !stale {
+                seekHoldUntil = .now + .milliseconds(1500)
+                seekReanchorPending = true
+            }
         }
         lastProgressSample = progress
     }
