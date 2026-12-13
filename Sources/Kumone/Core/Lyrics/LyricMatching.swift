@@ -8,6 +8,8 @@ enum LyricPlatform: String, Codable, CaseIterable, Identifiable {
     /// Apple Music 的 TTML 歌词。不进默认平台顺序，由「允许请求 Apple
     /// Music TTML 歌词」单独开关控制；开启时优先请求，失败再走平台匹配。
     case appleMusic
+    /// AMLL TTML 库的歌词。优先于 Apple Music，由「在线 TTML 歌词」开关控制。
+    case amll
 
     var id: String { rawValue }
 
@@ -21,6 +23,7 @@ enum LyricPlatform: String, Codable, CaseIterable, Identifiable {
         case .qqmusic: return "QQ 音乐"
         case .kugou: return "酷狗音乐"
         case .appleMusic: return "Apple Music"
+        case .amll: return "AMLL TTML"
         }
     }
 
@@ -30,6 +33,7 @@ enum LyricPlatform: String, Codable, CaseIterable, Identifiable {
         case .qqmusic: return "QQ 音乐"
         case .kugou: return "酷狗"
         case .appleMusic: return "Apple Music"
+        case .amll: return "AMLL"
         }
     }
 
@@ -39,6 +43,7 @@ enum LyricPlatform: String, Codable, CaseIterable, Identifiable {
         case .qqmusic: return "music.note"
         case .kugou: return "waveform"
         case .appleMusic: return "apple.logo"
+        case .amll: return "text.quote"
         }
     }
 }
@@ -72,6 +77,10 @@ struct LyricMatchOptions {
     var platforms: [LyricPlatform]
     /// 开启后先向 Apple Music 取 TTML，命中就直接用，失败再走平台匹配。
     var appleTTML: Bool = false
+    /// 开启后先向 AMLL TTML 库取词，优先级高于 Apple Music。
+    var amllTTML: Bool = false
+    /// TTML 没有自带翻译时，从网易云 / QQ 的翻译行按时间对齐合并进来。
+    var mergeTranslation: Bool = false
     /// 聆澜卡密，只用于 Apple 歌词接口。
     var appleCard: String = ""
     /// 聆澜服务端地址；导入音源文件时读取，空串用默认地址。
@@ -200,7 +209,7 @@ enum LyricMatching {
     }
 
     /// 两行文字的相似度，0…1。整行包含时按长度比折算，否则走编辑距离。
-    private static func similarity(_ left: String, _ right: String) -> Double {
+    static func similarity(_ left: String, _ right: String) -> Double {
         if left == right { return 1 }
         guard !left.isEmpty, !right.isEmpty else { return 0 }
         let a = Array(left)

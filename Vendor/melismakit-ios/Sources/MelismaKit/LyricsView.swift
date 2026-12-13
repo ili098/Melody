@@ -1530,6 +1530,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     /// A tap on a row seeks to it, like a click on macOS.
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended else { return }
+        // 先把惯性滚动停住再做命中。正在滑行时 group.y 还在动，先算 index
+        // 再 stopFling 会让手指下的行和算出来的行差一拍，跳转就像「瞬移」。
+        stopFling()
         let point = recognizer.location(in: self)
         guard lyricViewportContains(point) else { return }
         // 以前要求点必须精确落在某一行的 y 范围内：滚动、弹簧回弹、
@@ -1539,7 +1542,6 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         guard let i = groupIndex(at: point) ?? nearestGroupIndex(to: point),
               let time = seekTime(forGroup: i)
         else { return }
-        stopFling()
         interaction.resume(); onSeek?(time); wake()
     }
     /// 最近的一行（以行中心距离衡量，最多偏半屏行高）。

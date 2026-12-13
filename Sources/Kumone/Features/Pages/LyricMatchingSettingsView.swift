@@ -46,7 +46,7 @@ struct LyricMatchingSettingsView: View {
             #if os(iOS)
             Section {
                 Toggle("允许请求 Apple Music TTML 歌词", isOn: $settings.appleTTMLLyrics)
-                Text("开启后先向 Apple Music 取带逐字、对唱信息的 TTML，命中就直接用；取不到再回落到平台匹配。")
+                Text("AMLL TTML 取不到时，再请求 Apple Music 的逐字/对唱 TTML；仍未命中才回落到平台匹配。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } header: {
@@ -100,7 +100,14 @@ struct LyricMatchingSettingsView: View {
 
             Section {
                 Toggle("在线 TTML 歌词", isOn: $settings.onlineTTMLLyrics)
-                Text("平台逐字先显示，后台再从 AMLL TTML 库取一份带对唱、和声的版本，校验通过才替换；没有条目就保持原样。")
+                Text("开启后优先取 AMLL TTML 库的逐字/对唱歌词；取不到再走 Apple Music 和平台顺序。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("合并平台翻译", isOn: $settings.mergeAppleTTMLTranslation)
+                Text("TTML 没有自带翻译时，从网易云 / QQ 音乐同曲的翻译行按时间对齐补进来，最多等 6 秒；取不到就只显示原文。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

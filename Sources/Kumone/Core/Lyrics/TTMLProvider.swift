@@ -21,6 +21,22 @@ enum TTMLProvider {
         let origin: LyricOrigin
     }
 
+    /// 作为「第一优先源」取回的 TTML：文档和原始文本都要，后者要交给
+    /// MelismaKit 上屏并保留对唱 / 伴唱。
+    struct Resolution {
+        let document: LyricsDocument
+        let text: String
+    }
+
+    /// 不依赖基准歌词，直接按当前歌曲取一份 TTML。给歌词匹配的优先级
+    /// 链路用；取不到返回 nil，不影响后续 Apple / 平台兜底。
+    static func resolve(track: Track) async -> Resolution? {
+        guard let text = await fetch(track: track), !text.isEmpty,
+              let document = try? await TTMLDecoder().decodeAsync(Data(text.utf8)),
+              !document.groups.isEmpty else { return nil }
+        return Resolution(document: document, text: text)
+    }
+
     private static let base = "https://api.amll.dev/v1/lyrics/"
     /// 对齐 LX 取链的 8 秒硬超时：歌词是锦上添花，不能拖住任何东西。
     private static let timeout: TimeInterval = 8

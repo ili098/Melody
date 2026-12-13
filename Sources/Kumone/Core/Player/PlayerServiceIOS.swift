@@ -1962,14 +1962,31 @@ final class PlayerService: ObservableObject {
             guard generation == self.resolveGeneration,
                   self.currentTrack?.id == track.id,
                   self.lyricsTrackID == track.id else { return }
+            // TTML 本身没有翻译时，把匹配层从网易云 / QQ 补好的翻译合回
+            // 文档；按 group id 对应，背景和声部结构不变。
+            var merged = document
+            Self.mergeTranslations(from: baseline, into: &merged)
             // Apple 文档和匹配层用的是同一份 TTML，正常情况下差值为 0；
             // 真正有偏移时仍按版本校验的结果平移。
             var shift: TimeInterval = 0
             if let checked = LyricMatching.verify(
-                baseline: baseline, candidate: TTMLProvider.parsed(from: document)) {
+                baseline: baseline, candidate: TTMLProvider.parsed(from: merged)) {
                 shift = checked.shift
             }
-            self.lyricTTML = TTMLPresentation(document: document, shift: shift)
+            self.lyricTTML = TTMLPresentation(document: merged, shift: shift)
+        }
+    }
+
+    private static func mergeTranslations(
+        from parsed: ParsedLyrics, into document: inout LyricsDocument
+    ) {
+        for line in parsed.lines {
+            guard let text = line.translation, !text.isEmpty,
+                  document.groups.indices.contains(line.id) else { continue }
+            guard document.groups[line.id].main.translations.isEmpty else { continue }
+            document.groups[line.id].main.translations = [
+                MelismaKit.LyricTextLayer(language: "zh-Hans", text: text)
+            ]
         }
     }
 

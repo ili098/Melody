@@ -26,7 +26,7 @@ actor LyricResolver {
     private var cache: [String: ResolvedLyric] = [:]
 
     func resolve(track: Track, options: LyricMatchOptions) async -> ResolvedLyric? {
-        let key = "\(track.id)-\(options.enabled)-\(options.preferVerbatim)-\(options.platforms.map(\.rawValue).joined(separator: ","))-\(options.appleTTML)-\(!options.appleCard.isEmpty)-\(options.appleAPIOrigin)"
+        let key = "\(track.id)-\(options.enabled)-\(options.preferVerbatim)-\(options.platforms.map(\.rawValue).joined(separator: ","))-\(options.amllTTML)-\(options.appleTTML)-\(options.mergeTranslation)-\(!options.appleCard.isEmpty)-\(options.appleAPIOrigin)"
         if let cached = cache[key] { return cached }
 
         let result = await resolveUncached(track: track, options: options)
@@ -36,12 +36,16 @@ actor LyricResolver {
 
     private func resolveUncached(track: Track, options: LyricMatchOptions) async -> ResolvedLyric? {
         #if os(iOS)
-        // Apple Music TTML 是独立开关：开了就先取它，命中直接上屏，
-        // 拿不到再走下面的平台匹配。Apple 的取词链路有令牌、搜索、服务端
-        // 三跳，给 8 秒硬上限，避免它把兜底平台一起拖到播放页超时。
+        // 优先级：AMLL TTML → Apple Music TTML → 用户平台顺序。
+        // AMLL 先取一份带对唱/伴唱的文档；取不到再走 Apple；两者都失败
+        // 才落到下面的平台匹配。TTML 没有翻译时按设置从平台翻译行补。
+        if options.amllTTML,
+           let amll = await Self.amllLyrics(track: track) {
+            return wrap(await Self.enrich(amll, track: track, options: options), track: track)
+        }
         if options.appleTTML,
            let apple = await Self.appleLyrics(track: track, options: options) {
-            return wrap(apple, track: track)
+            return wrap(await Self.enrich(apple, track: track, options: options), track: track)
         }
         #endif
 
@@ -51,7 +55,7 @@ actor LyricResolver {
         }
 
         let platforms = options.platforms.isEmpty
-            ? LyricPlatform.allCases.filter { $0 != .appleMusic }
+            ? LyricPlatform.allCases.filter { $0 != .appleMusic && $0 != .amll }
             : options.platforms
         let base = await LyricProviders.netease(track: track)
         // 网易云拿到逐字歌词时可以直接收工——但这只在「网易云本来就排在
@@ -111,18 +115,55 @@ actor LyricResolver {
         return wrap(best, track: track)
     }
 
-    /// Apple 取词带硬超时：超时返回 nil，让调用方立刻回落其它平台。
+    /// AMLL 优先源：取不到就交给 Apple / 平台兜底。
     #if os(iOS)
+    private static func amllLyrics(track: Track) async -> ProviderLyric? {
+        await withDeadline(seconds: 6) {
+            guard let resolution = await TTMLProvider.resolve(track: track) else { return nil }
+            let parsed = TTMLProvider.parsed(from: resolution.document)
+            guard !parsed.lines.isEmpty else { return nil }
+            return ProviderLyric(
+                platform: .amll,
+                format: .ttml,
+                lyrics: parsed,
+                rawLRC: "",
+                neteaseResponse: nil,
+                providerName: "AMLL TTML",
+                rawTTML: resolution.text)
+        }
+    }
+
+    /// Apple 取词带硬超时：超时返回 nil，让调用方立刻回落其它平台。
     private static func appleLyrics(
         track: Track, options: LyricMatchOptions
     ) async -> ProviderLyric? {
-        await withTaskGroup(of: ProviderLyric?.self) { group in
+        await withDeadline(seconds: 8) {
+            await AppleMusicLyrics.resolve(
+                track: track, card: options.appleCard, apiOrigin: options.appleAPIOrigin)
+        }
+    }
+    #endif
+
+    /// TTML 没带翻译时，从平台翻译行补齐；补齐链路最多 6 秒，超时保留原文。
+    private static func enrich(
+        _ provider: ProviderLyric, track: Track, options: LyricMatchOptions
+    ) async -> ProviderLyric {
+        guard options.mergeTranslation else { return provider }
+        if let merged = await withDeadline(seconds: 6, {
+            await LyricTranslationMerger.enrich(provider, track: track)
+        }) {
+            return merged
+        }
+        return provider
+    }
+
+    private static func withDeadline<T>(
+        seconds: Double, _ work: @escaping () async -> T?
+    ) async -> T? {
+        await withTaskGroup(of: T?.self) { group in
+            group.addTask { await work() }
             group.addTask {
-                await AppleMusicLyrics.resolve(
-                    track: track, card: options.appleCard, apiOrigin: options.appleAPIOrigin)
-            }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(8))
+                try? await Task.sleep(for: .seconds(seconds))
                 return nil
             }
             let first = await group.next() ?? nil
@@ -130,7 +171,6 @@ actor LyricResolver {
             return first
         }
     }
-    #endif
 
     /// 按平台搜索 → 打分挑最佳 → 取歌词。
     ///
@@ -159,6 +199,9 @@ actor LyricResolver {
                 durationMS: best.durationMS)
         case .appleMusic:
             // Apple 需要卡密和开关快照，统一走 resolveUncached 里的前置请求。
+            return nil
+        case .amll:
+            // AMLL 也走 resolveUncached 的前置优先级，不参与平台匹配。
             return nil
         }
     }
@@ -191,6 +234,8 @@ actor LyricResolver {
         case .kugou:
             candidates = await LyricProviders.kugouCandidates(keyword: keyword)
         case .appleMusic:
+            return nil
+        case .amll:
             return nil
         }
         return LyricMatching.pickBest(candidates, for: track)

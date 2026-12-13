@@ -275,24 +275,28 @@ final class MelismaLyricsModel: ObservableObject {
     /// AVPlayer 的 `timeControlStatus` 有时已经报 .playing，声音却还没出来
     /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
     private func push(_ player: PlayerService) {
-        // 自愈：词已发布、归属也对，但渲染器里没有文档——说明任何一条
-        // 装载路径都没走到。这里必须读播放器当前这份词，不能重放
-        // `lastReloadInputs`：切歌时最后一次 reload 往往是「清空」的 nil，
-        // 照它重放会一直把空文档装回去，表现就是下一首已经在唱、歌词
-        // 永远空白，退出播放页再进来才好。
+        // 心跳对账：只要播放器这份词/归属/轨道与渲染器记录不一致，就强制
+        // 重装一次。切歌时 SwiftUI 的 onReceive / updateUIView 可能被 TabView
+        // 或页面转场整块跳过，单靠事件会漏；这里每 0.2 秒兜一次，保证
+        // 「下一首已经在唱、歌词还是空的」不会一直存在。
         if player.lyrics?.isEmpty == false,
-           player.lyricsTrackID == player.currentTrack?.id,
-           lyricsView.document?.groups.isEmpty != false {
-            installedLyrics = nil
-            installedTTML = nil
-            installedTTMLShift = 0
-            installedTrackKey = nil
-            reload(
-                player.lyrics,
-                ttml: player.lyricTTML,
-                duration: player.duration,
-                force: true)
-            return
+           player.lyricsTrackID == player.currentTrack?.id {
+            let trackKey = player.currentTrack.map { "\($0.id)" } ?? ""
+            if lyricsView.document?.groups.isEmpty != false
+                || installedLyrics != player.lyrics
+                || installedTrackKey != trackKey
+                || (installedTTML == nil) != (player.lyricTTML == nil) {
+                installedLyrics = nil
+                installedTTML = nil
+                installedTTMLShift = 0
+                installedTrackKey = nil
+                reload(
+                    player.lyrics,
+                    ttml: player.lyricTTML,
+                    duration: player.duration,
+                    force: true)
+                return
+            }
         }
         // 控制栏可见期间持续记录视图高度；隐藏后冻结在最后值。
         // 渲染器拿它当焦点参考高度，视口变高焦点也钉在原像素上。
@@ -330,6 +334,14 @@ final class MelismaLyricsModel: ObservableObject {
                 time: time, playing: playing, seek: true, motion: motion)
         }
         _ = lyricsView.synchronize(time: time, playing: playing)
+        // 文档已装好但 display link 没跑起来（切歌瞬间被隐藏、视图刚进
+        // window、bounds 刚从 0 变成有效），这里强制补一帧。否则屏幕会
+        // 一直空着，直到退出播放页重进触发 didMoveToWindow 才恢复。
+        if lyricsView.document?.groups.isEmpty == false,
+           !lyricsView.isDisplayUpdateRunning,
+           !lyricsView.bounds.isEmpty {
+            _ = lyricsView.render(at: CACurrentMediaTime())
+        }
         // 暂停状态下渲染器的帧循环不推进：装载/换页后的文档要靠这里
         // 主动画一帧才会上屏，否则暂停时切歌就一直空白。
         if !playing, lyricsView.document?.groups.isEmpty == false,

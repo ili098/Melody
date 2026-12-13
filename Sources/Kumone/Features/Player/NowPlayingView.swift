@@ -753,8 +753,7 @@ struct NowPlayingView: View {
                     NowPlayingLyricsPager(isShown: showLyricsOnMobile, horizontalInset: 32) {
                         IOSImmersiveLyricsColumn(
                             chromeHidden: !showsImmersiveControls,
-                            onUserScroll: handleLyricsScroll,
-                            onLyricTap: revealImmersiveControls)
+                            onUserScroll: handleLyricsScroll)
                     }
                         .opacity(showLyricsOnMobile ? 1 : 0)
                         // 封面缩小是 0.42s 的 frame 动画，歌词如果同一帧淡入，

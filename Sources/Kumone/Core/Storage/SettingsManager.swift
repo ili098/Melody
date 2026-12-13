@@ -133,6 +133,7 @@ final class SettingsManager: ObservableObject {
         static let appleTTMLLyrics = "settings.appleTTMLLyrics"
         static let appleTTMLSourceName = "settings.appleTTMLSourceName"
         static let appleTTMLAPIOrigin = "settings.appleTTMLAPIOrigin"
+        static let mergeAppleTTMLTranslation = "settings.mergeAppleTTMLTranslation"
         static let autoHideImmersiveControls = "settings.autoHideImmersiveControls"
         static let preferVerbatimLyrics = "settings.preferVerbatimLyrics"
         static let lyricSourceOrder = "settings.lyricSourceOrder"
@@ -322,6 +323,14 @@ final class SettingsManager: ObservableObject {
         didSet { AppleTTMLCardStore.save(appleTTMLCard) }
     }
 
+    /// Apple / AMLL TTML 没有翻译时，从网易云 / QQ 的翻译行按时间对齐补进来。
+    @Published var mergeAppleTTMLTranslation: Bool {
+        didSet {
+            UserDefaults.standard.set(
+                mergeAppleTTMLTranslation, forKey: Keys.mergeAppleTTMLTranslation)
+        }
+    }
+
     /// 有逐字歌词就优先用它，即使它来自来源顺序更靠后的平台。
     @Published var preferVerbatimLyrics: Bool {
         didSet { UserDefaults.standard.set(preferVerbatimLyrics, forKey: Keys.preferVerbatimLyrics) }
@@ -343,7 +352,7 @@ final class SettingsManager: ObservableObject {
         // 缺的平台补在末尾：旧版本存下来的顺序、或将来新增平台都能用。
         // Apple 不进这个顺序，由独立开关控制优先级。
         for platform in LyricPlatform.allCases
-        where platform != .appleMusic && !order.contains(platform) {
+        where platform != .appleMusic && platform != .amll && !order.contains(platform) {
             order.append(platform)
         }
         return LyricMatchOptions(
@@ -351,6 +360,8 @@ final class SettingsManager: ObservableObject {
             preferVerbatim: preferVerbatimLyrics,
             platforms: order,
             appleTTML: appleTTMLLyrics,
+            amllTTML: onlineTTMLLyrics,
+            mergeTranslation: mergeAppleTTMLTranslation,
             appleCard: appleTTMLCard,
             appleAPIOrigin: appleTTMLAPIOrigin.isEmpty
                 ? AppleMusicEndpoint.defaultAPIOrigin
@@ -722,6 +733,8 @@ final class SettingsManager: ObservableObject {
         appleTTMLSourceName = defaults.string(forKey: Keys.appleTTMLSourceName) ?? ""
         appleTTMLAPIOrigin = defaults.string(forKey: Keys.appleTTMLAPIOrigin) ?? ""
         appleTTMLCard = AppleTTMLCardStore.load()
+        mergeAppleTTMLTranslation =
+            defaults.object(forKey: Keys.mergeAppleTTMLTranslation) as? Bool ?? true
         autoHideImmersiveControls =
             defaults.object(forKey: Keys.autoHideImmersiveControls) as? Bool ?? true
         lyricsFocusPosition = defaults.object(forKey: Keys.lyricsFocusPosition) as? Double ?? 0.40
