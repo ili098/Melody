@@ -12,8 +12,10 @@ struct PodcastsView: View {
 
     var body: some View {
         PodcastPagesRepresentable { route = $0 }
-            // 导航栏 / 标签栏后面也铺同一块底色：页面本体在安全区内，
-            // 上下两条系统栏的底色由这层背景补齐，不再露出白边。
+            // 全屏：页面铺到状态栏、Home 指示条、标签栏后面，系统栏直接
+            // 压在内容上，上下不再露出底色横带。
+            .ignoresSafeArea()
+            // 导航栏 / 标签栏后面也铺同一块底色。
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("播客")
             .navigationBarTitleDisplayMode(.large)
@@ -92,8 +94,12 @@ private struct PodcastPagesRepresentable: UIViewControllerRepresentable {
             controller?.presentLoginSheet()
         }
         controller.onOpenRadio = { onOpenRadio($0) }
-        // 页面本身是系统分组背景；不显式铺底时容器会在上下露出自己的底色。
         controller.view.backgroundColor = .systemGroupedBackground
+        // 全屏后系统栏是叠在内容上的：给滚动内容让出大标题栏与标签栏
+        // 的高度，滚动时内容仍然从毛玻璃下面穿过去。
+        controller.loadViewIfNeeded()
+        controller.additionalSafeAreaInsets = UIEdgeInsets(
+            top: 96, left: 0, bottom: 88, right: 0)
         return controller
     }
 

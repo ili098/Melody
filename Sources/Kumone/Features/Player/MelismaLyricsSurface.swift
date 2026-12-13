@@ -64,6 +64,11 @@ final class MelismaLyricsModel: ObservableObject {
     /// 时间必须是连续的。再叠一层 seek 保持 / 追赶窗口，画面就会领先
     /// 人声，等窗口结束再回拨——渲染器把回拨当成新 seek，整句重扫。
     private var playbackClock = LyricsPlaybackClock()
+    /// 点歌词后的短窗口：只按点击目标外推，忽略播放器 seek 落定前报回的
+    /// 中间位置。否则外推时钟会来回重锚，渲染器把它当成第二次 seek，
+    /// cascade 被打断，逐字就一卡一抽。
+    private var lyricTapHoldUntil = ContinuousClock.now
+    private var wasPlayingLastPush = false
 
     /// MelismaKit 自带的 pan 只用来纵向浏览歌词，但它会把手势全部吃掉，
     /// 外层「左滑看评论」的 TabView 就再也收不到水平拖动。用一个 delegate
@@ -95,6 +100,7 @@ final class MelismaLyricsModel: ObservableObject {
                     to: max(0, time),
                     rate: wasPlaying ? 1 : 0,
                     at: CACurrentMediaTime())
+                self.lyricTapHoldUntil = .now + .milliseconds(650)
                 _ = self.lyricsView.synchronize(
                     time: max(0, time),
                     playing: wasPlaying,
@@ -320,6 +326,11 @@ final class MelismaLyricsModel: ObservableObject {
         let raw = player.clock.progress + shift
         let limit = duration.isFinite && duration > 0 ? duration : player.duration
         var sample = raw.isFinite ? raw : 0
+        // 刚点完歌词：播放器的 seek 还没落定，这段只按点击目标外推。
+        if ContinuousClock.now < lyricTapHoldUntil {
+            let projected = playbackClock.position(at: host, duration: limit)
+            return (projected.isFinite ? projected : 0, playing)
+        }
         // 混音交接：新曲开头一小段时间播放器可能还在报上一首的进度，
         // 这个值会超过新文档整首的时长。任何超过整首时长的位置都只可能
         // 来自上一首，直接按开头处理——否则新词会先被拉到「最后一句」，
@@ -387,6 +398,14 @@ final class MelismaLyricsModel: ObservableObject {
             player,
             shift: installedTTMLShift,
             duration: max(player.duration, lyricsView.document?.duration ?? 0))
+        // 播放 → 暂停的那一下：把渲染器时钟强制锚在暂停位置。只喂
+        // synchronize(playing:false) 时，渲染器内部时钟可能仍按上一帧
+        // 的外推继续走，逐字看起来还在跑。
+        if wasPlayingLastPush, !sample.playing {
+            _ = lyricsView.synchronize(
+                time: sample.time, playing: false, seek: true, motion: .immediate)
+        }
+        wasPlayingLastPush = sample.playing
         _ = lyricsView.synchronize(time: sample.time, playing: sample.playing)
         // 暂停时帧循环不推进，装载/换页后主动画一帧。
         if !sample.playing, !lyricsView.bounds.isEmpty {
