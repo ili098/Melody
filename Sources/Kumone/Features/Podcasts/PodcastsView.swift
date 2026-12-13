@@ -8,18 +8,25 @@ import SwiftUI
 /// 压出一条白色横带，还会把左滑返回一起吃掉。
 struct PodcastsView: View {
     @State private var route: PodcastRoute?
+    @State private var scrolled = false
 
     var body: some View {
-        PodcastPagesRepresentable(onOpenRadio: { route = PodcastRoute(id: $0) })
-            .navigationTitle("播客")
-            .navigationBarTitleDisplayMode(.large)
-            // 上游下滑后是毛玻璃。UIKit 集合视图不归 SwiftUI 的滚动观察管，
-            // 导航栏永远停在透明档，这里直接上常驻毛玻璃。
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-            .navigationDestination(item: $route) { route in
-                PodcastRadioScreen(radioID: route.id)
+        PodcastPagesRepresentable(
+            onOpenRadio: { route = PodcastRoute(id: $0) },
+            onScroll: { offset in
+                let past = offset > 8
+                if past != scrolled { scrolled = past }
             }
+        )
+        .navigationTitle("播客")
+        .navigationBarTitleDisplayMode(.large)
+        // 和系统/上游一致：停在顶部时导航栏透明，内容滚上去才浮出毛玻璃。
+        // UIKit 集合视图不归 SwiftUI 的滚动观察管，这里自己盯 contentOffset。
+        .toolbarBackground(scrolled ? .visible : .hidden, for: .navigationBar)
+        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+        .navigationDestination(item: $route) { route in
+            PodcastRadioScreen(radioID: route.id)
+        }
     }
 }
 
@@ -83,12 +90,34 @@ private struct PodcastRoute: Identifiable, Hashable {
 
 private struct PodcastPagesRepresentable: UIViewControllerRepresentable {
     let onOpenRadio: (Int) -> Void
+    var onScroll: ((CGFloat) -> Void)?
 
     final class Coordinator {
         var onOpenRadio: (Int) -> Void
+        var onScroll: ((CGFloat) -> Void)?
+        private var observation: NSKeyValueObservation?
 
         init(onOpenRadio: @escaping (Int) -> Void) {
             self.onOpenRadio = onOpenRadio
+        }
+
+        /// 上游页面是纯 UIKit 集合视图，SwiftUI 的导航栏看不到它的滚动。
+        /// 这里直接 KVO 它的 contentOffset，用来驱动导航栏的毛玻璃。
+        func observeScroll(in view: UIView) {
+            guard observation == nil else { return }
+            guard let scrollView = Self.firstScrollView(in: view) else { return }
+            observation = scrollView.observe(\.contentOffset, options: [.initial, .new]) { [weak self] scroll, _ in
+                let offset = scroll.contentOffset.y + scroll.adjustedContentInset.top
+                DispatchQueue.main.async { self?.onScroll?(offset) }
+            }
+        }
+
+        private static func firstScrollView(in view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView { return scroll }
+            for subview in view.subviews {
+                if let found = firstScrollView(in: subview) { return found }
+            }
+            return nil
         }
     }
 
@@ -100,11 +129,20 @@ private struct PodcastPagesRepresentable: UIViewControllerRepresentable {
         controller.onOpenRadio = { [weak coordinator = context.coordinator] in
             coordinator?.onOpenRadio($0)
         }
+        // 页面本身是浅色分组背景；不显式铺底时，SwiftUI 容器会在
+        // 集合视图没铺满的地方露出一条系统白边。
+        controller.view.backgroundColor = .systemGroupedBackground
+        controller.loadViewIfNeeded()
+        DispatchQueue.main.async { [weak coordinator = context.coordinator, weak controller] in
+            guard let controller else { return }
+            coordinator?.observeScroll(in: controller.view)
+        }
         return controller
     }
 
     func updateUIViewController(_ controller: PodcastsViewController, context: Context) {
         context.coordinator.onOpenRadio = onOpenRadio
+        context.coordinator.onScroll = onScroll
         controller.onOpenRadio = { [weak coordinator = context.coordinator] in
             coordinator?.onOpenRadio($0)
         }
