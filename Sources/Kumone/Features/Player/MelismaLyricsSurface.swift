@@ -28,17 +28,12 @@ final class MelismaLyricsModel: ObservableObject {
     /// 而不是瞬间平移。只对点击生效，拖动进度条仍是 `.immediate`。
     private var cascadeSeekPending = false
     private var cascadeSeekDeadline = ContinuousClock.now
-    /// 点击跳句后：立即起一次 cascade，并在 1.5 秒内只按点击目标外推，
-    /// 忽略 seek 落定前报回的旧位置——否则那一帧会把渲染器拉回上一句，
-    /// 弹簧被打断，逐字重扫。
-    private var lyricTapTarget: TimeInterval = 0
-    private var lyricTapHost: CFTimeInterval = 0
-    private var lyricTapHoldUntil = ContinuousClock.now
+    /// 点击跳转那一刻是否在播放。pending 期间沿用它，避免 seek 的 loading
+    /// 把逐字状态来回翻。
+    private var cascadePlaying = false
     /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
     private var visibleAlignHeight: CGFloat = 0
     private var chromeIsHidden = false
-    /// 最近一次 reload 的输入，自愈重装时原样重放。
-    private var lastReloadInputs: (lyrics: ParsedLyrics?, ttml: TTMLPresentation?, duration: TimeInterval)?
     private var installedDuration: TimeInterval = -1
     private var installedVerbatim = true
     private var installedTranslation = true
@@ -48,9 +43,18 @@ final class MelismaLyricsModel: ObservableObject {
     /// 扫光，也不会出现短句整行纯白。离散高亮不能用于行级歌词——它对
     /// 单 atom 的行永远算出 `progress = 1`，会把同一段里的短句全点亮。
     private var lineTimingOnly = false
-    /// 上一次装载的是哪首歌。切歌时 currentTrack 与 lyrics 会各自发布一次，
-    /// 两次都走 reload 会让同一份文档装两遍，旧图层叠在新图层下面就是鬼影。
-    private var installedTrackKey: String?
+    /// 长歌词（行数多）时降级模糊/预渲染参数，避免弹簧滚动掉帧。
+    private var heavyDocument = false
+    /// 当前装的 TTML 的轻量指纹。整份文档做深比较太贵，心跳里只比指纹。
+    private var installedTTMLKey = ""
+    /// 防重入：install 会同步布局+渲染，不能在自己的更新里再被调一次。
+    private var isReloading = false
+    /// 歌词页是否在前台。和 MeloX 的 active 一样：不可见时不跑帧循环。
+    private var isActive = true
+    private var lastSyncTime: TimeInterval = 0
+    private var lastSyncPlaying = false
+    /// 宿主视图最近一次布局的尺寸，用来判断是否需要重排。
+    private var hostSize = CGSize.zero
 
     /// 心跳。渲染器的时钟是「收到 playing:true 就自己按宿主时间外推」，
     /// 只在状态变化时喂采样还不够——AVPlayer 卡在缓冲、或者地址根本放不出来
@@ -77,24 +81,24 @@ final class MelismaLyricsModel: ObservableObject {
                 // 点击是「跳句」，不是拖进度条：紧跟其后的时钟跳变交给
                 // `.cascade`（MelismaKit 文档里点击行的指定动效），
                 // 让新旧两段歌词按阅读方向级联跟进。
+                // 顺序和 MeloX 一致：先 seek，再 synchronize。
+                let wasPlaying = PlayerService.shared.isAudiblyPlaying
                 self.onLyricTap?()
+                self.cascadePlaying = wasPlaying
                 self.cascadeSeekPending = true
                 self.cascadeSeekDeadline = ContinuousClock.now + .seconds(2)
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
                 // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
                 self.onSeek?(time - self.installedTTMLShift)
-                // 不管偏差多小都起一次 cascade，保证弹簧一定出现；
-                // 随后的旧位置采样由 lyricTapHold 挡住。
-                let target = max(0, time)
-                self.cascadeSeekPending = false
-                self.lyricTapTarget = target
-                self.lyricTapHost = CACurrentMediaTime()
-                self.lyricTapHoldUntil = .now + .milliseconds(1500)
                 _ = self.lyricsView.synchronize(
-                    time: target,
-                    playing: PlayerService.shared.isPlaying,
+                    time: max(0, time),
+                    playing: wasPlaying,
                     seek: true,
-                    motion: .cascade)
+                    motion: .cascade
+                )
+                if !wasPlaying && !self.lyricsView.bounds.isEmpty {
+                    _ = self.lyricsView.render(at: CACurrentMediaTime())
+                }
             }
         }
     }
@@ -110,7 +114,8 @@ final class MelismaLyricsModel: ObservableObject {
         // 焦点行压在偏上位置，给下方的翻译和封面留空间。
         config.alignPosition = compact ? 0.5 : (horizontal ? 0.44 : 0.40)
         config.springDuration = 0.5
-        config.springBounce = 0.6
+        // MeloX 用 0.34：点击跳句时级联滑过去更稳，不会冲过头再弹一下。
+        config.springBounce = 0.34
         config.showTranslation = true
         config.showRomanization = true
         config.showRuby = true
@@ -122,17 +127,23 @@ final class MelismaLyricsModel: ObservableObject {
         // 在间奏时多滚一段，已按原版行为撤回。
         config.interludeTakesFocus = false
         config.palette.mainActive = .white
-        config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
-        config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.45)
+        // 对齐 MeloX：非当前行压到 0.26，当前行纯白 + 发光，亮暗对比拉开。
+        config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.26)
+        config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.26)
+        config.palette.emphasisGlow = .white
+        config.palette.backgroundActive = LyricsColor(1, 1, 1, alpha: 0.86)
+        config.palette.backgroundInactive = LyricsColor(1, 1, 1, alpha: 0.55)
+        config.palette.backgroundKaraoke = LyricsColor(1, 1, 1, alpha: 0.90)
+        config.blendOpacity = 0.88
+        config.glow = true
+        config.glowRadiusScale = 1.2
         // 不要把「刚唱完、还在前景缓冲段里」的行继续按全亮渲染：
         // 那会让夹在两句之间的短句（只有几个字）也整行发白，看起来像
         // 非当前行被选中。当前行之外一律走暗色。
         config.preserveCompletedHighlight = false
-        // 翻译沿用正文的墨色（mainActive，纯白），不再是偏蓝的灰调；
-        // 亮度由渲染器按所在行算并封顶 0.3——当前行还是原来的 0.3，
-        // 未播放行跟着原文一起压暗，不会反过来比原文更亮。
-        config.palette.translation = LyricsColor(1, 1, 1, alpha: 0.3)
-        config.palette.lineTimingSubInactive = LyricsColor(1, 1, 1, alpha: 0.3)
+        // 翻译沿用正文的墨色（主行当前色），亮度由渲染器按所在行算。
+        config.palette.translation = LyricsColor(1, 1, 1, alpha: 0.26)
+        config.palette.lineTimingSubInactive = LyricsColor(1, 1, 1, alpha: 0.56)
         config.motion.blurRadius = 1.0
         config.motion.maximumBlurRadius = 2.0
         // 换句时渲染器会把刚被换下的那一行「补扫」到行尾，补扫期间它仍按
@@ -216,6 +227,24 @@ final class MelismaLyricsModel: ObservableObject {
         }
         config.highlightMode = .smooth
         config.lineTimingOnly = lineTimingOnly
+        // 长歌词 / 整行歌词的降级档：弹簧滚动时每帧都要烘焙模糊位图，
+        // 行数一多主线程直接顶到帧预算。这里压缩预渲染范围、降低烘焙
+        // 分辨率并放大缓存，肉眼几乎看不出差别，掉帧会明显好转。
+        if heavyDocument {
+            config.motion.blurRadius = 0.6
+            config.motion.maximumBlurRadius = 1.2
+            config.overscan = 200
+            config.renderScale = 0.9
+            config.cacheBudgetBytes = 28 * 1024 * 1024
+        } else {
+            config.overscan = 280
+            config.renderScale = 0.95
+        }
+        if lineTimingOnly {
+            // 整行歌词每行都是宽文本，模糊烘焙比逐字行更贵，半径再收一点。
+            config.motion.blurRadius = min(config.motion.blurRadius, 0.7)
+            config.motion.maximumBlurRadius = min(config.motion.maximumBlurRadius, 1.4)
+        }
         return config
     }
 
@@ -295,18 +324,7 @@ final class MelismaLyricsModel: ObservableObject {
     /// AVPlayer 的 `timeControlStatus` 有时已经报 .playing，声音却还没出来
     /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
     private func push(_ player: PlayerService) {
-        // 自愈：词已发布、归属也对，但渲染器里没有文档——说明任何一条
-        // 装载路径都没走到。0.2 秒一拍的心跳里原样重放最近一次输入。
-        if player.lyrics?.isEmpty == false,
-           player.lyricsTrackID == player.currentTrack?.id,
-           lyricsView.document?.groups.isEmpty != false,
-           let last = lastReloadInputs {
-            installedLyrics = nil
-            installedTTML = nil
-            installedTrackKey = nil
-            reload(last.lyrics, ttml: last.ttml, duration: last.duration, force: true)
-            return
-        }
+        guard isActive else { return }
         // 控制栏可见期间持续记录视图高度；隐藏后冻结在最后值。
         // 渲染器拿它当焦点参考高度，视口变高焦点也钉在原像素上。
         if !chromeIsHidden {
@@ -315,41 +333,54 @@ final class MelismaLyricsModel: ObservableObject {
         }
         lyricsView.focusReferenceHeight = visibleAlignHeight
         let now = ContinuousClock.now
-        // TTML 与基准版本整体差一个前奏时，文档时间 = 播放时间 + 偏移。
-        // 平台逐字歌词的偏移恒为 0，这条路径和以前完全一致。
-        var time = player.livePlaybackTime + installedTTMLShift
-        if now < lyricTapHoldUntil {
-            time = lyricTapTarget
-                + (CACurrentMediaTime() - lyricTapHost) * (player.isPlaying ? 1 : 0)
+        if cascadeSeekPending, now > cascadeSeekDeadline {
+            cascadeSeekPending = false
         }
+        // 点击跳转后的两秒内用目标进度（seek 已经把 progress 设成目标值），
+        // 不用 AVPlayer 的当前时间：后者在 seek 落地前还停在旧位置，会被
+        // 判成一次大跳变，刚起步的 cascade 直接被锚死——就是点完「抽搐」。
+        var time = (cascadeSeekPending ? player.progress : player.livePlaybackTime)
+            + installedTTMLShift
+        // 兜底：live 仍可能卡在上一首的超大值，目标进度还在文档内就用目标值。
+        if let duration = lyricsView.document?.duration, duration > 0,
+           time > duration + 0.5,
+           player.progress + installedTTMLShift <= duration {
+            time = player.progress + installedTTMLShift
+        }
+        if !time.isFinite { time = 0 }
         if abs(time - lastPushedTime) > 0.01 {
             lastPushedTime = time
             lastAdvanceAt = now
         }
-        let stalled = player.isPlaying && (now - lastAdvanceAt) > .milliseconds(500)
-        let playing = player.isAudiblyPlaying && !stalled
+        // 点歌词后的两秒内，播放状态沿用点击那一刻（MeloX 的 lyricTapRevision
+        // 同理）：seek 会让 AVPlayer 短暂进入 loading，若这里跟着翻成 false，
+        // 逐字高亮就会「停—跑—停」地抽。
+        let pendingTap = cascadeSeekPending
+        let stalled = !pendingTap && player.isPlaying
+            && (now - lastAdvanceAt) > .milliseconds(500)
+        let playing = pendingTap ? cascadePlaying : (player.isAudiblyPlaying && !stalled)
+        lastSyncTime = time
+        lastSyncPlaying = playing
 
-        // 渲染器内部时钟一旦被某次暂停/缓冲采样锚在旧位置，只靠
-        // synchronize 的「差值 > 0.5 秒才当 seek」判断不一定能拉回来：
-        // 它要求这次的采样真的送到，且播放状态没在切换。偏差超过 1 秒
-        // 就直接强制重锚——宁可跳一下，也不能让逐字高亮停在第一句、
-        // 人声已经唱到第五句。用户正在手动浏览时不抢，等他点行或超时回来。
-        if cascadeSeekPending, now > cascadeSeekDeadline {
-            cascadeSeekPending = false
+        // 文档对账（MeloX 的 changed 判定）：歌词内容、TTML 指纹或时长
+        // 变了才重装；渲染器空着也必须补装。其余时候只 synchronize。
+        let hasLyrics = player.lyrics?.isEmpty == false || player.lyricTTML != nil
+        let rendererEmpty = lyricsView.document?.groups.isEmpty != false
+        if (hasLyrics && rendererEmpty)
+            || player.lyrics != installedLyrics
+            || Self.ttmlKey(player.lyricTTML) != installedTTMLKey
+            || abs(player.duration - installedDuration) > 0.5 {
+            reload(
+                player.lyrics,
+                ttml: player.lyricTTML,
+                duration: player.duration)
+            return
         }
-        // 点击后的跳变门槛放低：相邻两句常常只差零点几秒，用 1 秒的
-        // 阈值会漏掉，点完还是硬切。
-        let drift = abs(time - lyricsView.currentMediaTime)
-        if now >= lyricTapHoldUntil,
-           lyricsView.isFollowing, drift > (cascadeSeekPending ? 0.2 : 1.0) {
-            let motion: LyricsSeekMotion = cascadeSeekPending ? .cascade : .immediate
-            cascadeSeekPending = false
-            _ = lyricsView.synchronize(
-                time: time, playing: playing, seek: true, motion: motion)
-        }
+
+        // 不再自己判 drift、抢着 seek：交给 synchronize 内部的跳变判定。
+        // 心跳每拍一发 seek 才是「点完一直抽」的来源。
         _ = lyricsView.synchronize(time: time, playing: playing)
-        // 暂停状态下渲染器的帧循环不推进：装载/换页后的文档要靠这里
-        // 主动画一帧才会上屏，否则暂停时切歌就一直空白。
+        // 暂停时帧循环不推进，装载/换页后主动画一帧。
         if !playing, lyricsView.document?.groups.isEmpty == false,
            !lyricsView.bounds.isEmpty {
             _ = lyricsView.render(at: CACurrentMediaTime())
@@ -377,101 +408,76 @@ final class MelismaLyricsModel: ObservableObject {
     func hardReset() {
         installedLyrics = nil
         installedTTML = nil
+        installedTTMLKey = ""
         installedTTMLShift = 0
         cascadeSeekPending = false
-        installedTrackKey = nil
         installedDuration = -1
         lastPushedTime = -1
         lastAdvanceAt = .now
         lyricsView.clear(time: 0, playing: false)
-        // 不再调 releaseRenderingResources()：它会把 displayLink 一起
-        // invalidate，切歌频繁时弹簧滚动偶尔不再推进。clear 内部已经清了
-        // 图形组、位图缓存和布局缓存，足够避免残留。
-        // clear 不会立即重绘：这里排一次版，换歌瞬间旧歌词才会真的消失。
         lyricsView.setNeedsLayout()
-        lyricsView.layoutIfNeeded()
     }
 
     /// 歌词、时长或显示选项变化时才重建文档；其余时候只让时钟推进。
     ///
-    /// `ttml` 是同一首歌的升级版本：平台逐字先装，TTML 后到就再装一次。
-    /// 两者都为空才算真的没词。
+    /// 结构对齐 MeloX：不 clear、不校验归属，直接 install 替换旧文档；
+    /// 只有「没有歌词」时才 clear。
     func reload(
         _ lyrics: ParsedLyrics?,
         ttml: TTMLPresentation? = nil,
-        duration: TimeInterval,
-        force: Bool = false
+        duration: TimeInterval
     ) {
-        lastReloadInputs = (lyrics, ttml, duration)
-        // 所有权校验：只有播放器认定「这份歌词属于当前这首歌」才允许装载。
-        //
-        // 切歌是一个多字段、跨异步的交接：currentTrack 先换，lyrics 要等
-        // 匹配器返回才落地。任何一次 reload 如果拿到的还是上一首的旧文档，
-        // 装进去就会带一整段约一秒的入场动画——用户看到的就是「新歌词
-        // 出来时上一首闪了一下」。不归属当前歌的歌词一律只清不装。
-        let currentID = PlayerService.shared.currentTrack?.id
-        let owned = PlayerService.shared.lyricsTrackID == currentID
-        guard owned else {
-            installedLyrics = nil
-            installedTTML = nil
-            installedTTMLShift = 0
-            installedTrackKey = currentID.map(String.init)
-            installedDuration = duration
-            installedVerbatim = SettingsManager.shared.verbatimLyrics
-            installedTranslation = SettingsManager.shared.showLyricsTranslation
-            lyricsView.clear(time: 0, playing: false)
-            lyricsView.setNeedsLayout()
-            lyricsView.layoutIfNeeded()
-            return
-        }
-
+        guard !isReloading else { return }
+        isReloading = true
+        defer { isReloading = false }
         let verbatim = SettingsManager.shared.verbatimLyrics
         let translation = SettingsManager.shared.showLyricsTranslation
-        let trackKey = PlayerService.shared.currentTrack.map { "\($0.id)" } ?? ""
-        let trackChanged = trackKey != installedTrackKey
-        // 文档是不是真的换了（不是显示选项变，而是歌词本体变了）。
-        // TTML 到达也算换文档：它是同一首歌的第二份时间轴。
-        let documentChanged = trackChanged || lyrics != installedLyrics || ttml != installedTTML
+        let rawTTMLKey = Self.ttmlKey(ttml)
+        // 时间里有 NaN/inf/超大值的 TTML 宁可不用：渲染器布局会把它转
+        // Int，直接崩在歌词页。丢掉它，退回平台解析出来的那份。
+        let validTTML: TTMLPresentation? = ttml.flatMap {
+            Self.isRenderable($0.document) ? $0 : nil
+        }
 
-        guard force
-            || documentChanged
+        // 文档是不是真的换了（不是显示选项变，而是歌词本体变了）。
+        let rendererEmpty = lyricsView.document?.groups.isEmpty != false
+        let hasLyrics = lyrics?.isEmpty == false || validTTML != nil
+        guard (rendererEmpty && hasLyrics)
+            || lyrics != installedLyrics
+            || rawTTMLKey != installedTTMLKey
             || abs(duration - installedDuration) > 0.5
             || verbatim != installedVerbatim
             || translation != installedTranslation
         else { return }
 
-        // 上一份文档是不是空的。切歌会先把歌词清成 nil，然后新歌词才到；
-        // 那一刻 AVPlayer 往往还没换 item，livePlaybackTime 仍是上一首的
-        // 位置——照它装载会把新歌词装到旧时间轴上（看起来像上一首没走）。
+        // 切歌会先把歌词清成 nil，然后新歌词才到；那一刻 AVPlayer 往往
+        // 还没换 item，livePlaybackTime 仍是上一首的位置——照它装载会把
+        // 新歌词装到旧时间轴上（看起来像上一首没走）。
         let wasEmpty = installedLyrics == nil
         installedLyrics = lyrics
-        installedTTML = ttml
-        installedTTMLShift = ttml?.shift ?? 0
+        installedTTML = validTTML
+        installedTTMLKey = rawTTMLKey
+        installedTTMLShift = validTTML?.shift ?? 0
         installedDuration = duration
         installedVerbatim = verbatim
         installedTranslation = translation
-        installedTrackKey = trackKey
 
-        // 一律读实时位置，别用 0.2 秒粗采样，否则装载时先偏一次。
-        // 换歌、或者切歌后的第一份歌词，位置取播放器的目标进度（startPlaying
-        // 已经把它设成 0 或恢复点），不能用 livePlaybackTime——那一刻
-        // AVPlayer 往往还停在上一首，把新歌词装到旧时间轴上。
-        let fresh = trackChanged || wasEmpty
-        let ttmlShift = ttml?.shift ?? 0
-        let base: TimeInterval = fresh
+        // 文档时间 = 媒体时间 + 偏移。平台逐字歌词的偏移恒为 0。
+        // NaN/inf 一律归零，渲染器内部把 Double 转 Int 时会直接 trap。
+        let ttmlShift = validTTML?.shift ?? 0
+        let base: TimeInterval = wasEmpty
             ? PlayerService.shared.progress
             : PlayerService.shared.livePlaybackTime
-        // 文档时间 = 媒体时间 + 偏移。平台逐字歌词的偏移恒为 0，
-        // 这条路径和改动前完全一致。
-        let time = base + ttmlShift
-        let playing = fresh ? false : PlayerService.shared.isAudiblyPlaying
+        let rawTime = base + ttmlShift
+        let time = rawTime.isFinite ? max(0, rawTime) : 0
+        let playing = PlayerService.shared.isAudiblyPlaying
 
+        let ttml = validTTML
         guard ttml != nil || (lyrics?.isEmpty == false) else {
             lyricsView.clear(time: time, playing: playing)
             // clear 只把文档置空，不会立即重绘。不排一次版，上一首的歌词
             // 会一直挂在屏幕上，直到新歌词装进来。
             lyricsView.setNeedsLayout()
-            lyricsView.layoutIfNeeded()
             return
         }
 
@@ -483,12 +489,6 @@ final class MelismaLyricsModel: ObservableObject {
         if wantsLineTiming != lineTimingOnly {
             lineTimingOnly = wantsLineTiming
             lyricsView.configuration = configuration(lineTimingOnly: wantsLineTiming)
-        }
-
-        // 换歌/换歌词时先清掉旧文档。install 只是换数据源，上一层已经
-        // 烘焙好的位图不会自动消失，新旧两套行叠在一起就是换句时的鬼影。
-        if documentChanged && installedLyrics != nil {
-            lyricsView.clear(time: time, playing: playing)
         }
 
         let document: MelismaKit.LyricsDocument
@@ -504,23 +504,164 @@ final class MelismaLyricsModel: ObservableObject {
         } else {
             lyricsView.clear(time: time, playing: playing)
             lyricsView.setNeedsLayout()
-            lyricsView.layoutIfNeeded()
             return
         }
 
+        // 交给渲染器之前消毒：丢掉时间非法/超大值的行，夹进可渲染区间。
+        // 渲染器会把行高、像素宽高从 Double 转 Int，NaN/inf/1e300 都会 trap。
+        guard let safe = Self.sanitized(document, fallbackDuration: duration) else {
+            lyricsView.clear(time: time, playing: playing)
+            lyricsView.setNeedsLayout()
+            return
+        }
+
+        // 行数多的时候切到降级档（模糊半径更小、预渲染范围更窄、
+        // 缓存更大），否则切歌时第一波模糊烘焙就会把主线程顶满。
+        let heavy = safe.groups.count > 60
+        if heavy != heavyDocument {
+            heavyDocument = heavy
+            lyricsView.configuration = configuration(lineTimingOnly: lineTimingOnly)
+        }
+
+        // 不再先 clear：install 内部会拆掉旧图层、清缓存并重建，和 MeloX 一致。
         lyricsView.install(
-            document: document,
+            document: safe,
             time: time,
             playing: playing
         )
-        if documentChanged {
-            // 渲染器常驻后，install 不会自动触发布局：切歌时新歌词装进去了，
-            // 但没排一次版就画不出来——表现为「切歌没有歌词，切到评论页再
-            // 回来才有」。这里主动排一次，再强制下一帧重排，双保险。
-            lyricsView.setNeedsLayout()
-            lyricsView.layoutIfNeeded()
-            lyricsView.refreshLayout()
+        lastSyncTime = time
+        lastSyncPlaying = playing
+        // 暂停时帧循环不推进，装完主动画一帧，否则屏幕上还是空的。
+        if !playing, !lyricsView.bounds.isEmpty {
+            _ = lyricsView.synchronize(
+                time: time, playing: false, seek: true, motion: .immediate)
+            _ = lyricsView.render(at: CACurrentMediaTime())
         }
+    }
+
+    /// 歌词视图进入 window：补一次跳转同步 + 渲染。
+    ///
+    /// 「切歌没歌词、滑到评论区再滑回来才有」就是这条路径漏了：分页器
+    /// 转场/被盖住时 install 装进去了却没画，滑回来那次布局才把它画出来。
+    func hostDidAppear() {
+        guard lyricsView.window != nil else { return }
+        let size = lyricsView.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        guard lyricsView.document?.groups.isEmpty == false else { return }
+        hostSize = size
+        lyricsView.refreshLayout()
+        _ = lyricsView.synchronize(
+            time: lastSyncTime, playing: lastSyncPlaying, seek: true, motion: .immediate)
+        _ = lyricsView.render(at: CACurrentMediaTime())
+    }
+
+    /// 视图尺寸变化（分页器落位、控制栏收放）：重排并补一帧，不改滚动位置。
+    func hostLayoutChanged() {
+        guard lyricsView.window != nil else { return }
+        let size = lyricsView.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        guard lyricsView.document?.groups.isEmpty == false else { return }
+        guard size != hostSize else { return }
+        hostSize = size
+        lyricsView.refreshLayout()
+        _ = lyricsView.render(at: CACurrentMediaTime())
+    }
+
+    /// 歌词页/歌词窗是否在前台。对齐 MeloX 的 active：
+    /// 不可见时不跑帧循环；重新可见时补一次跳转同步并画一帧。
+    func setActive(_ active: Bool) {
+        let becameVisible = active && !lyricsView.automaticDisplayUpdates
+        lyricsView.automaticDisplayUpdates = active
+        isActive = active
+        guard active, becameVisible else { return }
+        _ = lyricsView.synchronize(
+            time: lastSyncTime, playing: lastSyncPlaying,
+            seek: true, motion: .immediate)
+        if !lyricsView.bounds.isEmpty {
+            _ = lyricsView.render(at: CACurrentMediaTime())
+        }
+    }
+
+    /// TTML 的轻量指纹：心跳里判断「是不是换了一份文档」，不做深比较。
+    private static func ttmlKey(_ presentation: TTMLPresentation?) -> String {
+        guard let presentation else { return "" }
+        let document = presentation.document
+        let first = document.groups.first?.main.range.start ?? -1
+        let last = document.groups.last?.main.range.end ?? -1
+        return "\(document.groups.count)|\(presentation.shift)|\(first)|\(last)"
+    }
+
+    /// 文档能不能安全交给渲染器：所有主行、词范围都是有限值，时长合理。
+    private static func isRenderable(_ document: MelismaKit.LyricsDocument) -> Bool {
+        guard !document.groups.isEmpty else { return false }
+        return document.groups.allSatisfy { group in
+            group.main.range.start.isFinite
+                && group.main.range.end.isFinite
+                && group.main.range.duration < 86_400
+                && group.main.words.allSatisfy {
+                    $0.range.start.isFinite && $0.range.end.isFinite
+                }
+        }
+    }
+
+    /// 把文档的时间夹进 [0, 24h] 并保证 end 不早于 start。
+    private static func sanitized(
+        _ document: MelismaKit.LyricsDocument,
+        fallbackDuration: TimeInterval
+    ) -> MelismaKit.LyricsDocument? {
+        let limit = 86_400.0
+        func range(_ value: MelismaKit.LyricRange) -> MelismaKit.LyricRange? {
+            guard value.start.isFinite, value.end.isFinite else { return nil }
+            let start = min(max(value.start, 0), limit)
+            let end = min(max(value.end, start + 0.01), limit + 1)
+            return MelismaKit.LyricRange(start, end)
+        }
+        func words(_ value: [MelismaKit.LyricWord]) -> [MelismaKit.LyricWord] {
+            value.compactMap { word in
+                guard let wordRange = range(word.range) else { return nil }
+                var copy = word
+                copy.range = wordRange
+                return copy
+            }
+        }
+        func layers(_ value: [MelismaKit.LyricTextLayer]) -> [MelismaKit.LyricTextLayer] {
+            value.map { layer in
+                var copy = layer
+                copy.words = words(layer.words)
+                return copy
+            }
+        }
+        func line(_ value: MelismaKit.LyricLine) -> MelismaKit.LyricLine? {
+            guard let lineRange = range(value.range) else { return nil }
+            var copy = value
+            copy.range = lineRange
+            copy.words = words(value.words)
+            copy.translations = layers(value.translations)
+            copy.romanizations = layers(value.romanizations)
+            return copy
+        }
+
+        var groups: [MelismaKit.LyricGroup] = []
+        groups.reserveCapacity(document.groups.count)
+        for group in document.groups {
+            guard let main = line(group.main) else { continue }
+            groups.append(
+                MelismaKit.LyricGroup(
+                    main: main,
+                    background: group.background.flatMap(line)))
+        }
+        guard !groups.isEmpty else { return nil }
+
+        let rawDuration = document.duration.isFinite ? document.duration : fallbackDuration
+        let duration = rawDuration.isFinite ? min(max(rawDuration, 0), limit) : 0
+        return MelismaKit.LyricsDocument(
+            groups: groups,
+            title: document.title,
+            duration: duration,
+            diagnostics: document.diagnostics,
+            timingMode: document.timingMode,
+            metadata: document.metadata
+        )
     }
 
     private static func document(
@@ -653,16 +794,25 @@ struct MelismaLyricsSurface: View {
     var onUserScroll: ((CGFloat) -> Void)? = nil
     /// 点歌词行（跳转）时回调。
     var onLyricTap: (() -> Void)? = nil
-    /// 这一块歌词是否在前台可见。不可见时停掉帧循环。
+    /// 这一块歌词是否在前台可见。对齐 MeloX 的 active：不可见时不跑帧循环，
+    /// 重新可见时补一次跳转同步并画一帧——「切到别的页再回来」不会再空着。
     var active: Bool = true
 
     var body: some View {
-        MelismaKitViewRepresentable(view: model.lyricsView) { [model] _ in
-            // SwiftUI 刷新必达：player 的歌/词/TTML 任一变化都会让本视图
-            // 重算并走到这里。装载不再依赖订阅链的时序，哪一环漏了也能
-            // 在下一拍补上（reload 内部判重，重复调用无副作用）。
-            model.reload(player.lyrics, ttml: player.lyricTTML, duration: player.duration)
-        }
+        MelismaLyricsHost(
+            view: model.lyricsView,
+            onUpdate: { [model] _ in
+                // 不能同步装：updateUIView 在 SwiftUI 的布局过程里，install
+                // 会同步做布局+渲染，重入布局会直接把界面卡死。挪到本轮
+                // 更新结束后再装（reload 内部判重）。
+                Task { @MainActor in
+                    model.reload(player.lyrics, ttml: player.lyricTTML,
+                                 duration: player.duration)
+                }
+            },
+            onAppear: { [model] in model.hostDidAppear() },
+            onLayout: { [model] in model.hostLayoutChanged() }
+        )
             .background(Color.clear)
             .mask {
                 if edgeFade {
@@ -690,24 +840,30 @@ struct MelismaLyricsSurface: View {
                 model.onUserScroll = onUserScroll
                 model.onLyricTap = onLyricTap
                 model.setChromeHidden(chromeHidden)
-                model.lyricsView.automaticDisplayUpdates = active
                 model.bind(player: player)
-                // 不要 force：页面反复展开/收起时，强制重装会重放入场动画，
-                // 看起来像歌词整块「闪一下」。内部会按 trackKey + 歌词内容判重。
+                model.setActive(active)
                 model.reload(
                     player.lyrics, ttml: player.lyricTTML, duration: player.duration)
+            }
+            .onDisappear {
+                // 页面转场期间停掉帧循环，回来时 setActive 会补一次同步。
+                model.setActive(false)
             }
             // 不在 onDisappear 里 unbind：TabView 切到评论页也会触发它，
             // 而回程的 onAppear 可能先到。订阅和心跳保留，页面真正销毁时
             // model 释放、sink 自动取消，心跳也会在下一拍自行停掉。
             .onReceive(player.$currentTrack) { _ in
-                // 换歌必须「先清后装」在同一个调用里完成。分开两次
-                // （onReceive 里 hardReset、另一处 reload）一旦顺序反过来，
-                // 旧图层清掉了、新文档却没人装，屏幕就空着等下一次事件。
-                model.hardReset()
+                // 直接按播放器当前这份词重装；没有 clear，install 会替换旧文档。
                 model.reload(
                     player.lyrics, ttml: player.lyricTTML,
-                    duration: player.duration, force: true)
+                    duration: player.duration)
+            }
+            .onChange(of: active) { value in
+                model.setActive(value)
+                if value {
+                    model.reload(
+                        player.lyrics, ttml: player.lyricTTML, duration: player.duration)
+                }
             }
             .onReceive(player.$lyrics) { lyrics in
                 // 显式传 nil：`@Published` 是 willSet 语义，此刻
@@ -718,10 +874,6 @@ struct MelismaLyricsSurface: View {
             .onChange(of: chromeHidden) { hidden in
                 model.setChromeHidden(hidden)
             }
-            .onChange(of: active) { value in
-                model.lyricsView.automaticDisplayUpdates = value
-                if value { model.lyricsView.setNeedsLayout() }
-            }
             .onReceive(player.$lyricTTML) { ttml in
                 // 后台升级完成：同一首歌内二次装载。所有权、时间轴都走
                 // reload 里那套校验，换歌期间到达的旧结果会被丢掉。
@@ -729,6 +881,58 @@ struct MelismaLyricsSurface: View {
             }
     }
 
+}
+
+/// 把 `LyricsView` 放进一个带生命周期的容器。
+///
+/// 分页器把歌词页滑走再滑回来、播放页重新出现时，`didMoveToWindow` /
+/// `layoutSubviews` 是唯一必然发生的信号；只靠 SwiftUI 的 onAppear 与
+/// 心跳，装进去的文档可能一直没人画——用户看到的就是「切歌没歌词，
+/// 去评论区滑一下再回来才有」。
+private struct MelismaLyricsHost: UIViewRepresentable {
+    let view: LyricsView
+    let onUpdate: (LyricsView) -> Void
+    let onAppear: () -> Void
+    let onLayout: () -> Void
+
+    func makeUIView(context: Context) -> Container {
+        let container = Container()
+        container.backgroundColor = .clear
+        container.clipsToBounds = true
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(view)
+        return container
+    }
+
+    func updateUIView(_ container: Container, context: Context) {
+        container.onAppear = onAppear
+        container.onLayout = onLayout
+        if view.superview !== container {
+            container.addSubview(view)
+        }
+        view.frame = container.bounds
+        onUpdate(view)
+    }
+
+    final class Container: UIView {
+        var onAppear: (() -> Void)?
+        var onLayout: (() -> Void)?
+        private var lastSize = CGSize.zero
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            onAppear?()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            subviews.first?.frame = bounds
+            guard bounds.size != lastSize else { return }
+            lastSize = bounds.size
+            onLayout?()
+        }
+    }
 }
 
 /// 只放行纵向拖动的 pan；横向的交还给外层 TabView（歌词 ↔ 评论）。
