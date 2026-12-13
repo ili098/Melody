@@ -98,7 +98,10 @@ private final class PodcastsHostController: UIViewController,
 
     private let navigation = UINavigationController()
     private let root = PodcastsViewController()
-    private var edgeSwipe: UIScreenEdgePanGestureRecognizer?
+    private var edgeSwipe: UIPanGestureRecognizer?
+    /// 这次边缘拖动是不是从最左侧开始的：是才允许接管，
+    /// 否则列表的纵向滚动会被误判成返回。
+    private var edgeSwipeArmed = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -127,12 +130,14 @@ private final class PodcastsHostController: UIViewController,
             action: #selector(goBack)
         )
 
-        // SwiftUI 导航栏隐藏后系统不再提供边缘返回手势；这一页自己做一条，
-        // 只在根页生效，推入播客详情后让内层导航自己的左滑接管。
-        let swipe = UIScreenEdgePanGestureRecognizer(
-            target: self, action: #selector(handleEdgePan(_:)))
-        swipe.edges = .left
+        // SwiftUI 导航栏隐藏后系统不再提供边缘返回手势；这一页自己做一条。
+        // 用普通 pan 而不是 UIScreenEdgePanGestureRecognizer：集合视图的
+        // 纵向 pan 会先识别，屏幕边缘手势经常被它取消，左滑就退不出去。
+        // 这里只接管「从最左侧开始、以横向为主」的拖动，并允许和列表
+        // 滚动同时识别；推入播客详情后交给内层导航自己的左滑。
+        let swipe = UIPanGestureRecognizer(target: self, action: #selector(handleEdgePan(_:)))
         swipe.delegate = self
+        swipe.cancelsTouchesInView = false
         view.addGestureRecognizer(swipe)
         edgeSwipe = swipe
     }
@@ -146,12 +151,52 @@ private final class PodcastsHostController: UIViewController,
         onBack?()
     }
 
-    @objc private func handleEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
-        guard navigation.viewControllers.count == 1 else { return }
-        let translation = gesture.translation(in: view).x
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
+              pan === edgeSwipe else { return true }
+        guard navigation.viewControllers.count == 1 else {
+            edgeSwipeArmed = false
+            return false
+        }
+        let location = pan.location(in: view)
+        let translation = pan.translation(in: view)
+        guard location.x <= 36,
+              translation.x > 0,
+              abs(translation.x) >= abs(translation.y) else {
+            edgeSwipeArmed = false
+            return false
+        }
+        edgeSwipeArmed = true
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === edgeSwipe || otherGestureRecognizer === edgeSwipe
+    }
+
+    /// 跟着手指往右推整页，松手后超过阈值就交给 SwiftUI 弹出。
+    @objc private func handleEdgePan(_ gesture: UIPanGestureRecognizer) {
+        guard edgeSwipeArmed, navigation.viewControllers.count == 1 else { return }
+        let translation = max(0, gesture.translation(in: view).x)
         switch gesture.state {
-        case .ended:
-            if translation > 72 { onBack?() }
+        case .changed:
+            navigation.view.transform = CGAffineTransform(translationX: translation, y: 0)
+        case .ended, .cancelled:
+            let velocity = gesture.velocity(in: view).x
+            let shouldClose = translation > 88 || (translation > 28 && velocity > 520)
+            if shouldClose {
+                navigation.view.transform = .identity
+                edgeSwipeArmed = false
+                onBack?()
+            } else {
+                UIView.animate(
+                    withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.9,
+                    initialSpringVelocity: 0, options: [.curveEaseOut]
+                ) {
+                    self.navigation.view.transform = .identity
+                }
+            }
         default:
             break
         }
