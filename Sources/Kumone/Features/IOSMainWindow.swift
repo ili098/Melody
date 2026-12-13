@@ -34,6 +34,7 @@ public struct IOSMainWindow: View {
     @State private var fmPath: [Destination] = []
     @State private var searchPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
+    @State private var podcastsPath: [Destination] = []
     @State private var iPadPath: [Destination] = []
     /// 播放页自己的导航路径：点歌手/专辑时在播放页内 push，退出播放页时才
     /// 清空。这样播放页看起来被新页面盖住（像关闭了），返回一步又回到
@@ -326,6 +327,12 @@ public struct IOSMainWindow: View {
                 }
             }
 
+            if !tabBar.isHidden(.podcasts) {
+                Tab("播客", systemImage: "mic.fill", value: .podcasts) {
+                    tabStack(.podcasts) { PodcastsView() }
+                }
+            }
+
             if !tabBar.isHidden(.fm) {
                 Tab("漫游", systemImage: "wave.3.right.circle", value: .fm) {
                     tabStack(.fm) { FMView() }
@@ -353,6 +360,7 @@ public struct IOSMainWindow: View {
             ZStack {
                 page(.home) { tabStack(.home) { HomeView() } }
                 page(.explore) { tabStack(.explore) { ExploreView() } }
+                page(.podcasts) { tabStack(.podcasts) { PodcastsView() } }
                 page(.fm) { tabStack(.fm) { FMView() } }
                 page(.search) { tabStack(.search) { SearchView(query: "") } }
                 page(.library) { tabStack(.library) { IOSLibraryView(showLogin: $showLogin) } }
@@ -380,6 +388,7 @@ public struct IOSMainWindow: View {
         switch tab {
         case .home: homePath = []
         case .explore: explorePath = []
+        case .podcasts: podcastsPath = []
         case .fm: fmPath = []
         case .search: searchPath = []
         case .library: libraryPath = []
@@ -435,6 +444,7 @@ public struct IOSMainWindow: View {
         switch tab {
         case .home: return $homePath
         case .explore: return $explorePath
+        case .podcasts: return $podcastsPath
         case .fm: return $fmPath
         case .search: return $searchPath
         case .library: return $libraryPath
@@ -467,13 +477,14 @@ public struct IOSMainWindow: View {
 }
 
 enum IOSTab: String, Hashable, CaseIterable {
-    case home, explore, fm, search, library
+    case home, explore, podcasts, fm, search, library
 }
 
 extension IOSMainWindow {
     static let tabItems: [GlassTabBar.Item] = [
         .init(tab: .home, title: "推荐", icon: "house"),
         .init(tab: .explore, title: "精选", icon: "square.grid.2x2"),
+        .init(tab: .podcasts, title: "播客", icon: "mic.fill"),
         .init(tab: .fm, title: "漫游", icon: "dot.radiowaves.left.and.right"),
         .init(tab: .search, title: "搜索", icon: "magnifyingglass"),
         .init(tab: .library, title: "我的", icon: "person.crop.circle"),

@@ -139,6 +139,8 @@ final class AutoMixPlaybackBackend {
         var loudness: Bool
         /// Whether any consumer wants analyses at all.
         var analysis: Bool
+        /// 0 = 跟随分析；>0 = 交叉淡入固定提前这么多秒开始。
+        var leadSeconds: TimeInterval = 0
 
         @MainActor static var current: Settings {
             let settings = SettingsManager.shared
@@ -149,7 +151,8 @@ final class AutoMixPlaybackBackend {
                 // The order is not offered on iOS, so it is not a consumer here.
                 analysis: AutoMixPlanning.analysisWanted(
                     master: master, transitions: settings.automixTransitionsEnabled,
-                    order: false, loudness: settings.loudnessCompensationEnabled))
+                    order: false, loudness: settings.loudnessCompensationEnabled),
+                leadSeconds: settings.autoMixLeadSeconds)
         }
     }
 
@@ -712,15 +715,37 @@ final class AutoMixPlaybackBackend {
         let config = plannerConfig(settings)
         guard let outgoing = currentAnalysis, let incoming = next.analysis else {
             // An album in sequence is gapless with or without analyses (#263).
-            return AutoMixPlanning.fallbackPlan(outgoingDuration: duration ?? 0,
-                                                albumSequential: context.albumSequential,
-                                                config: config)
+            let fallback = AutoMixPlanning.fallbackPlan(
+                outgoingDuration: duration ?? 0,
+                albumSequential: context.albumSequential,
+                config: config)
+            return applyingLead(fallback, settings: settings)
         }
         let planned = TransitionPlanner.plan(
             outgoing: outgoing, incoming: incoming, stems: .none,
             config: config, context: context)
-        return AutoMixPlanning.vettingScore(planned, outgoing: outgoing, incoming: incoming,
-                                            outgoingURL: currentLocalURL).planned
+        let vetted = AutoMixPlanning.vettingScore(
+            planned, outgoing: outgoing, incoming: incoming,
+            outgoingURL: currentLocalURL).planned
+        return applyingLead(vetted, settings: settings)
+    }
+
+    /// 用户设置的「混音提前秒数」：只改交叉淡入的起点，节拍对齐的方案
+    /// 保持原样（挪 outPoint 会破坏它和 inPoint 的小节关系）。
+    private func applyingLead(_ planned: PlannedTransition,
+                              settings: Settings) -> PlannedTransition {
+        guard settings.leadSeconds > 0, let length = duration,
+              length > settings.leadSeconds + 1,
+              case .crossfade(let fade, let outPoint, let inPoint) = planned.plan else {
+            return planned
+        }
+        let target = max(length - settings.leadSeconds, 0)
+        guard outPoint > target + 0.15 else { return planned }
+        let newFade = min(fade, max(settings.leadSeconds, 0.8))
+        return PlannedTransition(
+            plan: .crossfade(duration: newFade, outPoint: target,
+                             inPoint: min(inPoint, max(0, target - 0.01))),
+            style: planned.style, rideDB: planned.rideDB)
     }
 
     private func plannerConfig(_ settings: Settings) -> TransitionPlanner.Config {

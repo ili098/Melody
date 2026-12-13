@@ -160,6 +160,7 @@ final class SettingsManager: ObservableObject {
         static let automixOrder = "settings.automixOrder"
         static let automixStems = "settings.automixStems"
         static let loudnessCompensation = "settings.loudnessCompensation"
+        static let autoMixLead = "settings.autoMixLeadSeconds"
         #if os(macOS)
         static let menuBarPlayer = "settings.showMenuBarPlayer"
         static let audioCacheLimit = "settings.audioCacheLimit"
@@ -582,6 +583,14 @@ final class SettingsManager: ObservableObject {
         }
     }
 
+    /// 混音提前量（秒）：0 = 跟随分析自动决定。>0 时把交叉淡入的起点
+    /// 固定在这一秒数之前，方便按自己的听感调「提前多久开始混」。
+    @Published var autoMixLeadSeconds: Double {
+        didSet {
+            UserDefaults.standard.set(autoMixLeadSeconds, forKey: Keys.autoMixLead)
+        }
+    }
+
     #if os(macOS)
 
     /// Audio cache LRU limit in bytes; 0 = unlimited. AudioCache reads the
@@ -795,6 +804,8 @@ final class SettingsManager: ObservableObject {
         automixStemsEnabled = defaults.object(forKey: Keys.automixStems) as? Bool ?? false
         loudnessCompensationEnabled =
             defaults.object(forKey: Keys.loudnessCompensation) as? Bool ?? true
+        autoMixLeadSeconds =
+            defaults.object(forKey: Keys.autoMixLead) as? Double ?? 0
         #if os(macOS)
         audioCacheLimit = (defaults.object(forKey: Keys.audioCacheLimit) as? Int64)
             ?? Self.defaultAudioCacheLimit

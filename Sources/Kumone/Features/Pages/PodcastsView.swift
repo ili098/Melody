@@ -47,7 +47,6 @@ struct PodcastsView: View {
     @EnvironmentObject private var player: PlayerService
     @EnvironmentObject private var account: AccountStore
     @StateObject private var store = PodcastsStore()
-    @Environment(\.dismiss) private var dismiss
     @State private var section: Section = .featured
 
     enum Section: String, CaseIterable, Identifiable {
@@ -58,8 +57,7 @@ struct PodcastsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
+        ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Picker("", selection: $section) {
                         ForEach(Section.allCases) { item in
@@ -93,18 +91,12 @@ struct PodcastsView: View {
                 .padding(.vertical, 12)
             }
             .navigationTitle("播客")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
-                }
-            }
             .task {
                 await store.load(loggedIn: account.isLoggedIn)
             }
             .onChange(of: account.isLoggedIn) { loggedIn in
                 if loggedIn { Task { await store.loadSubscribed() } }
             }
-        }
     }
 
     private var radios: [PodcastRadio] {

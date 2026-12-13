@@ -153,7 +153,7 @@ struct HomeView: View {
             await model.load(loggedIn: account.isLoggedIn)
         }
         .sheet(isPresented: $showsPodcasts) {
-            PodcastsView()
+            NavigationStack { PodcastsView() }
         }
     }
 
