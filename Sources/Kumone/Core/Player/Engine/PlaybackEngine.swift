@@ -113,6 +113,7 @@ final class PlaybackEngine: @unchecked Sendable {
     private struct ReadMirror {
         var positions: [Deck: TimeInterval] = [:]
         var durations: [Deck: TimeInterval] = [:]
+        var audibleLead: TimeInterval = 0
         var gains = (a: DeckGainSnapshot(), b: DeckGainSnapshot())
     }
     private let engine = AVAudioEngine()
@@ -1161,9 +1162,49 @@ final class PlaybackEngine: @unchecked Sendable {
     func position(of deck: Deck) -> TimeInterval {
         handoff.ask(fallback: readMirror.withLock { $0.positions[deck] ?? 0 }) { [self] in
             let position = reportedPositionLocked(deck)
-            readMirror.withLock { $0.positions[deck] = position }
+            let lead = audibleLeadLocked(deck)
+            readMirror.withLock {
+                $0.positions[deck] = position
+                $0.audibleLead = lead
+            }
             return position
         }
+    }
+
+    /// How far the reported render position runs ahead of what the user hears.
+    ///
+    /// `position(of:)` reads the player node's rendered sample clock; that
+    /// sample still has to pass the deck chain, the master chain and the
+    /// output's presentation stage before it leaves the speaker. Host clocks
+    /// (progress bar, auto-mix lyrics) subtract this, otherwise the words run
+    /// ahead of the voice — 150–300 ms on Bluetooth.
+    ///
+    /// Cached from the most recent `position(of:)` read; refreshed there on
+    /// the engine queue, so reading it costs a lock and nothing else.
+    var audibleLead: TimeInterval {
+        readMirror.withLock { $0.audibleLead }
+    }
+
+    private func audibleLeadLocked(_ deck: Deck) -> TimeInterval {
+        let state = deckStates[deck]!
+        let chain = state.timePitch.latency + state.eq.latency + state.delay.latency
+        let master = engine.mainMixerNode.latency + masterLimiter.latency + masterMixer.latency
+        var presentation = engine.outputNode.presentationLatency
+        if !presentation.isFinite || presentation <= 0 {
+            #if os(iOS)
+            let session = AVAudioSession.sharedInstance()
+            let output = session.outputLatency.isFinite ? session.outputLatency : 0
+            let io = session.ioBufferDuration.isFinite ? session.ioBufferDuration : 0
+            presentation = output + io
+            #else
+            presentation = 0
+            #endif
+        }
+        let total = chain + master + presentation
+        guard total.isFinite else { return 0 }
+        // 0.5 秒已经比任何人在用的蓝牙耳机都长；更大的值只可能是某台
+        // 设备报错，不能把歌词整句拖到人声后面。
+        return min(max(total, 0), 0.5)
     }
 
     func duration(of deck: Deck) -> TimeInterval? {

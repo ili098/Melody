@@ -462,6 +462,10 @@ final class AutoMixPlaybackBackend {
         return t.isFinite ? t : nil
     }
 
+    /// 渲染位置比耳朵听到的声音提前多少（链路 + 输出呈现延迟）。
+    /// 进度条和歌词读发布位置时要扣掉它，见 `PlaybackEngine.audibleLead`。
+    var audibleLead: TimeInterval { engine.audibleLead }
+
     var duration: TimeInterval? {
         guard isLoaded else { return nil }
         return engine.duration(of: activeDeck) ?? currentDurationHint
