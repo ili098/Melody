@@ -107,7 +107,9 @@ final class MelismaLyricsModel: ObservableObject {
         // 焦点行压在偏上位置，给下方的翻译和封面留空间。
         config.alignPosition = compact ? 0.5 : (horizontal ? 0.44 : 0.40)
         config.springDuration = 0.5
-        config.springBounce = 0.6
+        // MeloX 用的是 0.34 的回弹：点击跳句时级联滑过去更稳，不会像
+        // 0.6 那样冲过头再弹一下，看起来就是「瞬移 + 回弹」。
+        config.springBounce = 0.34
         config.showTranslation = true
         config.showRomanization = true
         config.showRuby = true
@@ -381,13 +383,18 @@ final class MelismaLyricsModel: ObservableObject {
         // 点击后的跳变门槛放低：相邻两句常常只差零点几秒，用 1 秒的
         // 阈值会漏掉，点完还是硬切。
         let drift = abs(time - lyricsView.currentMediaTime)
-        if lyricsView.isFollowing, drift > (cascadeSeekPending ? 0.2 : 1.0) {
+        // 点击跳转期间由 onSeek 里的那次 synchronize 独占动画：心跳如果
+        // 也来一发立即同步，会把刚起步的 cascade 直接锚死在终点，
+        // 表现出来还是「瞬移」。pending 的 2 秒内只喂时钟、不重同步。
+        if !cascadeSeekPending, lyricsView.isFollowing, drift > 1.0 {
             let motion: LyricsSeekMotion = cascadeSeekPending ? .cascade : .immediate
             cascadeSeekPending = false
             _ = lyricsView.synchronize(
                 time: time, playing: playing, seek: true, motion: motion)
         }
-        _ = lyricsView.synchronize(time: time, playing: playing)
+        if !cascadeSeekPending {
+            _ = lyricsView.synchronize(time: time, playing: playing)
+        }
         // 文档已装好但 display link 没跑起来（切歌瞬间被隐藏、视图刚进
         // window、bounds 刚从 0 变成有效），这里强制补一帧。否则屏幕会
         // 一直空着，直到退出播放页重进触发 didMoveToWindow 才恢复。

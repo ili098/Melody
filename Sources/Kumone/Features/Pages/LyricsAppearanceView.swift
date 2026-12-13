@@ -118,7 +118,7 @@ struct LyricsAppearanceView: View {
             if settings.nowPlayingMode == .immersive {
                 Section {
                     Toggle("控制栏自动隐藏", isOn: $settings.autoHideImmersiveControls)
-                    Text("歌词页 5 秒无操作自动收起底部控制栏；点歌词或上滑唤出。只作用于沉浸模式竖屏。")
+                    Text("歌词页 5 秒无操作自动收起底部控制栏；上滑唤出。点歌词只跳转，不唤醒控制栏。只作用于沉浸模式竖屏。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
