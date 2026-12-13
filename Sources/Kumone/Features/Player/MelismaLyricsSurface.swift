@@ -28,11 +28,8 @@ final class MelismaLyricsModel: ObservableObject {
     /// 而不是瞬间平移。只对点击生效，拖动进度条仍是 `.immediate`。
     private var cascadeSeekPending = false
     private var cascadeSeekDeadline = ContinuousClock.now
-    /// 点击跳句后：立即起一次 cascade，并在 1.5 秒内只按点击目标外推，
-    /// 忽略 seek 落定前报回的旧位置——否则那一帧会把渲染器拉回上一句，
-    /// 弹簧被打断，逐字重扫。
-    private var lyricTapTarget: TimeInterval = 0
-    private var lyricTapHost: CFTimeInterval = 0
+    /// 点击跳句后的短暂窗口：这段时间只按 seek 目标进度走（见 push），
+    /// 不被 seek 落定前报回的旧位置拉回去，也不按墙上时间外推。
     private var lyricTapHoldUntil = ContinuousClock.now
     /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
     private var visibleAlignHeight: CGFloat = 0
@@ -84,8 +81,6 @@ final class MelismaLyricsModel: ObservableObject {
                 let target = max(0, time)
                 self.cascadeSeekPending = true
                 self.cascadeSeekDeadline = ContinuousClock.now + .seconds(2)
-                self.lyricTapTarget = target
-                self.lyricTapHost = CACurrentMediaTime()
                 self.lyricTapHoldUntil = .now + .milliseconds(1500)
                 self.onLyricTap?()
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
@@ -323,8 +318,12 @@ final class MelismaLyricsModel: ObservableObject {
         // 平台逐字歌词的偏移恒为 0，这条路径和以前完全一致。
         var time = player.livePlaybackTime + installedTTMLShift
         if now < lyricTapHoldUntil {
-            time = lyricTapTarget
-                + (CACurrentMediaTime() - lyricTapHost) * (player.isPlaying ? 1 : 0)
+            // 点击跳句后的窗口里只认播放器的目标进度，不按墙上时间外推：
+            // seek 落地前音频还没从这个位置开始出声，按墙上时间外推会把
+            // 逐字直接推到半句之后，等 seek 完成再被真实位置拉回来重扫——
+            // 就是「先半句、一秒后重新逐字」。progress 在 seek 发起时就写成
+            // 目标值，这里正好停在句首，等音频真的开始再跟着走。
+            time = player.progress + installedTTMLShift
         }
         if abs(time - lastPushedTime) > 0.01 {
             lastPushedTime = time
