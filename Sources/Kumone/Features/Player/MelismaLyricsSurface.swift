@@ -28,6 +28,9 @@ final class MelismaLyricsModel: ObservableObject {
     /// 而不是瞬间平移。只对点击生效，拖动进度条仍是 `.immediate`。
     private var cascadeSeekPending = false
     private var cascadeSeekDeadline = ContinuousClock.now
+    /// 点击跳转那一刻是否在播放。pending 期间沿用它，避免 seek 的 loading
+    /// 把逐字状态来回翻。
+    private var cascadePlaying = false
     /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
     private var visibleAlignHeight: CGFloat = 0
     private var chromeIsHidden = false
@@ -48,6 +51,8 @@ final class MelismaLyricsModel: ObservableObject {
     private var isActive = true
     private var lastSyncTime: TimeInterval = 0
     private var lastSyncPlaying = false
+    /// 宿主视图最近一次布局的尺寸，用来判断是否需要重排。
+    private var hostSize = CGSize.zero
 
     /// 心跳。渲染器的时钟是「收到 playing:true 就自己按宿主时间外推」，
     /// 只在状态变化时喂采样还不够——AVPlayer 卡在缓冲、或者地址根本放不出来
@@ -77,6 +82,7 @@ final class MelismaLyricsModel: ObservableObject {
                 // 顺序和 MeloX 一致：先 seek，再 synchronize。
                 let wasPlaying = PlayerService.shared.isAudiblyPlaying
                 self.onLyricTap?()
+                self.cascadePlaying = wasPlaying
                 self.cascadeSeekPending = true
                 self.cascadeSeekDeadline = ContinuousClock.now + .seconds(2)
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
@@ -344,8 +350,13 @@ final class MelismaLyricsModel: ObservableObject {
             lastPushedTime = time
             lastAdvanceAt = now
         }
-        let stalled = player.isPlaying && (now - lastAdvanceAt) > .milliseconds(500)
-        let playing = player.isAudiblyPlaying && !stalled
+        // 点歌词后的两秒内，播放状态沿用点击那一刻（MeloX 的 lyricTapRevision
+        // 同理）：seek 会让 AVPlayer 短暂进入 loading，若这里跟着翻成 false，
+        // 逐字高亮就会「停—跑—停」地抽。
+        let pendingTap = cascadeSeekPending
+        let stalled = !pendingTap && player.isPlaying
+            && (now - lastAdvanceAt) > .milliseconds(500)
+        let playing = pendingTap ? cascadePlaying : (player.isAudiblyPlaying && !stalled)
         lastSyncTime = time
         lastSyncPlaying = playing
 
@@ -521,6 +532,34 @@ final class MelismaLyricsModel: ObservableObject {
                 time: time, playing: false, seek: true, motion: .immediate)
             _ = lyricsView.render(at: CACurrentMediaTime())
         }
+    }
+
+    /// 歌词视图进入 window：补一次跳转同步 + 渲染。
+    ///
+    /// 「切歌没歌词、滑到评论区再滑回来才有」就是这条路径漏了：分页器
+    /// 转场/被盖住时 install 装进去了却没画，滑回来那次布局才把它画出来。
+    func hostDidAppear() {
+        guard lyricsView.window != nil else { return }
+        let size = lyricsView.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        guard lyricsView.document?.groups.isEmpty == false else { return }
+        hostSize = size
+        lyricsView.refreshLayout()
+        _ = lyricsView.synchronize(
+            time: lastSyncTime, playing: lastSyncPlaying, seek: true, motion: .immediate)
+        _ = lyricsView.render(at: CACurrentMediaTime())
+    }
+
+    /// 视图尺寸变化（分页器落位、控制栏收放）：重排并补一帧，不改滚动位置。
+    func hostLayoutChanged() {
+        guard lyricsView.window != nil else { return }
+        let size = lyricsView.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        guard lyricsView.document?.groups.isEmpty == false else { return }
+        guard size != hostSize else { return }
+        hostSize = size
+        lyricsView.refreshLayout()
+        _ = lyricsView.render(at: CACurrentMediaTime())
     }
 
     /// 歌词页/歌词窗是否在前台。对齐 MeloX 的 active：
@@ -755,12 +794,17 @@ struct MelismaLyricsSurface: View {
     var active: Bool = true
 
     var body: some View {
-        MelismaKitViewRepresentable(view: model.lyricsView) { [model] _ in
-            // SwiftUI 刷新必达：player 的歌/词/TTML 任一变化都会让本视图
-            // 重算并走到这里。装载不再依赖订阅链的时序，哪一环漏了也能
-            // 在下一拍补上（reload 内部判重，重复调用无副作用）。
-            model.reload(player.lyrics, ttml: player.lyricTTML, duration: player.duration)
-        }
+        MelismaLyricsHost(
+            view: model.lyricsView,
+            onUpdate: { [model] _ in
+                // SwiftUI 刷新必达：player 的歌/词/TTML 任一变化都会让本视图
+                // 重算并走到这里。装载不再依赖订阅链的时序，哪一环漏了也能
+                // 在下一拍补上（reload 内部判重，重复调用无副作用）。
+                model.reload(player.lyrics, ttml: player.lyricTTML, duration: player.duration)
+            },
+            onAppear: { [model] in model.hostDidAppear() },
+            onLayout: { [model] in model.hostLayoutChanged() }
+        )
             .background(Color.clear)
             .mask {
                 if edgeFade {
@@ -829,6 +873,58 @@ struct MelismaLyricsSurface: View {
             }
     }
 
+}
+
+/// 把 `LyricsView` 放进一个带生命周期的容器。
+///
+/// 分页器把歌词页滑走再滑回来、播放页重新出现时，`didMoveToWindow` /
+/// `layoutSubviews` 是唯一必然发生的信号；只靠 SwiftUI 的 onAppear 与
+/// 心跳，装进去的文档可能一直没人画——用户看到的就是「切歌没歌词，
+/// 去评论区滑一下再回来才有」。
+private struct MelismaLyricsHost: UIViewRepresentable {
+    let view: LyricsView
+    let onUpdate: (LyricsView) -> Void
+    let onAppear: () -> Void
+    let onLayout: () -> Void
+
+    func makeUIView(context: Context) -> Container {
+        let container = Container()
+        container.backgroundColor = .clear
+        container.clipsToBounds = true
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(view)
+        return container
+    }
+
+    func updateUIView(_ container: Container, context: Context) {
+        container.onAppear = onAppear
+        container.onLayout = onLayout
+        if view.superview !== container {
+            container.addSubview(view)
+        }
+        view.frame = container.bounds
+        onUpdate(view)
+    }
+
+    final class Container: UIView {
+        var onAppear: (() -> Void)?
+        var onLayout: (() -> Void)?
+        private var lastSize = CGSize.zero
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            onAppear?()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            subviews.first?.frame = bounds
+            guard bounds.size != lastSize else { return }
+            lastSize = bounds.size
+            onLayout?()
+        }
+    }
 }
 
 /// 只放行纵向拖动的 pan；横向的交还给外层 TabView（歌词 ↔ 评论）。
