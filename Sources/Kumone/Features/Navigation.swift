@@ -94,6 +94,7 @@ enum SidebarItem: Hashable {
 
 enum Destination: Hashable {
     case downloaded, downloadTasks
+    case podcasts
     case playlist(Int)
     case radarPlaylist(Int)
     case album(Int)
@@ -123,6 +124,12 @@ struct DestinationView: View {
             switch destination {
             case .downloaded:
                 DownloadedMusicView()
+            case .podcasts:
+                #if os(iOS)
+                PodcastsView()
+                #else
+                EmptyView()
+                #endif
             case .downloadTasks:
                 DownloadTasksView()
             case .playlist(let id):

@@ -48,6 +48,9 @@ struct NowPlayingView: View {
     @State private var lastControlInteraction = Date.distantPast
     /// 上滑累计，避免一指轻微抖动就收起。
     @State private var lyricsScrollUpAccum: CGFloat = 0
+    /// 控制栏隐藏后，空白处的上一次点击时间。要点两下才唤醒：
+    /// 第一下只记时间，第二下在 0.8 秒内落下才真正唤出。
+    @State private var lastBlankTap = Date.distantPast
     /// Held here rather than by the controls so the panel can sit above the
     /// whole page, with a catcher that closes it on a tap anywhere else.
     @State private var showsVolumeControl = false
@@ -806,12 +809,19 @@ struct NowPlayingView: View {
                     height: controlsHeight,
                     alignment: .top
                 )
-                .clipped()
+                // 只在收起（含收起动画）时裁切。可见时不裁：混音呼吸发光
+                // 的光晕要越过控制栏顶边，否则会在进度条上方切出一条直边。
+                .modifier(ImmersiveControlsClip(active: controlsCollapsed))
                 // 原来自己的动效：整条高度和三层一起淡入淡出，不分层错峰。
                 .animation(.easeInOut(duration: 0.24), value: controlsCollapsed)
         }
         .frame(width: contentWidth)
         .padding(.horizontal, horizontalPadding)
+        // 控制栏隐藏后，点歌词以外的空白处要连点两下才唤醒；
+        // 用单点计数而不是 TapGesture(count: 2)，避免双击识别把
+        // 歌词自己的单点跳转拖慢半秒。可见时手势照常挂着，
+        // handleBlankTap 自己会直接返回。
+        .simultaneousGesture(TapGesture().onEnded { handleBlankTap() })
         // 每次交互把 activity 加一，task 重排 5 秒倒计时。
         .task(id: immersiveActivity) {
             guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
@@ -1027,6 +1037,19 @@ struct NowPlayingView: View {
     private func hideImmersiveControls() {
         guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
         withAnimation(.easeInOut(duration: 0.22)) { showsImmersiveControls = false }
+    }
+
+    /// 控制栏已经收起时，空白处的点击不立刻唤醒：第一下只记录，
+    /// 0.8 秒内的第二下才唤出，避免随手一点就把控制栏叫回来。
+    private func handleBlankTap() {
+        guard immersiveAutoHidesChrome, !showsImmersiveControls else { return }
+        let now = Date()
+        if now.timeIntervalSince(lastBlankTap) < 0.8 {
+            lastBlankTap = .distantPast
+            revealImmersiveControls()
+        } else {
+            lastBlankTap = now
+        }
     }
 
     /// 手指向上滑（delta < 0，往后面的歌词翻）→ 收起；向下滑 → 唤出。
@@ -3395,10 +3418,13 @@ struct NowPlayingScrubber: View {
 }
 
 
-/// 混音时已播放段的呼吸发光，对齐 splayer-next `SSlider` 的
-/// `.s-slider--glow` + `s-slider-breathe`：
-/// 两层 drop-shadow（3px / 8px）在 1.4 秒里呼吸到 4px / 12px。
-/// 加一层大半径光晕，浅色封面背景下也能看出「在发光」。
+/// 混音时已播放段的呼吸发光，严格对齐 splayer-next `SSlider` 的
+/// `.s-slider--glow` + `s-slider-breathe`：只叠两层 drop-shadow
+/// （3px / 8px）在 1.4 秒里呼吸到 4px / 12px。
+///
+/// 不要加第三层大半径光晕：半径一大，胶囊上下两条直边就会被糊成
+/// 一条上下切边明显的光带；也不要 .plusLighter，splayer 的
+/// drop-shadow 是正常混合，加成混合会在封面偏亮时过曝成一整块。
 private struct ScrubberGlow: View {
     let width: CGFloat
     let height: CGFloat
@@ -3417,11 +3443,23 @@ private struct ScrubberGlow: View {
                         radius: 3 + breathe)
                 .shadow(color: .white.opacity(0.35 + 0.15 * breathe),
                         radius: 8 + 4 * breathe)
-                .shadow(color: .white.opacity(0.22), radius: 20)
-                // 加成混合：封面背景偏亮时白色阴影也能把光晕提出来。
-                .blendMode(.plusLighter)
         }
         .allowsHitTesting(false)
+    }
+}
+
+/// 控制栏收起时才裁切，展开后不再裁：发光光晕可以越过顶边，
+/// 不会被切出一条直边。
+private struct ImmersiveControlsClip: ViewModifier {
+    let active: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if active {
+            content.clipped()
+        } else {
+            content
+        }
     }
 }
 

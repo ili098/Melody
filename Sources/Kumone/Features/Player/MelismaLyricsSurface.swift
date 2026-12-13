@@ -24,9 +24,6 @@ final class MelismaLyricsModel: ObservableObject {
     /// 当前文档时间相对播放时间的偏移。只有 TTML 与基准整体差一个前奏时
     /// 才非 0；平台逐字歌词永远是 0。
     private var installedTTMLShift: TimeInterval = 0
-    /// seek 之后的短暂窗口。AVPlayer 在 seek 落定前后的采样不可信，
-    /// 这段时间里播放状态按用户意图冻结，逐字不会因为 loading 反复停走。
-    private var seekHoldUntil = ContinuousClock.now
     /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
     private var visibleAlignHeight: CGFloat = 0
     private var chromeIsHidden = false
@@ -61,14 +58,12 @@ final class MelismaLyricsModel: ObservableObject {
     private var isActive = true
     /// 宿主视图最近一次布局的尺寸，用来判断是否需要重排。
     private var hostSize = CGSize.zero
-    /// 把 0.2–0.45 秒一采的播放位置外推成显示时钟（对齐 MeloX 的
-    /// `PlaybackTimelineClock`）。渲染器自己也在两次采样之间外推，
-    /// 前提是喂进去的采样本身不倒退、不在 seek 前后来回跳。
+    /// 把 0.2–0.45 秒一采的播放位置外推成显示时钟（逐行对齐 MeloX 的
+    /// `PlaybackTimelineClock`）。这是**唯一**一层平滑：MelismaKit 内部
+    /// 还有自己的时钟，但它只负责两次采样之间的渲染外推，所以喂给它的
+    /// 时间必须是连续的。再叠一层 seek 保持 / 追赶窗口，画面就会领先
+    /// 人声，等窗口结束再回拨——渲染器把回拨当成新 seek，整句重扫。
     private var playbackClock = LyricsPlaybackClock()
-    /// 最近一次收到的播放位置采样，用来识别 seek（大跳变）。
-    private var lastProgressSample: TimeInterval = -1
-    /// 刚识别到 seek：下一次采样必须原样锚住，之后才允许「只进不退」。
-    private var seekReanchorPending = false
 
     /// MelismaKit 自带的 pan 只用来纵向浏览歌词，但它会把手势全部吃掉，
     /// 外层「左滑看评论」的 TabView 就再也收不到水平拖动。用一个 delegate
@@ -88,14 +83,8 @@ final class MelismaLyricsModel: ObservableObject {
                 // `.cascade`（MelismaKit 文档里点击行的指定动效），
                 // 让新旧两段歌词按阅读方向级联跟进。
                 // 顺序和 MeloX 一致：先 seek，再 synchronize。
-                //
-                // 播放状态取「播放意图」而不是「有没有出声」：seek 一发起
-                // AVPlayer 就短暂进入 loading，按出声判断会把 playing 翻成
-                // false，渲染器收到一帧暂停态——刚起跳的 cascade 和逐字
-                // 一起定住，然后恢复时再冲一下，就是点完一直抽的观感。
                 let wasPlaying = PlayerService.shared.isPlaying
                 self.onLyricTap?()
-                self.seekHoldUntil = .now + .milliseconds(1500)
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
                 // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
                 self.onSeek?(time - self.installedTTMLShift)
@@ -287,7 +276,6 @@ final class MelismaLyricsModel: ObservableObject {
         player.clock.$progress
             .sink { [weak self, weak player] progress in
                 guard let self, let player else { return }
-                self.noteProgressSample(progress)
                 self.push(player)
             }
             .store(in: &cancellables)
@@ -315,55 +303,40 @@ final class MelismaLyricsModel: ObservableObject {
             .store(in: &cancellables)
     }
 
-    /// 播放位置一次跳变超过 0.8 秒就是一次 seek（拖进度条、点击歌词、
-    /// 切歌）。接下来 1.5 秒里播放状态按「意图」走，不被 loading 打断。
-    private func noteProgressSample(_ progress: TimeInterval) {
-        guard progress.isFinite else { return }
-        let holding = ContinuousClock.now < seekHoldUntil
-        if lastProgressSample >= 0, abs(progress - lastProgressSample) > 0.8 {
-            // seek 还没落定时播放器会先报回旧位置。这个窗口里只认向前
-            // 的大跳；向后的当成旧值忽略，否则逐字刚扫完就被倒带重扫。
-            let stale = holding && progress < lastProgressSample
-            if !stale {
-                seekHoldUntil = .now + .milliseconds(1500)
-                seekReanchorPending = true
-            }
-        }
-        lastProgressSample = progress
-    }
-
     /// 当前应该喂给渲染器的文档时间 + 播放状态。
     ///
-    /// 采样源是播放器发布的 `clock.progress`，不是 AVPlayer 的实时位置：
-    /// 前者在 seek 那一刻就写成目标值，播放器还会丢弃 seek 落定前的
-    /// 脏采样；后者在 seek 落定前仍是旧位置，喂给渲染器就是一次
-    /// 「大跳变」，会把刚起跳的 cascade 换成瞬间平移，逐字也跟着
-    /// 退回去再跳回来——点完歌词一直抽就是这么来的。
+    /// 只做 MeloX `PlaybackTimelineClock` 那一层外推，不再自己判断
+    /// seek、不再保持「只进不退」的窗口：点击跳句由 `onSeek` 显式
+    /// `synchronize(seek: true)`，切歌由 `install` 重锚，拖进度条由
+    /// `PlayerService` 直接写进 `clock.progress`。多叠一层窗口会让
+    /// 画面先领先人声、窗口结束再回拨，逐字就会突然整句重扫。
     private func displaySample(
         _ player: PlayerService,
         shift: TimeInterval,
         duration: TimeInterval
     ) -> (time: TimeInterval, playing: Bool) {
         let host = CACurrentMediaTime()
-        let holding = ContinuousClock.now < seekHoldUntil
-        let playing = holding ? player.isPlaying : player.isAudiblyPlaying
-        let measured = player.clock.progress + shift
+        let playing = player.isAudiblyPlaying
+        let raw = player.clock.progress + shift
         let limit = duration.isFinite && duration > 0 ? duration : player.duration
-        let sample = measured.isFinite ? measured : 0
-        if seekReanchorPending {
-            // seek / 切歌的第一帧：目标位置原样锚住（向前向后都要）。
-            playbackClock.reanchor(to: sample, rate: playing ? 1 : 0, at: host)
-            seekReanchorPending = false
-        } else {
-            playbackClock.synchronize(
-                to: sample,
-                rate: playing ? 1 : 0,
-                at: host,
-                duration: limit,
-                // seek 落定前播放器报的还是旧位置：这段时间不许往回拨，
-                // 否则刚起跳的 cascade 会被打回上一段，逐字来回抽。
-                monotonic: holding)
+        var sample = raw.isFinite ? raw : 0
+        // 混音交接：新曲开头一小段时间播放器可能还在报上一首的进度，
+        // 这个值会超过新文档整首的时长。任何超过整首时长的位置都只可能
+        // 来自上一首，直接按开头处理——否则新词会先被拉到「最后一句」，
+        // 等真实位置追上来再跳回去。
+        if let changedAt = installedTrackChangedAt,
+           ContinuousClock.now - changedAt < .seconds(3),
+           limit > 1,
+           sample > limit + 0.5 {
+            sample = 0
+            playbackClock.reanchor(to: 0, rate: playing ? 1 : 0, at: host)
+            return (0, playing)
         }
+        playbackClock.synchronize(
+            to: sample,
+            rate: playing ? 1 : 0,
+            at: host,
+            duration: limit)
         let projected = playbackClock.position(at: host, duration: limit)
         return (projected.isFinite ? projected : 0, playing)
     }
@@ -401,19 +374,19 @@ final class MelismaLyricsModel: ObservableObject {
             return
         }
         guard lyricsView.document?.groups.isEmpty == false else { return }
+        // 播放器已经换到下一首，屏幕上还是上一首的词：这份词马上会被
+        // 清掉/替换，绝不能再拿新歌的时间轴去驱动它（否则旧词会先跳
+        // 到新位置闪一下，看起来就是「歌词错位」）。
+        if let playingTrackID = player.currentTrack?.id,
+           let installedTrackID,
+           playingTrackID != installedTrackID {
+            return
+        }
 
-        var sample = displaySample(
+        let sample = displaySample(
             player,
             shift: installedTTMLShift,
             duration: max(player.duration, lyricsView.document?.duration ?? 0))
-        // 刚切歌的头一秒半：播放器可能还在报上一首的进度，比新词整首
-        // 还长。这种值一律按开头处理，歌词不会先跳到末行再跳回来。
-        if let changedAt = installedTrackChangedAt,
-           ContinuousClock.now - changedAt < .seconds(1.5),
-           let documentDuration = lyricsView.document?.duration,
-           sample.time > documentDuration + 0.5 {
-            sample.time = 0
-        }
         _ = lyricsView.synchronize(time: sample.time, playing: sample.playing)
         // 暂停时帧循环不推进，装载/换页后主动画一帧。
         if !sample.playing, !lyricsView.bounds.isEmpty {
@@ -510,13 +483,16 @@ final class MelismaLyricsModel: ObservableObject {
             PlayerService.shared,
             shift: ttmlShift,
             duration: duration)
-        // 切歌那一下外推时钟还停在上一首的末尾（seek 保护期不允许回拨），
-        // 直接拿它装新文档会一上来就定位到最后一行。改用播放器刚写进
-        // clock 的新位置，再夹进新时长。
+        // 切歌那一下外推时钟还停在上一首的末尾，直接拿它装新文档会
+        // 一上来就定位到最后一行。改用播放器刚写进 clock 的新位置；
+        // 超过新时长的只可能是上一首的旧值，按开头装。
         let time: TimeInterval
         if trackChanged {
             let raw = player.clock.progress + ttmlShift
-            time = raw.isFinite ? max(0, min(raw, max(0, duration))) : 0
+            let staleOutgoing = duration > 1 && raw.isFinite && raw > duration + 0.5
+            time = staleOutgoing
+                ? 0
+                : (raw.isFinite ? max(0, min(raw, max(0, duration))) : 0)
             playbackClock.reanchor(
                 to: time, rate: player.isPlaying ? 1 : 0, at: CACurrentMediaTime())
         } else {
@@ -865,11 +841,11 @@ final class MelismaLyricsModel: ObservableObject {
     }
 }
 
-/// 播放位置的外推时钟，结构与 MeloX 的 `PlaybackTimelineClock` 一致。
+/// 播放位置的外推时钟，逐行对齐 MeloX 的 `PlaybackTimelineClock`。
 ///
-/// 播放器发布的位置是低频采样，渲染器又按显示刷新率自己外推；如果每次
-/// 采样都比外推值慢一截，渲染器就会在每一拍把逐字回拨一点，观感就是
-/// 「一抽一抽」。这里按死区/单向修正把采样磨平，保证喂进去的时间单调。
+/// 这是整条歌词链路里**唯一**一层平滑：播放器每 0.2–0.45 秒发布一次
+/// 位置，这里按死区 / 单向修正把它磨成连续时间，MelismaKit 拿到的
+/// 采样因此不会倒退。不要再在调用侧叠第二层 seek 保持或追赶窗口。
 private struct LyricsPlaybackClock {
     private var anchorMedia: TimeInterval = 0
     private var anchorHost: CFTimeInterval = 0
@@ -877,7 +853,7 @@ private struct LyricsPlaybackClock {
     private var anchored = false
 
     /// 采样噪声死区：小于它的偏差直接忽略。
-    private static let jitterDeadband: TimeInterval = 0.05
+    private static let jitterDeadband: TimeInterval = 0.045
     /// 超过它才算真正的跳变（seek / 切歌），直接重锚。
     private static let hardReanchor: TimeInterval = 0.35
     /// 正向偏差每次只吸收一部分，避免采样一到就向前窜。
@@ -897,15 +873,14 @@ private struct LyricsPlaybackClock {
         let elapsed = max(host - anchorHost, 0)
         let estimated = max(anchorMedia + elapsed * rate, 0)
         guard duration.isFinite, duration > 0 else { return estimated }
-        return min(estimated, duration + 0.25)
+        return min(estimated, duration)
     }
 
     mutating func synchronize(
         to measured: TimeInterval,
         rate newRate: Double,
         at host: CFTimeInterval,
-        duration: TimeInterval,
-        monotonic: Bool = false
+        duration: TimeInterval
     ) {
         let measured = measured.isFinite ? max(measured, 0) : 0
         let newRate = newRate.isFinite ? max(newRate, 0) : 0
@@ -913,27 +888,14 @@ private struct LyricsPlaybackClock {
             reanchor(to: measured, rate: newRate, at: host)
             return
         }
+        // 播放/暂停切换：以真实采样为准重锚。暂停时它就在当前位置，
+        // 继续时也是当前位置，不会把歌词推走。
+        guard newRate > 0, rate > 0, abs(newRate - rate) < 0.001 else {
+            reanchor(to: measured, rate: newRate, at: host)
+            return
+        }
         let predicted = position(at: host, duration: duration)
-        // 播放/暂停切换：位置以预测为准。低频采样最多落后半秒，照它
-        // 重锚会让歌词在暂停/继续的一瞬间倒退或前窜。
-        if abs(newRate - rate) >= 0.001 {
-            reanchor(
-                to: abs(measured - predicted) > Self.hardReanchor ? measured : predicted,
-                rate: newRate, at: host)
-            return
-        }
-        guard newRate > 0 else {
-            // 暂停中不推进；只有真正的跳变（seek）才重锚。
-            if abs(measured - predicted) > Self.hardReanchor {
-                reanchor(to: measured, rate: 0, at: host)
-            }
-            return
-        }
         let delta = measured - predicted
-        if monotonic, delta < -Self.jitterDeadband {
-            // seek 落定前的旧位置：保持外推，绝不回拨。
-            return
-        }
         if abs(delta) <= Self.jitterDeadband { return }
         if abs(delta) > Self.hardReanchor {
             reanchor(to: measured, rate: newRate, at: host)

@@ -458,6 +458,10 @@ final class PlayerService: ObservableObject {
     /// 一律丢弃。
     private var lastSeekTarget: TimeInterval = 0
     private var lastSeekAt = ContinuousClock.now
+    /// 自动混音交接的时刻。双 deck 交换的头一两秒，引擎可能还在报
+    /// 上一首的播放位置；这个窗口里超过新曲时长的采样一律丢掉，
+    /// 否则进度条会先跳到结尾，新歌歌词也会跟着定位到最后一句。
+    private var lastAutoMixHandoverAt: ContinuousClock.Instant?
 
     #if os(iOS)
     private var wasPlayingBeforeInterruption = false
@@ -2918,6 +2922,7 @@ extension PlayerService: AutoMixPlaybackHost {
     func autoMixDidHandOver(to prepared: AutoMixPreparedTrack,
                             position: TimeInterval, duration length: TimeInterval) {
         let next = prepared.track
+        lastAutoMixHandoverAt = .now
         releaseRetiringLeases()
         retiringCacheLease = audioCacheLease
         retiringOfflineLease = offlinePlaybackLease
@@ -2997,6 +3002,14 @@ extension PlayerService: AutoMixPlaybackHost {
 
     func autoMixTick(position: TimeInterval) {
         guard position.isFinite else { return }
+        // 交接刚完成：引擎可能还在报上一首的位置（比新曲还长）。
+        // 这种采样一发布，进度条会跳到结尾、新歌歌词也会定位到最后
+        // 一句，等真实位置追上来再跳回去。窗口内直接丢弃。
+        if let handoverAt = lastAutoMixHandoverAt,
+           handoverAt.duration(to: .now) < .seconds(2),
+           duration > 1, position > duration + 1 {
+            return
+        }
         // 和 AVPlayer 路径同一个 seek 落定窗口。拖动进度条 / 点歌词之后，
         // 引擎在队列里还没吃进 seek，位置会先报回旧值——直接发布的话
         // 进度条会弹回去，歌词还会把逐字倒带重扫一遍（一卡一卡的原因）。

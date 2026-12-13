@@ -651,17 +651,16 @@ struct IOSMiniPlayerBar: View {
             .buttonStyle(.pressable)
             .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
 
-            if !presentation.isInline {
-                Button(action: player.next) {
-                    Image(systemName: "forward.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("下一首")
+            // 收起后的迷你播放器也要保留「下一首」：只有「上一首」随收起隐藏。
+            Button(action: player.next) {
+                Image(systemName: "forward.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: presentation.isInline ? 34 : 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("下一首")
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)
@@ -680,10 +679,7 @@ struct IOSMiniPlayerBar: View {
                 .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
 
             VStack(alignment: .leading, spacing: metadataSpacing) {
-                Text(player.currentTrack?.name ?? "")
-                    .font(titleFont)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
+                titleLabel
 
                 Text(player.currentTrack?.artistNames ?? "")
                     .font(artistFont)
@@ -696,16 +692,41 @@ struct IOSMiniPlayerBar: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// 收起后字号不缩小；标题超过 15 个字时只把尾部渐隐掉，
+    /// 而不是先把整行字压小。
+    private var titleLabel: some View {
+        let name = player.currentTrack?.name ?? ""
+        return Text(name)
+            .font(titleFont)
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .mask {
+                if presentation.isInline, name.count > 15 {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: 0.68),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                } else {
+                    Rectangle().fill(.black)
+                }
+            }
+    }
+
     private var artworkSize: CGFloat {
         presentation.isInline ? 28 : 32
     }
 
     private var titleFont: Font {
-        .system(size: presentation.isInline ? 10 : 13, weight: .semibold)
+        .system(size: 13, weight: .semibold)
     }
 
     private var artistFont: Font {
-        .system(size: presentation.isInline ? 8 : 10)
+        .system(size: 10)
     }
 
     private var metadataSpacing: CGFloat {
@@ -797,6 +818,9 @@ struct IOSLibraryView: View {
             Section {
                 NavigationLink(value: Destination.downloaded) {
                     Label("已下载", systemImage: "arrow.down.circle.fill")
+                }
+                NavigationLink(value: Destination.podcasts) {
+                    Label("播客", systemImage: "mic.fill")
                 }
             }
 
