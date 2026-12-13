@@ -3277,28 +3277,25 @@ struct NowPlayingScrubber: View {
                 let width = geo.size.width
                 let barHeight: CGFloat = dragging == nil ? 7 : 12
                 ZStack(alignment: .leading) {
-                    // 混音发光必须画在裁切线「外面」：splayer-next 的
-                    // .s-slider-fill-glow 是给已播放段加 drop-shadow，
-                    // 放在 clipShape 里面会被整条裁掉，实机上一点光都看不到。
-                    if player.autoMixTransitioning {
-                        Capsule()
-                            .fill(.white)
-                            .frame(width: max(0, width * fraction), height: barHeight)
-                            .blur(radius: 5)
-                            .shadow(color: .white.opacity(0.85), radius: 4)
-                            .shadow(color: .white.opacity(0.40), radius: 10)
-                            .allowsHitTesting(false)
-                    }
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.22))
                         // 填充是「矩形再裁成胶囊」，不是单独一条胶囊：进度很小时，
                         // 一条比高度还窄的胶囊会画成两头尖的透镜，左端圆角也丢了。
                         Rectangle()
-                            .fill(.white.opacity(dragging == nil ? 0.78 : 1))
+                            .fill(.white.opacity(
+                                player.autoMixTransitioning ? 1 : (dragging == nil ? 0.78 : 1)))
                             .frame(width: max(0, width * fraction))
                     }
                     .frame(width: width, height: barHeight)
                     .clipShape(Capsule())
+                    // 混音呼吸发光：splayer-next `SSlider` 的 `.s-slider--glow`
+                    // 是给已播放段套两层 drop-shadow 并做 1.4 秒呼吸。SwiftUI
+                    // 里对应 `.shadow`，光晕必须画在裁切层之外才不会被裁掉。
+                    if player.autoMixTransitioning {
+                        ScrubberGlow(
+                            width: max(0, width * fraction),
+                            height: barHeight)
+                    }
                 }
                 .frame(width: width, height: barHeight)
                 .frame(maxHeight: .infinity)
@@ -3356,13 +3353,9 @@ struct NowPlayingScrubber: View {
             }
 
             HStack {
-                if player.autoMixTransitioning {
-                    AutoMixShineText()
-                } else {
-                    Text(Formatters.duration(position))
-                    Spacer()
-                    Text(canSeek ? "-" + Formatters.duration(max(0, total - position)) : "--:--")
-                }
+                Text(Formatters.duration(position))
+                Spacer()
+                Text(canSeek ? "-" + Formatters.duration(max(0, total - position)) : "--:--")
             }
             .font(.system(size: 11.5).monospacedDigit())
             .foregroundStyle(.white.opacity(0.55))
@@ -3371,26 +3364,33 @@ struct NowPlayingScrubber: View {
 }
 
 
-/// 接歌淡入时的状态文字：对齐 splayer-next 的 `player-transition-shine`，
-/// 一条高光从左往右扫过「正在混音…」，1.4 秒一轮。
-private struct AutoMixShineText: View {
+/// 混音时已播放段的呼吸发光，对齐 splayer-next `SSlider` 的
+/// `.s-slider--glow` + `s-slider-breathe`：
+/// 两层 drop-shadow（3px / 8px）在 1.4 秒里呼吸到 4px / 12px。
+/// 加一层大半径光晕，浅色封面背景下也能看出「在发光」。
+private struct ScrubberGlow: View {
+    let width: CGFloat
+    let height: CGFloat
+
     var body: some View {
         TimelineView(.animation) { context in
             let period: Double = 1.4
-            let raw = context.date.timeIntervalSinceReferenceDate
+            let phase = context.date.timeIntervalSinceReferenceDate
                 .truncatingRemainder(dividingBy: period) / period
-            let phase = raw * 2.4 - 0.7
-            Text("正在混音…")
-                .foregroundStyle(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .white.opacity(0.55), location: 0),
-                            .init(color: .cyan.opacity(0.95), location: 0.5),
-                            .init(color: .white.opacity(0.55), location: 1),
-                        ],
-                        startPoint: UnitPoint(x: phase - 0.5, y: 0.5),
-                        endPoint: UnitPoint(x: phase + 0.5, y: 0.5)))
+            // 0 → 1 → 0，对应 CSS 的 alternate 呼吸。
+            let breathe = 0.5 - 0.5 * cos(phase * 2 * .pi)
+            Capsule()
+                .fill(.white)
+                .frame(width: max(0, width), height: height)
+                .shadow(color: .white.opacity(0.80 + 0.15 * breathe),
+                        radius: 3 + breathe)
+                .shadow(color: .white.opacity(0.35 + 0.15 * breathe),
+                        radius: 8 + 4 * breathe)
+                .shadow(color: .white.opacity(0.22), radius: 20)
+                // 加成混合：封面背景偏亮时白色阴影也能把光晕提出来。
+                .blendMode(.plusLighter)
         }
+        .allowsHitTesting(false)
     }
 }
 

@@ -24,13 +24,9 @@ final class MelismaLyricsModel: ObservableObject {
     /// 当前文档时间相对播放时间的偏移。只有 TTML 与基准整体差一个前奏时
     /// 才非 0；平台逐字歌词永远是 0。
     private var installedTTMLShift: TimeInterval = 0
-    /// 用户刚点了某一句：下一次时钟跳变要走 `.cascade` 的双向级联滚动，
-    /// 而不是瞬间平移。只对点击生效，拖动进度条仍是 `.immediate`。
-    private var cascadeSeekPending = false
-    private var cascadeSeekDeadline = ContinuousClock.now
-    /// 点击跳转那一刻是否在播放。pending 期间沿用它，避免 seek 的 loading
-    /// 把逐字状态来回翻。
-    private var cascadePlaying = false
+    /// seek 之后的短暂窗口。AVPlayer 在 seek 落定前后的采样不可信，
+    /// 这段时间里播放状态按用户意图冻结，逐字不会因为 loading 反复停走。
+    private var seekHoldUntil = ContinuousClock.now
     /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
     private var visibleAlignHeight: CGFloat = 0
     private var chromeIsHidden = false
@@ -49,20 +45,20 @@ final class MelismaLyricsModel: ObservableObject {
     private var installedTTMLKey = ""
     /// 防重入：install 会同步布局+渲染，不能在自己的更新里再被调一次。
     private var isReloading = false
+    /// 当前这份输入装不进渲染器（消毒不过）。同一份只试一次，见 reload。
+    private var installFailed = false
     /// 歌词页是否在前台。和 MeloX 的 active 一样：不可见时不跑帧循环。
     private var isActive = true
-    private var lastSyncTime: TimeInterval = 0
-    private var lastSyncPlaying = false
     /// 宿主视图最近一次布局的尺寸，用来判断是否需要重排。
     private var hostSize = CGSize.zero
-
-    /// 心跳。渲染器的时钟是「收到 playing:true 就自己按宿主时间外推」，
-    /// 只在状态变化时喂采样还不够——AVPlayer 卡在缓冲、或者地址根本放不出来
-    /// 的时候，没有任何事件会再触发一次同步，歌词就自顾自逐字往下跑。
-    /// 每 0.2 秒自己推一次，顺便检查音频位置有没有真的在前进。
-    private var heartbeat: Timer?
-    private var lastPushedTime: TimeInterval = -1
-    private var lastAdvanceAt = ContinuousClock.now
+    /// 把 0.2–0.45 秒一采的播放位置外推成显示时钟（对齐 MeloX 的
+    /// `PlaybackTimelineClock`）。渲染器自己也在两次采样之间外推，
+    /// 前提是喂进去的采样本身不倒退、不在 seek 前后来回跳。
+    private var playbackClock = LyricsPlaybackClock()
+    /// 最近一次收到的播放位置采样，用来识别 seek（大跳变）。
+    private var lastProgressSample: TimeInterval = -1
+    /// 刚识别到 seek：下一次采样必须原样锚住，之后才允许「只进不退」。
+    private var seekReanchorPending = false
 
     /// MelismaKit 自带的 pan 只用来纵向浏览歌词，但它会把手势全部吃掉，
     /// 外层「左滑看评论」的 TabView 就再也收不到水平拖动。用一个 delegate
@@ -82,11 +78,24 @@ final class MelismaLyricsModel: ObservableObject {
                 // `.cascade`（MelismaKit 文档里点击行的指定动效），
                 // 让新旧两段歌词按阅读方向级联跟进。
                 // 顺序和 MeloX 一致：先 seek，再 synchronize。
-                let wasPlaying = PlayerService.shared.isAudiblyPlaying
+                //
+                // 播放状态取「播放意图」而不是「有没有出声」：seek 一发起
+                // AVPlayer 就短暂进入 loading，按出声判断会把 playing 翻成
+                // false，渲染器收到一帧暂停态——刚起跳的 cascade 和逐字
+                // 一起定住，然后恢复时再冲一下，就是点完一直抽的观感。
+                let wasPlaying = PlayerService.shared.isPlaying
                 self.onLyricTap?()
+                self.seekHoldUntil = .now + .milliseconds(900)
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
                 // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
                 self.onSeek?(time - self.installedTTMLShift)
+                // 外推时钟立刻锚到目标：seek 落定前播放器发出的位置
+                // 还是旧值，不锚住就会被当成一次大跳变，把 cascade
+                // 换成瞬间平移。
+                self.playbackClock.reanchor(
+                    to: max(0, time),
+                    rate: wasPlaying ? 1 : 0,
+                    at: CACurrentMediaTime())
                 _ = self.lyricsView.synchronize(
                     time: max(0, time),
                     playing: wasPlaying,
@@ -259,20 +268,16 @@ final class MelismaLyricsModel: ObservableObject {
     /// 订阅播放器时钟。MelismaKit 自己会在两次采样之间做有界插值，
     /// 所以这里只是「喂采样」，动画仍由它内部的 display link 驱动。
     ///
-    /// 时间取 `livePlaybackTime`（直接读 AVPlayer 的当前时间）而不是
-    /// `clock.progress`：后者是 0.2 秒一次的粗采样，拿它当锚点会把歌词
-    /// 整体压在声音后面，越听越不对。
+    /// 对齐 MeloX：不再自己起 Timer。播放位置每变一次就推一次，
+    /// 暂停/缓冲/切歌这些状态事件单独推；采样之间的时间由渲染器外推。
     func bind(player: PlayerService) {
-        // 幂等重装。以前这里 `guard cancellables.isEmpty` 直接返回：
-        // TabView 切页、播放页内 push 歌手页、opacity 显隐都会触发
-        // onDisappear/onAppear，一旦顺序是「先 onAppear 后 onDisappear」
-        // （SwiftUI 在页面转场里很常见），bind 会因已装过而空转，紧接着
-        // 的 unbind 又把心跳和全部订阅摘掉——歌词就停在当时那一句，退出
-        // 播放页再进才好。这里改成先拆再装，任何顺序都以最后一次为准。
+        // 幂等重装。TabView 切页、播放页内 push 歌手页、opacity 显隐都会
+        // 触发 onAppear，先拆再装，任何顺序都以最后一次为准。
         unbind()
         player.clock.$progress
-            .sink { [weak self, weak player] _ in
+            .sink { [weak self, weak player] progress in
                 guard let self, let player else { return }
+                self.noteProgressSample(progress)
                 self.push(player)
             }
             .store(in: &cancellables)
@@ -298,35 +303,64 @@ final class MelismaLyricsModel: ObservableObject {
                 self.push(player)
             }
             .store(in: &cancellables)
+    }
 
-        // 心跳：兜住「没有任何事件、但音频其实没在走」的情况。
-        heartbeat?.invalidate()
-        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self, weak player] timer in
-            Task { @MainActor in
-                guard let self else { timer.invalidate(); return }
-                guard let player else { return }
-                self.push(player)
-            }
+    /// 播放位置一次跳变超过 0.8 秒就是一次 seek（拖进度条、点击歌词、
+    /// 切歌）。接下来 0.9 秒里播放状态按「意图」走，不被 loading 打断。
+    private func noteProgressSample(_ progress: TimeInterval) {
+        guard progress.isFinite else { return }
+        if lastProgressSample >= 0, abs(progress - lastProgressSample) > 0.8 {
+            seekHoldUntil = .now + .milliseconds(900)
+            seekReanchorPending = true
         }
-        // .common：滚动歌词时主 runloop 会切到 tracking mode，
-        // 默认 mode 的 timer 在那段时间里不触发。
-        RunLoop.main.add(timer, forMode: .common)
-        heartbeat = timer
+        lastProgressSample = progress
+    }
+
+    /// 当前应该喂给渲染器的文档时间 + 播放状态。
+    ///
+    /// 采样源是播放器发布的 `clock.progress`，不是 AVPlayer 的实时位置：
+    /// 前者在 seek 那一刻就写成目标值，播放器还会丢弃 seek 落定前的
+    /// 脏采样；后者在 seek 落定前仍是旧位置，喂给渲染器就是一次
+    /// 「大跳变」，会把刚起跳的 cascade 换成瞬间平移，逐字也跟着
+    /// 退回去再跳回来——点完歌词一直抽就是这么来的。
+    private func displaySample(
+        _ player: PlayerService,
+        shift: TimeInterval,
+        duration: TimeInterval
+    ) -> (time: TimeInterval, playing: Bool) {
+        let host = CACurrentMediaTime()
+        let holding = ContinuousClock.now < seekHoldUntil
+        let playing = holding ? player.isPlaying : player.isAudiblyPlaying
+        let measured = player.clock.progress + shift
+        let limit = duration.isFinite && duration > 0 ? duration : player.duration
+        let sample = measured.isFinite ? measured : 0
+        if seekReanchorPending {
+            // seek / 切歌的第一帧：目标位置原样锚住（向前向后都要）。
+            playbackClock.reanchor(to: sample, rate: playing ? 1 : 0, at: host)
+            seekReanchorPending = false
+        } else {
+            playbackClock.synchronize(
+                to: sample,
+                rate: playing ? 1 : 0,
+                at: host,
+                duration: limit,
+                // seek 落定前播放器报的还是旧位置：这段时间不许往回拨，
+                // 否则刚起跳的 cascade 会被打回上一段，逐字来回抽。
+                monotonic: holding)
+        }
+        let projected = playbackClock.position(at: host, duration: limit)
+        return (projected.isFinite ? projected : 0, playing)
     }
 
     /// 只喂采样，不做插值。
     ///
-    /// `isAudiblyPlaying` 才是「有没有声音」，不是用户按没按过播放键。
-    /// 另外再看一眼播放位置：超过 0.5 秒没前进就当作停住，把 playing 置 false。
-    /// AVPlayer 的 `timeControlStatus` 有时已经报 .playing，声音却还没出来
-    /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
+    /// 文档对账用 MeloX 的 changed 判定：歌词内容、TTML 指纹或时长
+    /// 变了才重装；渲染器空着也必须补装。其余时候只 synchronize。
     private func push(_ player: PlayerService) {
-        // active 只在页面真正不可见时才为 false。之前 onDisappear 在切歌
-        // 重建视图时也可能触发、而回程的 onAppear 没配对，isActive 永远
-        // 停在 false，心跳整个停掉——表现就是「切歌后歌词卡死，退出播放页
-        // 再进来才好」。只要视图还在 window 上就自愈，不靠配对回调。
-        if !isActive, lyricsView.window != nil {
-            isActive = true
+        // 帧循环自愈：页面重新挂回 window 后必须恢复。只在 active 仍为
+        // true、只是显示链接被停掉时补开，不覆盖显式的 setActive(false)
+        //（封面页的歌词就是靠它停帧的）。
+        if isActive, !lyricsView.automaticDisplayUpdates, lyricsView.window != nil {
             lyricsView.automaticDisplayUpdates = true
         }
         guard isActive else { return }
@@ -337,28 +371,7 @@ final class MelismaLyricsModel: ObservableObject {
             if height > 1 { visibleAlignHeight = height }
         }
         lyricsView.focusReferenceHeight = visibleAlignHeight
-        let now = ContinuousClock.now
-        // 和 MeloX 一样只用播放器真实时间。之前点击后用 0.2 秒粗采样的
-        // progress 顶两秒，时间是一跳一跳走的，逐字就一卡一卡。
-        var time = player.livePlaybackTime + installedTTMLShift
-        // 兜底：live 仍可能卡在上一首的超大值，目标进度还在文档内就用目标值。
-        if let duration = lyricsView.document?.duration, duration > 0,
-           time > duration + 0.5,
-           player.progress + installedTTMLShift <= duration {
-            time = player.progress + installedTTMLShift
-        }
-        if !time.isFinite { time = 0 }
-        if abs(time - lastPushedTime) > 0.01 {
-            lastPushedTime = time
-            lastAdvanceAt = now
-        }
-        let stalled = player.isPlaying && (now - lastAdvanceAt) > .milliseconds(500)
-        let playing = player.isAudiblyPlaying && !stalled
-        lastSyncTime = time
-        lastSyncPlaying = playing
 
-        // 文档对账（MeloX 的 changed 判定）：歌词内容、TTML 指纹或时长
-        // 变了才重装；渲染器空着也必须补装。其余时候只 synchronize。
         let hasLyrics = player.lyrics?.isEmpty == false || player.lyricTTML != nil
         let rendererEmpty = lyricsView.document?.groups.isEmpty != false
         if (hasLyrics && rendererEmpty)
@@ -371,26 +384,23 @@ final class MelismaLyricsModel: ObservableObject {
                 duration: player.duration)
             return
         }
+        guard lyricsView.document?.groups.isEmpty == false else { return }
 
-        // 不再自己判 drift、抢着 seek：交给 synchronize 内部的跳变判定。
-        // 心跳每拍一发 seek 才是「点完一直抽」的来源。
-        _ = lyricsView.synchronize(time: time, playing: playing)
+        let sample = displaySample(
+            player,
+            shift: installedTTMLShift,
+            duration: max(player.duration, lyricsView.document?.duration ?? 0))
+        _ = lyricsView.synchronize(time: sample.time, playing: sample.playing)
         // 暂停时帧循环不推进，装载/换页后主动画一帧。
-        if !playing, lyricsView.document?.groups.isEmpty == false,
-           !lyricsView.bounds.isEmpty {
+        if !sample.playing, !lyricsView.bounds.isEmpty {
             _ = lyricsView.render(at: CACurrentMediaTime())
         }
     }
 
     func unbind() {
         cancellables.removeAll()
-        heartbeat?.invalidate()
-        heartbeat = nil
     }
 
-    /// 换歌前的硬重置：把渲染器里的旧图层、旧位图缓存全部丢掉。
-    /// `clear` 只拆图层，烘焙缓存还在；同一块区域复用缓存时，上一首的
-    /// 高亮残影会跟着新歌词一起浮上来——也就是换歌时那一下「鬼影」。
     /// 控制栏收起后歌词区会变高，按比例把 alignPosition 反算，
     /// 让正在唱的那句停在收起前的同一绝对高度。
     func setChromeHidden(_ hidden: Bool) {
@@ -398,19 +408,6 @@ final class MelismaLyricsModel: ObservableObject {
         // visibleAlignHeight 不清零：它恒等于「最近一次控制栏可见时的
         // 视口高度」，显示/隐藏两个状态都用它做焦点参考，位置不漂。
         if !hidden { applyAppearance() }
-    }
-
-    func hardReset() {
-        installedLyrics = nil
-        installedTTML = nil
-        installedTTMLKey = ""
-        installedTTMLShift = 0
-        cascadeSeekPending = false
-        installedDuration = -1
-        lastPushedTime = -1
-        lastAdvanceAt = .now
-        lyricsView.clear(time: 0, playing: false)
-        lyricsView.setNeedsLayout()
     }
 
     /// 歌词、时长或显示选项变化时才重建文档；其余时候只让时钟推进。
@@ -437,18 +434,21 @@ final class MelismaLyricsModel: ObservableObject {
         // 文档是不是真的换了（不是显示选项变，而是歌词本体变了）。
         let rendererEmpty = lyricsView.document?.groups.isEmpty != false
         let hasLyrics = lyrics?.isEmpty == false || validTTML != nil
+        let sameInputs = lyrics == installedLyrics
+            && rawTTMLKey == installedTTMLKey
+            && abs(duration - installedDuration) <= 0.5
+        // 同一份装不进去的文档只试一次。渲染器空着 + 有词，本来会每拍
+        // 都触发一次重装；一旦 install 失败（消毒不过），这个条件就变成
+        // 2–5Hz 的死循环：建文档、排版、清空，主线程直接卡死。
+        if installFailed, sameInputs { return }
         guard (rendererEmpty && hasLyrics)
-            || lyrics != installedLyrics
-            || rawTTMLKey != installedTTMLKey
-            || abs(duration - installedDuration) > 0.5
+            || !sameInputs
             || verbatim != installedVerbatim
             || translation != installedTranslation
         else { return }
 
-        // 切歌会先把歌词清成 nil，然后新歌词才到；那一刻 AVPlayer 往往
-        // 还没换 item，livePlaybackTime 仍是上一首的位置——照它装载会把
-        // 新歌词装到旧时间轴上（看起来像上一首没走）。
-        let wasEmpty = installedLyrics == nil
+        // 切歌会先把歌词清成 nil，然后新歌词才到；时间统一走外推时钟，
+        // 由 `clock.progress` 决定——它在切歌/seek 时立刻切换。
         installedLyrics = lyrics
         installedTTML = validTTML
         installedTTMLKey = rawTTMLKey
@@ -460,15 +460,16 @@ final class MelismaLyricsModel: ObservableObject {
         // 文档时间 = 媒体时间 + 偏移。平台逐字歌词的偏移恒为 0。
         // NaN/inf 一律归零，渲染器内部把 Double 转 Int 时会直接 trap。
         let ttmlShift = validTTML?.shift ?? 0
-        let base: TimeInterval = wasEmpty
-            ? PlayerService.shared.progress
-            : PlayerService.shared.livePlaybackTime
-        let rawTime = base + ttmlShift
-        let time = rawTime.isFinite ? max(0, rawTime) : 0
-        let playing = PlayerService.shared.isAudiblyPlaying
+        let sample = displaySample(
+            PlayerService.shared,
+            shift: ttmlShift,
+            duration: duration)
+        let time = sample.time
+        let playing = sample.playing
 
         let ttml = validTTML
         guard ttml != nil || (lyrics?.isEmpty == false) else {
+            installFailed = false
             lyricsView.clear(time: time, playing: playing)
             // clear 只把文档置空，不会立即重绘。不排一次版，上一首的歌词
             // 会一直挂在屏幕上，直到新歌词装进来。
@@ -497,6 +498,7 @@ final class MelismaLyricsModel: ObservableObject {
                 translation: translation
             )
         } else {
+            installFailed = false
             lyricsView.clear(time: time, playing: playing)
             lyricsView.setNeedsLayout()
             return
@@ -505,6 +507,7 @@ final class MelismaLyricsModel: ObservableObject {
         // 交给渲染器之前消毒：丢掉时间非法/超大值的行，夹进可渲染区间。
         // 渲染器会把行高、像素宽高从 Double 转 Int，NaN/inf/1e300 都会 trap。
         guard let safe = Self.sanitized(document, fallbackDuration: duration) else {
+            installFailed = true
             lyricsView.clear(time: time, playing: playing)
             lyricsView.setNeedsLayout()
             return
@@ -519,13 +522,15 @@ final class MelismaLyricsModel: ObservableObject {
         }
 
         // 不再先 clear：install 内部会拆掉旧图层、清缓存并重建，和 MeloX 一致。
+        installFailed = false
         lyricsView.install(
             document: safe,
             time: time,
             playing: playing
         )
-        lastSyncTime = time
-        lastSyncPlaying = playing
+        // 新文档以安装时间为新锚点，避免沿用上一首的外推状态。
+        playbackClock.reanchor(
+            to: time, rate: playing ? 1 : 0, at: CACurrentMediaTime())
         // 暂停时帧循环不推进，装完主动画一帧，否则屏幕上还是空的。
         if !playing, !lyricsView.bounds.isEmpty {
             _ = lyricsView.synchronize(
@@ -534,7 +539,7 @@ final class MelismaLyricsModel: ObservableObject {
         }
     }
 
-    /// 歌词视图进入 window：补一次跳转同步 + 渲染。
+    /// 歌词视图进入 window：补一次同步/装载 + 渲染。
     ///
     /// 「切歌没歌词、滑到评论区再滑回来才有」就是这条路径漏了：分页器
     /// 转场/被盖住时 install 装进去了却没画，滑回来那次布局才把它画出来。
@@ -542,11 +547,10 @@ final class MelismaLyricsModel: ObservableObject {
         guard lyricsView.window != nil else { return }
         let size = lyricsView.bounds.size
         guard size.width > 0, size.height > 0 else { return }
-        guard lyricsView.document?.groups.isEmpty == false else { return }
         hostSize = size
         lyricsView.refreshLayout()
-        _ = lyricsView.synchronize(
-            time: lastSyncTime, playing: lastSyncPlaying, seek: true, motion: .immediate)
+        // 走完整的推送：文档可能是在离屏期间换的，这里补装并同步。
+        push(PlayerService.shared)
         _ = lyricsView.render(at: CACurrentMediaTime())
     }
 
@@ -565,13 +569,11 @@ final class MelismaLyricsModel: ObservableObject {
     /// 歌词页/歌词窗是否在前台。对齐 MeloX 的 active：
     /// 不可见时不跑帧循环；重新可见时补一次跳转同步并画一帧。
     func setActive(_ active: Bool) {
-        let becameVisible = active && !lyricsView.automaticDisplayUpdates
         lyricsView.automaticDisplayUpdates = active
         isActive = active
-        guard active, becameVisible else { return }
-        _ = lyricsView.synchronize(
-            time: lastSyncTime, playing: lastSyncPlaying,
-            seek: true, motion: .immediate)
+        guard active else { return }
+        lyricsView.refreshLayout()
+        push(PlayerService.shared)
         if !lyricsView.bounds.isEmpty {
             _ = lyricsView.render(at: CACurrentMediaTime())
         }
@@ -771,6 +773,94 @@ final class MelismaLyricsModel: ObservableObject {
     }
 }
 
+/// 播放位置的外推时钟，结构与 MeloX 的 `PlaybackTimelineClock` 一致。
+///
+/// 播放器发布的位置是低频采样，渲染器又按显示刷新率自己外推；如果每次
+/// 采样都比外推值慢一截，渲染器就会在每一拍把逐字回拨一点，观感就是
+/// 「一抽一抽」。这里按死区/单向修正把采样磨平，保证喂进去的时间单调。
+private struct LyricsPlaybackClock {
+    private var anchorMedia: TimeInterval = 0
+    private var anchorHost: CFTimeInterval = 0
+    private var rate: Double = 0
+    private var anchored = false
+
+    /// 采样噪声死区：小于它的偏差直接忽略。
+    private static let jitterDeadband: TimeInterval = 0.05
+    /// 超过它才算真正的跳变（seek / 切歌），直接重锚。
+    private static let hardReanchor: TimeInterval = 0.35
+    /// 正向偏差每次只吸收一部分，避免采样一到就向前窜。
+    private static let forwardGain: Double = 0.25
+    private static let backwardHoldThreshold: TimeInterval = 0.10
+    private static let backwardHoldGain: Double = 0.25
+    private static let maximumBackwardHold: TimeInterval = 0.03
+
+    mutating func reanchor(to position: TimeInterval, rate: Double, at host: CFTimeInterval) {
+        anchorMedia = position.isFinite ? max(position, 0) : 0
+        self.rate = rate.isFinite ? max(rate, 0) : 0
+        anchorHost = host
+        anchored = true
+    }
+
+    func position(at host: CFTimeInterval, duration: TimeInterval) -> TimeInterval {
+        let elapsed = max(host - anchorHost, 0)
+        let estimated = max(anchorMedia + elapsed * rate, 0)
+        guard duration.isFinite, duration > 0 else { return estimated }
+        return min(estimated, duration + 0.25)
+    }
+
+    mutating func synchronize(
+        to measured: TimeInterval,
+        rate newRate: Double,
+        at host: CFTimeInterval,
+        duration: TimeInterval,
+        monotonic: Bool = false
+    ) {
+        let measured = measured.isFinite ? max(measured, 0) : 0
+        let newRate = newRate.isFinite ? max(newRate, 0) : 0
+        guard anchored else {
+            reanchor(to: measured, rate: newRate, at: host)
+            return
+        }
+        let predicted = position(at: host, duration: duration)
+        // 播放/暂停切换：位置以预测为准。低频采样最多落后半秒，照它
+        // 重锚会让歌词在暂停/继续的一瞬间倒退或前窜。
+        if abs(newRate - rate) >= 0.001 {
+            reanchor(
+                to: abs(measured - predicted) > Self.hardReanchor ? measured : predicted,
+                rate: newRate, at: host)
+            return
+        }
+        guard newRate > 0 else {
+            // 暂停中不推进；只有真正的跳变（seek）才重锚。
+            if abs(measured - predicted) > Self.hardReanchor {
+                reanchor(to: measured, rate: 0, at: host)
+            }
+            return
+        }
+        let delta = measured - predicted
+        if monotonic, delta < -Self.jitterDeadband {
+            // seek 落定前的旧位置：保持外推，绝不回拨。
+            return
+        }
+        if abs(delta) <= Self.jitterDeadband { return }
+        if abs(delta) > Self.hardReanchor {
+            reanchor(to: measured, rate: newRate, at: host)
+            return
+        }
+        if delta > 0 {
+            reanchor(to: predicted + delta * Self.forwardGain, rate: newRate, at: host)
+        } else if -delta > Self.backwardHoldThreshold {
+            // 采样落后：保持单调，最多轻轻压住一点点，等音频追上来。
+            let hold = min(
+                (-delta - Self.backwardHoldThreshold) * Self.backwardHoldGain,
+                Self.maximumBackwardHold)
+            anchorMedia = predicted
+            rate = newRate
+            anchorHost = host + hold
+        }
+    }
+}
+
 /// 把 `LyricsView` 挂进 SwiftUI，并在生命周期里维护时钟与文档。
 struct MelismaLyricsSurface: View {
     @ObservedObject var model: MelismaLyricsModel
@@ -840,13 +930,11 @@ struct MelismaLyricsSurface: View {
                 model.reload(
                     player.lyrics, ttml: player.lyricTTML, duration: player.duration)
             }
-            .onDisappear {
-                // 页面转场期间停掉帧循环，回来时 setActive 会补一次同步。
-                model.setActive(false)
-            }
-            // 不在 onDisappear 里 unbind：TabView 切到评论页也会触发它，
-            // 而回程的 onAppear 可能先到。订阅和心跳保留，页面真正销毁时
-            // model 释放、sink 自动取消，心跳也会在下一拍自行停掉。
+            // 不在 onDisappear 里停帧循环：分页器转场、播放页内 push 歌手页
+            // 都会触发它，而回程的 onAppear 不保证再来一次——isActive 一旦
+            // 停在 false，切歌后整页歌词就不再推进（退出播放页重进才好）。
+            // 帧循环只由 `active` 这个显式参数控制；页面真正销毁时 model
+            // 释放，订阅自动取消，显示链接随视图离开 window 自行停下。
             .onReceive(player.$currentTrack) { _ in
                 // 直接按播放器当前这份词重装；没有 clear，install 会替换旧文档。
                 Task { @MainActor in
