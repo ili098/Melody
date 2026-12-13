@@ -46,6 +46,9 @@ final class MelismaLyricsModel: ObservableObject {
     /// 当前屏幕上的歌词属于哪首歌。切歌瞬间播放器已换新曲、`lyrics`
     /// 还是上一首的，靠它决定这份词还能不能继续挂着。
     private var installedTrackID: Int?
+    /// 刚切歌的时刻。混音交接后播放器有一小会儿还在报上一首的位置，
+    /// 那会把新词直接拉到「最后一句」，等位置追平才跳回来。
+    private var installedTrackChangedAt: ContinuousClock.Instant?
     /// 切歌时已经把旧词淡出：等新歌的歌词到位再淡入。
     private var lyricsFadedOut = false
     /// 防止「淡出动画还没走完，新词已经装好」时，迟到的 clear 把新词擦掉。
@@ -399,10 +402,18 @@ final class MelismaLyricsModel: ObservableObject {
         }
         guard lyricsView.document?.groups.isEmpty == false else { return }
 
-        let sample = displaySample(
+        var sample = displaySample(
             player,
             shift: installedTTMLShift,
             duration: max(player.duration, lyricsView.document?.duration ?? 0))
+        // 刚切歌的头一秒半：播放器可能还在报上一首的进度，比新词整首
+        // 还长。这种值一律按开头处理，歌词不会先跳到末行再跳回来。
+        if let changedAt = installedTrackChangedAt,
+           ContinuousClock.now - changedAt < .seconds(1.5),
+           let documentDuration = lyricsView.document?.duration,
+           sample.time > documentDuration + 0.5 {
+            sample.time = 0
+        }
         _ = lyricsView.synchronize(time: sample.time, playing: sample.playing)
         // 暂停时帧循环不推进，装载/换页后主动画一帧。
         if !sample.playing, !lyricsView.bounds.isEmpty {
@@ -443,6 +454,9 @@ final class MelismaLyricsModel: ObservableObject {
             if let installedTrackID, installedTrackID != trackID {
                 trackChanged = true
                 fadeOutAndClear()
+            }
+            if installedTrackID != trackID {
+                installedTrackChangedAt = .now
             }
             installedTrackID = trackID
             // 歌词归属还没切到这歌：这份（上一首的）词不能装。
