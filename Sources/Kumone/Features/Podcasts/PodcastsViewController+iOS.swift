@@ -41,7 +41,8 @@ final class PodcastsViewController: UIViewController, UICollectionViewDelegate {
         super.viewDidLoad()
         navigationItem.title = String(localized: "播客")
         navigationItem.largeTitleDisplayMode = .always
-        view.backgroundColor = .systemBackground
+        // 和 App 其他列表页一致：分组背景，避免上下露出纯白色。
+        view.backgroundColor = .systemGroupedBackground
 
         collectionView = ShelfCollectionView(frame: .zero, collectionViewLayout: makeLayout())
         collectionView.backgroundColor = .clear

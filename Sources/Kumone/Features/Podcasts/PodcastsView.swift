@@ -12,6 +12,9 @@ struct PodcastsView: View {
 
     var body: some View {
         PodcastPagesRepresentable { route = $0 }
+            // 导航栏 / 标签栏后面也铺同一块底色：页面本体在安全区内，
+            // 上下两条系统栏的底色由这层背景补齐，不再露出白边。
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("播客")
             .navigationBarTitleDisplayMode(.large)
             // 上游下滑后是毛玻璃。UIKit 集合视图不归 SwiftUI 的滚动观察管，

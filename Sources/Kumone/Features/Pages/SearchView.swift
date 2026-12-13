@@ -128,7 +128,6 @@ final class SearchViewModel: ObservableObject {
 struct SearchView: View {
     @StateObject private var model: SearchViewModel
     @State private var searchText: String = ""
-    @State private var selectedPodcast: PodcastRadio?
     /// 点联想词后收起键盘。iOS 15+ 的 searchable 环境值。
     @Environment(\.dismissSearch) private var dismissSearch
     @Environment(\.colorScheme) private var colorScheme
@@ -151,11 +150,6 @@ struct SearchView: View {
             #else
             searchContent
             #endif
-        }
-        .sheet(item: $selectedPodcast) { radio in
-            NavigationStack {
-                PodcastDetailView(radio: radio)
-            }
         }
         #if os(iOS)
         // iPad enters SearchView from the sidebar, where the desktop window
@@ -463,7 +457,8 @@ struct SearchView: View {
         case .podcasts:
             CardGrid(minWidth: 150) {
                 ForEach(model.podcasts) { radio in
-                    Button { selectedPodcast = radio } label: {
+                    // 和专辑一样走导航 push（系统返回 + 左滑），不弹 sheet。
+                    NavigationLink(value: Destination.podcastRadio(radio.id)) {
                         PodcastCard(radio: radio)
                     }
                     .buttonStyle(.plain)
