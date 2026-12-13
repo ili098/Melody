@@ -86,7 +86,7 @@ let package = Package(
             name: "KumoneCore",
             dependencies: [
                 .product(name: "Sparkle", package: "Sparkle", condition: .when(platforms: [.macOS])),
-                .target(name: "KumoneObjC", condition: .when(platforms: [.macOS])),
+                .target(name: "KumoneObjC"),
                 "KumoneAudioDSP",
                 "KumoneCrypto",
                 .product(name: "MelismaKit", package: "melismakit-ios",
@@ -180,7 +180,7 @@ let package = Package(
             dependencies: [
                 "KumoneCore",
                 "KumoneAudioDSP",
-                .target(name: "KumoneObjC", condition: .when(platforms: [.macOS])),
+                .target(name: "KumoneObjC"),
             ],
             path: "Tests/KumoneCoreTests",
             resources: [.copy("Fixtures")],
