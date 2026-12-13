@@ -68,6 +68,9 @@ final class MelismaLyricsModel: ObservableObject {
     /// 中间位置。否则外推时钟会来回重锚，渲染器把它当成第二次 seek，
     /// cascade 被打断，逐字就一卡一抽。
     private var lyricTapWindowUntil = ContinuousClock.now
+    /// 点了歌词、还没触发 cascade：下一次跳变要走级联动画。
+    private var cascadeSeekPending = false
+    private var cascadeSeekDeadline = ContinuousClock.now
     private var wasPlayingLastPush = false
 
     /// MelismaKit 自带的 pan 只用来纵向浏览歌词，但它会把手势全部吃掉，
