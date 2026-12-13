@@ -28,9 +28,6 @@ final class MelismaLyricsModel: ObservableObject {
     /// 而不是瞬间平移。只对点击生效，拖动进度条仍是 `.immediate`。
     private var cascadeSeekPending = false
     private var cascadeSeekDeadline = ContinuousClock.now
-    /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
-    private var visibleAlignHeight: CGFloat = 0
-    private var chromeIsHidden = false
     /// 最近一次 reload 的输入，自愈重装时原样重放。
     private var lastReloadInputs: (lyrics: ParsedLyrics?, ttml: TTMLPresentation?, duration: TimeInterval)?
     private var installedDuration: TimeInterval = -1
@@ -107,10 +104,9 @@ final class MelismaLyricsModel: ObservableObject {
         // 三个点的间奏指示器默认只有正文的 1.15 倍，实机上太小、
         // 几乎看不出那里是「等一拍」。
         config.interludeDotScale = 1.9
-        // 恢复 MelismaKit 原版：间奏点只在两行之间占一个槽位，不接管焦点，
-        // 也不把滚动中心挪到三个点上。之前「间奏即焦点」那次改动会让整页
-        // 在间奏时多滚一段，已按原版行为撤回。
-        config.interludeTakesFocus = false
+        // 间奏点只在两行之间占一个槽位，不接管焦点，也不把滚动中心
+        // 挪到三个点上。
+        config.motion.focusInterludeSlot = false
         config.palette.mainActive = .white
         config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
         config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.45)
@@ -150,8 +146,9 @@ final class MelismaLyricsModel: ObservableObject {
         baseConfiguration = config
         lyricsView.configuration = config
         lyricsView.automaticDisplayUpdates = true
-        lyricsView.onUserScrollDelta = { [weak self] delta in
-            self?.onUserScroll?(delta)
+        lyricsView.onUserScroll = { [weak self] event in
+            guard event.phase == .changed else { return }
+            self?.onUserScroll?(CGFloat(event.delta))
         }
         relaxHorizontalDrag()
         observeAppearance()
@@ -179,8 +176,8 @@ final class MelismaLyricsModel: ObservableObject {
         guard !compact else { return }
         lyricsView.configuration = configuration(lineTimingOnly: lineTimingOnly)
         // 左右位置这类只改几何的配置，didSet 里的脏检查一旦漏字段就
-        // 完全没反应；这里再强制排一次，拖动必须立刻可见。
-        lyricsView.refreshLayout()
+        // 完全没反应；这里再排一次版，拖动必须立刻可见。
+        lyricsView.setNeedsLayout()
     }
 
     /// 当前字号 / 字重 + 指定的高亮模式。外观设置和歌词本体都会重建
@@ -191,11 +188,7 @@ final class MelismaLyricsModel: ObservableObject {
             let settings = SettingsManager.shared
             config.fontSize = settings.lyricsFontSize
             config.fontWeight = settings.lyricsFontWeight
-            // 对唱左右两列各自贴边；默认 20pt，正好落在顶部操作按钮的
-            // 安全边距下面。普通歌词不吃这两个值。
-            config.duetLeftInset = settings.duetLeftInset
-            config.duetRightInset = settings.duetRightInset
-            // 正在唱的那一行落在屏幕多高；控制栏收起时会按高度比反算。
+            // 正在唱的那一行落在屏幕多高。
             config.alignPosition = settings.lyricsFocusPosition
             config.showTranslation = settings.showLyricsTranslation
             // 这一页以前固定开着罗马音 / 注音，设置页的「日文歌词读音」
@@ -312,13 +305,6 @@ final class MelismaLyricsModel: ObservableObject {
             reload(last.lyrics, ttml: last.ttml, duration: last.duration, force: true)
             return
         }
-        // 控制栏可见期间持续记录视图高度；隐藏后冻结在最后值。
-        // 渲染器拿它当焦点参考高度，视口变高焦点也钉在原像素上。
-        if !chromeIsHidden {
-            let height = lyricsView.bounds.height
-            if height > 1 { visibleAlignHeight = height }
-        }
-        lyricsView.focusReferenceHeight = visibleAlignHeight
         let now = ContinuousClock.now
         // TTML 与基准版本整体差一个前奏时，文档时间 = 播放时间 + 偏移。
         // 平台逐字歌词的偏移恒为 0，这条路径和以前完全一致。
@@ -349,8 +335,10 @@ final class MelismaLyricsModel: ObservableObject {
             cascadeSeekPending = false
         }
         // 点击后的跳变门槛放低：相邻两句常常只差零点几秒，用 1 秒的
-        // 阈值会漏掉，点完还是硬切。
-        let drift = abs(time - lyricsView.currentMediaTime)
+        // 阈值会漏掉，点完还是硬切。渲染时间取上一帧的时间轴位置
+        //（0.5.x 不再暴露 currentMediaTime）。
+        let shown = lyricsView.lastFrame?.timeline.time ?? time
+        let drift = abs(time - shown)
         if lyricsView.isFollowing, drift > (cascadeSeekPending ? 0.2 : 1.0) {
             let motion: LyricsSeekMotion = cascadeSeekPending ? .cascade : .immediate
             cascadeSeekPending = false
@@ -390,7 +378,7 @@ final class MelismaLyricsModel: ObservableObject {
         guard lyricsView.window != nil else { return }
         let size = lyricsView.bounds.size
         guard size.width > 0, size.height > 0 else { return }
-        lyricsView.refreshLayout()
+        lyricsView.setNeedsLayout()
         if lyricsView.document?.groups.isEmpty != false, let last = lastReloadInputs {
             installedLyrics = nil
             installedTTML = nil
@@ -409,7 +397,7 @@ final class MelismaLyricsModel: ObservableObject {
         guard lyricsView.window != nil else { return }
         guard lyricsView.document?.groups.isEmpty == false else { return }
         guard lyricsView.bounds.height > 1 else { return }
-        lyricsView.refreshLayout()
+        lyricsView.setNeedsLayout()
     }
 
     func unbind() {
@@ -418,15 +406,8 @@ final class MelismaLyricsModel: ObservableObject {
         heartbeat = nil
     }
 
-    /// 换歌前的硬重置：把渲染器里的旧图层、旧位图缓存全部丢掉。
-    /// `clear` 只拆图层，烘焙缓存还在；同一块区域复用缓存时，上一首的
-    /// 高亮残影会跟着新歌词一起浮上来——也就是换歌时那一下「鬼影」。
-    /// 控制栏收起后歌词区会变高，按比例把 alignPosition 反算，
-    /// 让正在唱的那句停在收起前的同一绝对高度。
+    /// 控制栏收起/展开后焦点位置按新视口比例重算。
     func setChromeHidden(_ hidden: Bool) {
-        chromeIsHidden = hidden
-        // visibleAlignHeight 不清零：它恒等于「最近一次控制栏可见时的
-        // 视口高度」，显示/隐藏两个状态都用它做焦点参考，位置不漂。
         if !hidden { applyAppearance() }
     }
 
@@ -584,7 +565,6 @@ final class MelismaLyricsModel: ObservableObject {
             // 回来才有」。这里主动排一次，再强制下一帧重排，双保险。
             lyricsView.setNeedsLayout()
             lyricsView.layoutIfNeeded()
-            lyricsView.refreshLayout()
         }
     }
 
