@@ -91,8 +91,8 @@ extension UIViewController {
     func presentShare(_ url: URL?, from source: UIView?) {
         guard let url else { return }
         let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        if let popover = activity.popoverPresentationController {
-            let anchor = source ?? view
+        if let popover = activity.popoverPresentationController,
+           let anchor = source ?? view {
             popover.sourceView = anchor
             popover.sourceRect = anchor.bounds
         }
