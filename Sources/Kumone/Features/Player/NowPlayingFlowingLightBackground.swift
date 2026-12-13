@@ -23,8 +23,20 @@ struct NowPlayingFlowingLightBackground: View {
     let colors: ArtworkColors
     let songID: Int
     let isPlaying: Bool
+    /// 当前曲目的重拍时间轴（秒）。空时不脉冲。
+    var beatGrid: [TimeInterval] = []
+    /// 播放器发布的播放位置，用来把墙钟映射回媒体时间。
+    var progress: TimeInterval = 0
+    var showsVignette: Bool = false
 
     @State private var motionField = FlowingLightMotionField(songID: 0)
+    /// 媒体时钟锚点：最近一次收到的 progress 与当时的墙钟。
+    @State private var anchor = BeatAnchor(media: 0, wall: 0)
+
+    private struct BeatAnchor {
+        var media: Double
+        var wall: Double
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -40,6 +52,7 @@ struct NowPlayingFlowingLightBackground: View {
                 )
             ) { context in
                 let phase = context.date.timeIntervalSinceReferenceDate
+                let media = anchor.media + (isPlaying ? phase - anchor.wall : 0)
                 ZStack {
                     MeshGradient(
                         width: 3,
@@ -55,7 +68,10 @@ struct NowPlayingFlowingLightBackground: View {
                         motion: field
                     )
 
-                    NowPlayingRhythmicVignette(size: size, pulse: 0)
+                    NowPlayingRhythmicVignette(
+                        size: size,
+                        pulse: showsVignette ? Self.beatPulse(beatGrid, at: media) : 0
+                    )
                 }
                 .frame(width: size.width, height: size.height)
                 .clipped()
@@ -63,11 +79,20 @@ struct NowPlayingFlowingLightBackground: View {
             }
             .onChange(of: songID) { _, id in
                 motionField = FlowingLightMotionField(songID: id)
+                anchor = BeatAnchor(media: progress, wall: Date().timeIntervalSinceReferenceDate)
+            }
+            .onChange(of: progress) { _, value in
+                anchor = BeatAnchor(media: value, wall: Date().timeIntervalSinceReferenceDate)
+            }
+            .onChange(of: isPlaying) { _, _ in
+                // 暂停后墙钟不再前进：把锚点改到当前位置，恢复时不会跳。
+                anchor = BeatAnchor(media: progress, wall: Date().timeIntervalSinceReferenceDate)
             }
             .onAppear {
                 if motionField.songID != songID {
                     motionField = FlowingLightMotionField(songID: songID)
                 }
+                anchor = BeatAnchor(media: progress, wall: Date().timeIntervalSinceReferenceDate)
             }
         }
         .ignoresSafeArea()
@@ -126,6 +151,27 @@ struct NowPlayingFlowingLightBackground: View {
 
     private func bounded(_ value: Double) -> Float {
         Float(min(max(value, 0.16), 0.84))
+    }
+
+    /// 离上一个重拍越近越强（0–1），0.30 秒内线性衰减。
+    private static func beatPulse(_ grid: [TimeInterval], at time: TimeInterval) -> Double {
+        guard !grid.isEmpty, time.isFinite else { return 0 }
+        var low = 0
+        var high = grid.count - 1
+        var index = -1
+        while low <= high {
+            let mid = (low + high) / 2
+            if grid[mid] <= time {
+                index = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        guard index >= 0 else { return 0 }
+        let delta = time - grid[index]
+        guard delta >= 0, delta < 0.30 else { return 0 }
+        return 1 - delta / 0.30
     }
 
     private func flowingLightFields(

@@ -13,6 +13,10 @@ struct PodcastsView: View {
         PodcastPagesRepresentable(onOpenRadio: { route = PodcastRoute(id: $0) })
             .navigationTitle("播客")
             .navigationBarTitleDisplayMode(.large)
+            // 上游下滑后是毛玻璃。UIKit 集合视图不归 SwiftUI 的滚动观察管，
+            // 导航栏永远停在透明档，这里直接上常驻毛玻璃。
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
             .navigationDestination(item: $route) { route in
                 PodcastRadioScreen(radioID: route.id)
             }
@@ -28,6 +32,8 @@ struct PodcastRadioScreen: View {
         PodcastRadioPageRepresentable(radioID: radioID, onTitleChange: { title = $0 })
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
     }
 }
 

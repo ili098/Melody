@@ -263,6 +263,12 @@ final class PlayerService: ObservableObject {
     /// 歌词解析任务。切歌和重试都要能把上一次取消掉，否则旧歌的结果
     /// 晚一步回来，会盖掉新歌的歌词。
     private var lyricsTask: Task<Void, Never>?
+    /// 提前解析好的下一首歌词。播放满 7 秒后后台解析，自动混音交接
+    /// 那一刻直接上屏，不用再等平台匹配的几秒。
+    private var preloadedLyrics: [Int: ResolvedLyric] = [:]
+    private var lyricPreloadTask: Task<Void, Never>?
+    /// 当前曲目的重拍时间轴，供播放页「重拍暗角」使用。
+    @Published private(set) var beatGrid: [TimeInterval] = []
     private var consecutiveFailures = 0
     /// Why the last playback URL request failed, when it failed in transit
     /// or the service refused it, rather than answering with no URL. Named
@@ -530,20 +536,20 @@ final class PlayerService: ObservableObject {
         if isPlaying {
             pause()
             return
+        } else if usesAutoMixEngine {
+            // 智能混音走双 deck：`engine.currentItem` 永远是 nil，先判断它
+            // 就会走成「重新起播」，点播放没反应、点暂停也停不下来。
+            autoMixBackend?.resume(from: livePlaybackTime)
+            isPlaying = true
+            isBuffering = false
         } else if engine.currentItem == nil {
             // Restored session: re-resolve the source.
             startPlaying(track, resumeAt: progress)
             return
         } else {
-            if usesAutoMixEngine {
-                autoMixBackend?.resume(from: livePlaybackTime)
-                isPlaying = true
-                isBuffering = false
-            } else {
-                engine.play()
-                isPlaying = true
-                armStallWatchdog(generation: resolveGeneration)
-            }
+            engine.play()
+            isPlaying = true
+            armStallWatchdog(generation: resolveGeneration)
             scrobbleStartIfNeeded()
         }
         NowPlayingManager.shared.updateElapsed(progress, rate: isPlaying ? 1 : 0)
@@ -933,6 +939,7 @@ final class PlayerService: ObservableObject {
         // 唱到第五句，逐字还停在前一句」。
         currentTrack = track
         isPlaying = true
+        scheduleLyricPreload()
         // 不做「30 秒无声自动切歌」。音频卡住时留在原地：真正取到地址但
         // 打不开的情形已经由 handleItemFailure 的降档/换源策略兜住；剩下
         // 的纯缓冲卡顿切歌只会让用户永远停在没听过的歌上——表现就是
@@ -1906,9 +1913,44 @@ final class PlayerService: ObservableObject {
         }
     }
 
+    /// 开播 7 秒后把下一首的歌词先解析好。自动混音交接时 `loadLyrics`
+    /// 直接命中缓存上屏，不再出现「混音过来几秒才逐字、还是错的」。
+    private func scheduleLyricPreload() {
+        lyricPreloadTask?.cancel()
+        guard !usesOfflineQueue else { return }
+        lyricPreloadTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(7))
+            guard !Task.isCancelled, let self, self.isPlaying,
+                  let current = self.currentTrack else { return }
+            let next: Track?
+            if let first = self.playNextList.first {
+                next = first
+            } else if self.activeQueue.indices.contains(self.currentIndex + 1) {
+                next = self.activeQueue[self.currentIndex + 1]
+            } else {
+                next = nil
+            }
+            guard let next, next.id != current.id,
+                  self.preloadedLyrics[next.id] == nil else { return }
+            guard let resolved = await LyricResolver.shared.resolve(
+                track: next, options: SettingsManager.shared.lyricMatchOptions) else { return }
+            guard !Task.isCancelled else { return }
+            self.preloadedLyrics[next.id] = resolved
+            // 只留最近两份，别把整条队列的歌词都驻留在内存里。
+            if self.preloadedLyrics.count > 2 {
+                self.preloadedLyrics.removeValue(forKey: current.id)
+            }
+        }
+    }
+
     private func loadLyrics(for track: Track, generation: Int) async {
         lyricsPhase = .loading
         let scope = offlineAccountScope
+        // 预加载命中（开播 7 秒后后台解析过下一首）：直接上屏。
+        if let preloaded = preloadedLyrics.removeValue(forKey: track.id) {
+            publishLyrics(preloaded, track: track, scope: scope)
+            return
+        }
         // 离线缓存和在线解析并行跑（上游 0.4.1 #254）：重启后离线库的首次
         // 扫描很慢，串行等它会让歌词晚 4–5 秒才出现。谁先回来谁先上屏，
         // 在线结果到了再覆盖缓存那份。
@@ -2931,6 +2973,7 @@ extension PlayerService: AutoMixPlaybackHost {
         scrobbleStartIfNeeded()
         lyricsTask?.cancel()
         lyricsTask = Task { await loadLyrics(for: next, generation: generation) }
+        scheduleLyricPreload()
     }
 
     func autoMixHandOverDidComplete() { releaseRetiringLeases() }
@@ -2969,6 +3012,9 @@ extension PlayerService: AutoMixPlaybackHost {
             progress = position
             NowPlayingManager.shared.updateElapsed(position, rate: isPlaying ? 1 : 0)
         }
+        // 分析结果可能晚于交接才回来。只有真的变了才发布，避免每拍刷播放页。
+        let grid = autoMixBackend?.currentBeatGrid ?? []
+        if grid != beatGrid { beatGrid = grid }
     }
 
     func autoMixTransitioningChanged(_ transitioning: Bool) {

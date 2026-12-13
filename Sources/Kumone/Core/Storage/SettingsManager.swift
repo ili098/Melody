@@ -121,6 +121,7 @@ final class SettingsManager: ObservableObject {
         static let quality = "settings.audioQuality"
         static let appearance = "settings.appearance"
         static let playerBackgroundStyle = "settings.playerBackgroundStyle"
+        static let showBeatVignette = "settings.showBeatVignette"
         static let nowPlayingMode = "settings.nowPlayingMode"
         static let landscapeNowPlayingStyle = "settings.landscapeNowPlayingStyle"
         static let openAlbumOnArtworkClick = "settings.openAlbumOnArtworkClick"
@@ -237,6 +238,12 @@ final class SettingsManager: ObservableObject {
                 playerBackgroundStyle.rawValue, forKey: Keys.playerBackgroundStyle
             )
         }
+    }
+
+    /// 流动光影背景上的「重拍暗角」：跟着重拍做一次暗角脉冲。默认关闭，
+    /// 只有背景选到流动光影时才在设置里出现。
+    @Published var showBeatVignette: Bool {
+        didSet { UserDefaults.standard.set(showBeatVignette, forKey: Keys.showBeatVignette) }
     }
 
     @Published var nowPlayingMode: NowPlayingMode {
@@ -747,6 +754,7 @@ final class SettingsManager: ObservableObject {
         appearance = defaults.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .auto
         playerBackgroundStyle = defaults.string(forKey: Keys.playerBackgroundStyle)
             .flatMap(PlayerBackgroundStyle.init) ?? .artworkGradient
+        showBeatVignette = defaults.object(forKey: Keys.showBeatVignette) as? Bool ?? false
         nowPlayingMode = defaults.string(forKey: Keys.nowPlayingMode).flatMap(NowPlayingMode.init) ?? .immersive
         landscapeNowPlayingStyle = defaults.string(forKey: Keys.landscapeNowPlayingStyle)
             .flatMap(LandscapeNowPlayingStyle.init) ?? .classic

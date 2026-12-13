@@ -436,10 +436,12 @@ final class MelismaLyricsModel: ObservableObject {
         isReloading = true
         defer { isReloading = false }
         let player = PlayerService.shared
+        var trackChanged = false
         // 切歌：旧词淡出、清空，等新歌自己的歌词回来再淡入。Apple Music
         // 就是这个观感；也避免拿旧词配新歌时间轴，出现「逐字错乱几秒」。
         if let trackID = player.currentTrack?.id {
             if let installedTrackID, installedTrackID != trackID {
+                trackChanged = true
                 fadeOutAndClear()
             }
             installedTrackID = trackID
@@ -494,7 +496,18 @@ final class MelismaLyricsModel: ObservableObject {
             PlayerService.shared,
             shift: ttmlShift,
             duration: duration)
-        let time = sample.time
+        // 切歌那一下外推时钟还停在上一首的末尾（seek 保护期不允许回拨），
+        // 直接拿它装新文档会一上来就定位到最后一行。改用播放器刚写进
+        // clock 的新位置，再夹进新时长。
+        let time: TimeInterval
+        if trackChanged {
+            let raw = player.clock.progress + ttmlShift
+            time = raw.isFinite ? max(0, min(raw, max(0, duration))) : 0
+            playbackClock.reanchor(
+                to: time, rate: player.isPlaying ? 1 : 0, at: CACurrentMediaTime())
+        } else {
+            time = sample.time
+        }
         let playing = sample.playing
 
         let ttml = validTTML

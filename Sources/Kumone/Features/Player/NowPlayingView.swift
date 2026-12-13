@@ -278,7 +278,10 @@ struct NowPlayingView: View {
                 NowPlayingFlowingLightBackground(
                     colors: colors,
                     songID: player.currentTrack?.id ?? 0,
-                    isPlaying: player.isPlaying
+                    isPlaying: player.isPlaying,
+                    beatGrid: player.beatGrid,
+                    progress: player.progress,
+                    showsVignette: settings.showBeatVignette
                 )
                 .animation(.easeInOut(duration: 0.8), value: colors)
             } else {

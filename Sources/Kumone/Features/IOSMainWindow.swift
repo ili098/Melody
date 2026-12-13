@@ -296,7 +296,9 @@ public struct IOSMainWindow: View {
     @available(iOS 26.0, *)
     private var iOS26TabInterface: some View {
         iOS26TabView
-            .tabBarMinimizeBehavior(.onScrollDown)
+            // 不启用 iOS 26 的「下滑收起」：收起后 tab 栏只剩左右两个圆钮，
+            // 迷你播放器被挤在中间，和 MeloX 的「五个 tab + 上方迷你条」
+            // 不一样。保持常驻整条 tab 栏。
             // Apply the accessory through a ViewModifier so the TabView keeps a
             // single identity across the hasCurrentTrack toggle. An if/else here
             // churns the TabView identity, which detaches the accessory's

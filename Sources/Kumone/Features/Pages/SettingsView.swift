@@ -191,6 +191,12 @@ struct SettingsView: View {
                         Text(style.displayName).tag(style)
                     }
                 }
+                if settings.playerBackgroundStyle == .flowingLight {
+                    Toggle("重拍暗角", isOn: $settings.showBeatVignette)
+                    Text("跟着重拍给流动光影加一层暗角脉冲，默认关闭。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 #endif
                 Picker("主题", selection: $settings.appearance) {
                     ForEach(AppAppearance.allCases) { appearance in

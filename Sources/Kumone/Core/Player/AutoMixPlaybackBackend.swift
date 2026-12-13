@@ -467,6 +467,12 @@ final class AutoMixPlaybackBackend {
         return engine.duration(of: activeDeck) ?? currentDurationHint
     }
 
+    /// 当前曲目的重拍轴（没有分析时为空）。播放页的重拍暗角用它。
+    var currentBeatGrid: [TimeInterval] {
+        guard let analysis = currentAnalysis else { return [] }
+        return analysis.downbeats.isEmpty ? analysis.beats : analysis.downbeats
+    }
+
     func pause() {
         playWanted = false
         guard isLoaded else { return }
