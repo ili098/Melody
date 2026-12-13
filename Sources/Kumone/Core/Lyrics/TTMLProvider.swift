@@ -65,7 +65,8 @@ enum TTMLProvider {
             platform: nil,
             format: .ttml,
             timeShiftMS: Int((shift * 1000).rounded()),
-            providerName: "AMLL TTML")
+            providerName: "AMLL TTML",
+            wordTimed: document.isWordTimed)
         return Upgrade(document: document, shift: shift, origin: origin)
     }
 

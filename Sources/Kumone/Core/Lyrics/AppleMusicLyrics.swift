@@ -27,13 +27,25 @@ enum AppleMusicLyrics {
     static func resolve(track: Track, card: String, apiOrigin: String) async -> ProviderLyric? {
         guard let songID = await songID(for: track) else { return nil }
 
-        var ttml = await cardTTML(songID: songID, card: card, apiOrigin: apiOrigin)
-        if ttml == nil {
-            ttml = await publicTTML(songID: songID)
+        // 两条通道并发取：聆澜卡密的 TTML 常常是「行级」，Apple 公开目录
+        // 里反而是逐字。只认卡密会丢掉逐字高亮（角标写着逐字、整行却不扫光）。
+        // 优先用逐字版本，两边都只有行时间时才用卡密那份。
+        async let cardText = cardTTML(songID: songID, card: card, apiOrigin: apiOrigin)
+        async let publicText = publicTTML(songID: songID)
+        let (card, pub) = await (cardText, publicText)
+        let candidates = [pub, card].compactMap { $0 }.filter { !$0.isEmpty }
+
+        var best: (ttml: String, document: LyricsDocument)?
+        for text in candidates {
+            guard let document = try? await TTMLDecoder().decodeAsync(Data(text.utf8)),
+                  !document.groups.isEmpty else { continue }
+            if best == nil || (!best!.document.isWordTimed && document.isWordTimed) {
+                best = (text, document)
+            }
         }
-        guard let ttml, !ttml.isEmpty,
-              let document = try? await TTMLDecoder().decodeAsync(Data(ttml.utf8)),
-              !document.groups.isEmpty else { return nil }
+        guard let best else { return nil }
+        let ttml = best.ttml
+        let document = best.document
 
         let converted = parsed(from: document)
         guard !converted.lines.isEmpty else { return nil }

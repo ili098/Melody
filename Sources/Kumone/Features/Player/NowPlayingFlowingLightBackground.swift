@@ -74,6 +74,13 @@ struct NowPlayingFlowingLightBackground: View {
     }
 
     private var meshColors: [Color] {
+        // 封面 3×3 分区色已经按 MeloX 的规则压暗、提饱和，直接铺进
+        // MeshGradient 就是那块「会流动」的底色；取色失败时才退回双色。
+        if colors.flowing.count == 9 {
+            return colors.flowing.map {
+                Color(red: $0.x, green: $0.y, blue: $0.z)
+            }
+        }
         let primary = colors.primary
         let secondary = colors.secondary
         return [
@@ -145,7 +152,10 @@ struct NowPlayingFlowingLightBackground: View {
             primaryCenter: primaryCenter,
             secondaryCenter: secondaryCenter,
             shadowCenter: shadowCenter,
-            luminousColor: colors.primary.mix(with: .white, by: 0.34),
+            luminousColor: Color(
+                red: colors.luminous.x,
+                green: colors.luminous.y,
+                blue: colors.luminous.z),
             secondaryColor: colors.secondary
         )
     }

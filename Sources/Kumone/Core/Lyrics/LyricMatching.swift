@@ -61,8 +61,11 @@ struct LyricOrigin: Equatable {
     let timeShiftMS: Int
     /// 非平台来源的显示名，优先于 platform。
     var providerName: String? = nil
+    /// 这份歌词是否真的有逐字时间。TTML 也可能是行级（Apple 卡密返回的
+    /// 多数是行级），不能因为格式是 TTML 就在角标上写「逐字」。
+    var wordTimed: Bool? = nil
 
-    var isVerbatim: Bool { format.isVerbatim }
+    var isVerbatim: Bool { wordTimed ?? format.isVerbatim }
 
     var displayText: String {
         let name = providerName ?? platform?.shortTitle ?? "本地歌词"

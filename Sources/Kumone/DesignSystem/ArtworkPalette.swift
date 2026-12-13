@@ -6,6 +6,10 @@ import SwiftUI
 struct ArtworkColors: Equatable {
     var primary: Color
     var secondary: Color
+    /// 3×3 的流动光影调色板（已按 MeloX 的方式压暗、提饱和）。
+    var flowing: [SIMD3<Double>] = []
+    /// 光斑用的高亮色。
+    var luminous: SIMD3<Double> = SIMD3(0.55, 0.70, 1.0)
 
     static let fallback = ArtworkColors(
         primary: Color(red: 0.16, green: 0.16, blue: 0.20),
@@ -48,6 +52,27 @@ enum ArtworkPalette {
         ) else { return .fallback }
 
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+
+        // 3×3 分块取平均，喂给流动光影的 MeshGradient。MeloX 用的是同一
+        // 套分区方式，整张封面参与取色，背景才会随封面「流动」而不是两块纯色。
+        var grid = [SIMD3<Double>](repeating: .zero, count: 9)
+        var gridCounts = [Int](repeating: 0, count: 9)
+        for y in 0..<size {
+            for x in 0..<size {
+                let offset = (y * size + x) * bytesPerPixel
+                let a = Double(rawData[offset + 3]) / 255.0
+                guard a > 0.1 else { continue }
+                let index = min(2, y * 3 / size) * 3 + min(2, x * 3 / size)
+                grid[index] += SIMD3(
+                    Double(rawData[offset]) / 255.0,
+                    Double(rawData[offset + 1]) / 255.0,
+                    Double(rawData[offset + 2]) / 255.0)
+                gridCounts[index] += 1
+            }
+        }
+        for index in grid.indices where gridCounts[index] > 0 {
+            grid[index] *= 1 / Double(gridCounts[index])
+        }
 
         var samples: [(h: CGFloat, s: CGFloat, b: CGFloat, weight: CGFloat)] = []
         for y in 0..<size {
@@ -108,6 +133,110 @@ enum ArtworkPalette {
         let secondary = Color(hue: (hue + 0.06).truncatingRemainder(dividingBy: 1),
                               saturation: min(saturation * 1.1, 0.8),
                               brightness: min(max(brightness * 0.5, 0.12), 0.26))
-        return ArtworkColors(primary: primary, secondary: secondary)
+        return ArtworkColors(
+            primary: primary,
+            secondary: secondary,
+            flowing: FlowPalette.displayColors(grid),
+            luminous: FlowPalette.luminousColor(grid))
+    }
+}
+
+/// MeloX `ArtworkFlowingLightPalette` 的移植：把封面分区色压到一组
+/// 低明度、高饱和的目标值，背景就不会被浅色封面冲成一片灰白。
+private enum FlowPalette {
+    private struct HSV {
+        var h: Double
+        var s: Double
+        var v: Double
+    }
+
+    private static let targetValues: [Double] = [
+        0.34, 0.46, 0.28,
+        0.27, 0.50, 0.36,
+        0.17, 0.30, 0.15,
+    ]
+    private static let targetSaturations: [Double] = [
+        0.76, 0.64, 0.82,
+        0.84, 0.66, 0.78,
+        0.90, 0.80, 0.92,
+    ]
+
+    static func displayColors(_ grid: [SIMD3<Double>]) -> [SIMD3<Double>] {
+        let source = grid.map(hsv)
+        guard !source.isEmpty else { return grid }
+        let anchor = source.max { vividness($0) < vividness($1) }
+            ?? HSV(h: 0.62, s: 0.72, v: 0.48)
+        let average = source.map(\.v).reduce(0, +) / Double(source.count)
+        let strength = min(max(anchor.s / 0.34, 0), 1)
+
+        return source.indices.map { index in
+            let color = source[index]
+            let usesSourceHue = color.s >= 0.16 && color.v >= 0.08
+            let hue = usesSourceHue
+                ? blendedHue(anchor.h, color.h, destinationWeight: 0.62)
+                : anchor.h
+            let artworkSaturation = color.s * 0.58 + anchor.s * 0.42
+            let roleSaturation = 0.16 + (targetSaturations[index] - 0.16) * strength
+            let saturation = min(max(max(roleSaturation, artworkSaturation), 0.12), 0.96)
+            let valueOffset = min(max(color.v - average, -0.12), 0.12) * 0.24
+            let value = min(max(targetValues[index] + valueOffset, 0.12), 0.54)
+            return rgb(HSV(h: hue, s: saturation, v: value))
+        }
+    }
+
+    static func luminousColor(_ grid: [SIMD3<Double>]) -> SIMD3<Double> {
+        let anchor = grid.map(hsv).max { vividness($0) < vividness($1) }
+            ?? HSV(h: 0.62, s: 0.72, v: 0.48)
+        let saturation = anchor.s >= 0.12 ? max(anchor.s, 0.68) : 0.12
+        return rgb(HSV(h: anchor.h, s: saturation, v: 0.90))
+    }
+
+    private static func vividness(_ color: HSV) -> Double {
+        color.s * (0.38 + color.v * 0.62)
+    }
+
+    private static func blendedHue(_ source: Double, _ destination: Double,
+                                   destinationWeight: Double) -> Double {
+        var delta = destination - source
+        if delta > 0.5 { delta -= 1 }
+        if delta < -0.5 { delta += 1 }
+        let value = source + delta * destinationWeight
+        return value < 0 ? value + 1 : (value >= 1 ? value - 1 : value)
+    }
+
+    private static func hsv(_ rgb: SIMD3<Double>) -> HSV {
+        let maximum = max(rgb.x, max(rgb.y, rgb.z))
+        let minimum = min(rgb.x, min(rgb.y, rgb.z))
+        let delta = maximum - minimum
+        var hue = 0.0
+        if delta > 0.00001 {
+            if rgb.x == maximum {
+                hue = (rgb.y - rgb.z) / delta
+            } else if rgb.y == maximum {
+                hue = 2 + (rgb.z - rgb.x) / delta
+            } else {
+                hue = 4 + (rgb.x - rgb.y) / delta
+            }
+            hue /= 6
+            if hue < 0 { hue += 1 }
+        }
+        return HSV(h: hue, s: maximum == 0 ? 0 : delta / maximum, v: maximum)
+    }
+
+    private static func rgb(_ color: HSV) -> SIMD3<Double> {
+        let sector = color.h * 6
+        let index = Int(floor(sector)) % 6
+        let fraction = sector - floor(sector)
+        let p = color.v * (1 - color.s)
+        let q = color.v * (1 - color.s * fraction)
+        let t = color.v * (1 - color.s * (1 - fraction))
+        switch index {
+        case 0: return SIMD3(color.v, t, p)
+        case 1: return SIMD3(q, color.v, p)
+        case 2: return SIMD3(p, color.v, t)
+        case 3: return SIMD3(p, q, color.v)
+        case 4: return SIMD3(t, p, color.v)
+        default: return SIMD3(color.v, p, q)
+        }
     }
 }

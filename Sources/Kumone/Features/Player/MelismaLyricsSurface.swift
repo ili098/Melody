@@ -43,10 +43,6 @@ final class MelismaLyricsModel: ObservableObject {
     /// 上一次装载的是哪首歌。切歌时 currentTrack 与 lyrics 会各自发布一次，
     /// 两次都走 reload 会让同一份文档装两遍，旧图层叠在新图层下面就是鬼影。
     private var installedTrackKey: String?
-    /// 歌词已经发布、但归属校验迟迟对不上时开始计时；超过 1.2 秒还空着
-    /// 就忽略归属强装一次。正常切歌远小于这个时间，只有「currentTrack
-    /// 的 id 被替换成另一个对象」这类异常才会走到这里，兜底保证不黑屏。
-    private var ownershipMismatchSince: ContinuousClock.Instant?
 
     /// 心跳。渲染器的时钟是「收到 playing:true 就自己按宿主时间外推」，
     /// 只在状态变化时喂采样还不够——AVPlayer 卡在缓冲、或者地址根本放不出来
@@ -121,8 +117,10 @@ final class MelismaLyricsModel: ObservableObject {
         // 在间奏时多滚一段，已按原版行为撤回。
         config.interludeTakesFocus = false
         config.palette.mainActive = .white
-        config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
-        config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.45)
+        // 对齐 MeloX：非当前行压到 0.26，当前行纯白 + 发光，亮暗对比拉开，
+        // 逐字扫过去才明显。之前 0.45 太亮，整屏都「白着」，看不出逐字。
+        config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.26)
+        config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.26)
         // 和 MeloX 一样用白色透明度叠在背景上，而不是一块死的灰蓝色；
         // 流动光影 / 封面渐变都能从歌词底下透出来，逐字高亮才有「发光」
         // 的感觉。emphasisGlow 只作用于当前强调的那一行。
@@ -140,8 +138,8 @@ final class MelismaLyricsModel: ObservableObject {
         // 翻译沿用正文的墨色（mainActive，纯白），不再是偏蓝的灰调；
         // 亮度由渲染器按所在行算并封顶 0.3——当前行还是原来的 0.3，
         // 未播放行跟着原文一起压暗，不会反过来比原文更亮。
-        config.palette.translation = LyricsColor(1, 1, 1, alpha: 0.3)
-        config.palette.lineTimingSubInactive = LyricsColor(1, 1, 1, alpha: 0.3)
+        config.palette.translation = LyricsColor(1, 1, 1, alpha: 0.26)
+        config.palette.lineTimingSubInactive = LyricsColor(1, 1, 1, alpha: 0.56)
         config.motion.blurRadius = 1.0
         config.motion.maximumBlurRadius = 2.0
         // 换句时渲染器会把刚被换下的那一行「补扫」到行尾，补扫期间它仍按
@@ -304,48 +302,16 @@ final class MelismaLyricsModel: ObservableObject {
     /// AVPlayer 的 `timeControlStatus` 有时已经报 .playing，声音却还没出来
     /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
     private func push(_ player: PlayerService) {
-        // 歌词已经发布、但归属校验一直对不上（currentTrack 的 id 被替换过）
-        // 时，连续 1.2 秒还空着就忽略归属强装一次。正常切歌不会走到这里，
-        // 这只是防「角标显示 Apple Music、屏幕却一直空白」的兜底。
-        if player.lyrics?.isEmpty == false,
-           player.lyricsTrackID != player.currentTrack?.id {
-            if ownershipMismatchSince == nil {
-                ownershipMismatchSince = .now
-            }
-            if let since = ownershipMismatchSince,
-               ContinuousClock.now - since > .seconds(1.2) {
-                ownershipMismatchSince = nil
-                installedLyrics = nil
-                installedTTML = nil
-                installedTTMLShift = 0
-                installedTrackKey = nil
-                reload(
-                    player.lyrics,
-                    ttml: player.lyricTTML,
-                    duration: player.duration,
-                    force: true,
-                    ignoreOwnership: true)
-                return
-            }
-        } else {
-            ownershipMismatchSince = nil
-        }
-
-        // 心跳对账：只要播放器这份词/归属/轨道与渲染器记录不一致，就强制
-        // 重装一次。切歌时 SwiftUI 的 onReceive / updateUIView 可能被 TabView
-        // 或页面转场整块跳过，单靠事件会漏；这里每 0.2 秒兜一次，保证
-        // 「下一首已经在唱、歌词还是空的」不会一直存在。
-        if player.lyrics?.isEmpty == false,
-           player.lyricsTrackID == player.currentTrack?.id {
+        // 心跳对账：只要播放器这份词/轨道/TTML 与渲染器记录不一致，就重装。
+        // 不校验 lyricsTrackID：MeloX 同样不做归属校验，页面切换、对象被
+        // 替换时一旦对不上就会「有词但永远空白」。切歌前 startPlayback 已经
+        // 先把 lyrics 清成 nil，这里不会把上一首的词装到新歌上。
+        if player.lyrics?.isEmpty == false {
             let trackKey = player.currentTrack.map { "\($0.id)" } ?? ""
             if lyricsView.document?.groups.isEmpty != false
                 || installedLyrics != player.lyrics
                 || installedTrackKey != trackKey
                 || (installedTTML == nil) != (player.lyricTTML == nil) {
-                installedLyrics = nil
-                installedTTML = nil
-                installedTTMLShift = 0
-                installedTrackKey = nil
                 reload(
                     player.lyrics,
                     ttml: player.lyricTTML,
@@ -455,35 +421,8 @@ final class MelismaLyricsModel: ObservableObject {
         _ lyrics: ParsedLyrics?,
         ttml: TTMLPresentation? = nil,
         duration: TimeInterval,
-        force: Bool = false,
-        ignoreOwnership: Bool = false
+        force: Bool = false
     ) {
-        // 所有权校验：只有播放器认定「这份歌词属于当前这首歌」才允许装载。
-        //
-        // 切歌是一个多字段、跨异步的交接：currentTrack 先换，lyrics 要等
-        // 匹配器返回才落地。任何一次 reload 如果拿到的还是上一首的旧文档，
-        // 装进去就会带一整段约一秒的入场动画——用户看到的就是「新歌词
-        // 出来时上一首闪了一下」。不归属当前歌的歌词一律只清不装。
-        //
-        // ignoreOwnership 只给心跳兜底用：歌词已经发布、界面却连续 1.2 秒
-        // 空着，说明 currentTrack 的 id 和发布歌词时的 id 对不上（对象被
-        // 替换过），这时宁可装上去也不能一直黑屏。
-        let currentID = PlayerService.shared.currentTrack?.id
-        let owned = ignoreOwnership || PlayerService.shared.lyricsTrackID == currentID
-        guard owned else {
-            installedLyrics = nil
-            installedTTML = nil
-            installedTTMLShift = 0
-            installedTrackKey = currentID.map(String.init)
-            installedDuration = duration
-            installedVerbatim = SettingsManager.shared.verbatimLyrics
-            installedTranslation = SettingsManager.shared.showLyricsTranslation
-            lyricsView.clear(time: 0, playing: false)
-            lyricsView.setNeedsLayout()
-            lyricsView.layoutIfNeeded()
-            return
-        }
-
         let verbatim = SettingsManager.shared.verbatimLyrics
         let translation = SettingsManager.shared.showLyricsTranslation
         let trackKey = PlayerService.shared.currentTrack.map { "\($0.id)" } ?? ""
@@ -553,12 +492,6 @@ final class MelismaLyricsModel: ObservableObject {
             lyricsView.configuration = configuration(lineTimingOnly: wantsLineTiming)
         }
 
-        // 换歌/换歌词时先清掉旧文档。install 只是换数据源，上一层已经
-        // 烘焙好的位图不会自动消失，新旧两套行叠在一起就是换句时的鬼影。
-        if documentChanged && installedLyrics != nil {
-            lyricsView.clear(time: time, playing: playing)
-        }
-
         let document: MelismaKit.LyricsDocument
         if let ttml {
             document = ttml.document
@@ -588,6 +521,11 @@ final class MelismaLyricsModel: ObservableObject {
             lyricsView.setNeedsLayout()
             lyricsView.layoutIfNeeded()
             lyricsView.refreshLayout()
+            // 装完立刻画一帧。暂停状态下渲染器的帧循环不会自己走，
+            // 只排布局不画，屏幕还是空的。
+            if !lyricsView.bounds.isEmpty {
+                _ = lyricsView.render(at: CACurrentMediaTime())
+            }
         }
     }
 

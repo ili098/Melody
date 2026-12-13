@@ -272,7 +272,8 @@ actor LyricResolver {
                 platform: lyric.platform,
                 format: lyric.format,
                 timeShiftMS: Int((lyric.timeShift * 1000).rounded()),
-                providerName: lyric.providerName),
+                providerName: lyric.providerName,
+                wordTimed: lyrics.hasWordTiming),
             rawLRC: changed ? LyricsParser.lrcText(from: stripped) : lyric.rawLRC,
             neteaseResponse: lyric.neteaseResponse,
             rawTTML: lyric.rawTTML)
