@@ -161,6 +161,7 @@ final class SettingsManager: ObservableObject {
         static let automixStems = "settings.automixStems"
         static let loudnessCompensation = "settings.loudnessCompensation"
         static let autoMixLead = "settings.autoMixLeadSeconds"
+        static let autoMixAlways = "settings.autoMixAlways"
         #if os(macOS)
         static let menuBarPlayer = "settings.showMenuBarPlayer"
         static let audioCacheLimit = "settings.audioCacheLimit"
@@ -583,8 +584,17 @@ final class SettingsManager: ObservableObject {
         }
     }
 
+    /// 总是混音：无视分析结论和同专辑无缝规则，每一首接歌都做交叉淡入。
+    /// 关掉时完全遵守上游的规划（有分析按分析，专辑顺序走无缝）。
+    @Published var autoMixAlways: Bool {
+        didSet {
+            UserDefaults.standard.set(autoMixAlways, forKey: Keys.autoMixAlways)
+        }
+    }
+
     /// 混音提前量（秒）：0 = 跟随分析自动决定。>0 时把交叉淡入的起点
     /// 固定在这一秒数之前，方便按自己的听感调「提前多久开始混」。
+    /// 只有「总是混音」打开时才生效。
     @Published var autoMixLeadSeconds: Double {
         didSet {
             UserDefaults.standard.set(autoMixLeadSeconds, forKey: Keys.autoMixLead)
@@ -806,6 +816,7 @@ final class SettingsManager: ObservableObject {
             defaults.object(forKey: Keys.loudnessCompensation) as? Bool ?? true
         autoMixLeadSeconds =
             defaults.object(forKey: Keys.autoMixLead) as? Double ?? 0
+        autoMixAlways = defaults.object(forKey: Keys.autoMixAlways) as? Bool ?? false
         #if os(macOS)
         audioCacheLimit = (defaults.object(forKey: Keys.audioCacheLimit) as? Int64)
             ?? Self.defaultAudioCacheLimit

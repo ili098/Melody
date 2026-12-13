@@ -141,6 +141,8 @@ final class AutoMixPlaybackBackend {
         var analysis: Bool
         /// 0 = 跟随分析；>0 = 交叉淡入固定提前这么多秒开始。
         var leadSeconds: TimeInterval = 0
+        /// 无视分析/同专辑规则，每一首都混音。
+        var alwaysMix = false
 
         @MainActor static var current: Settings {
             let settings = SettingsManager.shared
@@ -152,7 +154,8 @@ final class AutoMixPlaybackBackend {
                 analysis: AutoMixPlanning.analysisWanted(
                     master: master, transitions: settings.automixTransitionsEnabled,
                     order: false, loudness: settings.loudnessCompensationEnabled),
-                leadSeconds: settings.autoMixLeadSeconds)
+                leadSeconds: settings.autoMixLeadSeconds,
+                alwaysMix: settings.automixEnabled && settings.autoMixAlways)
         }
     }
 
@@ -700,7 +703,7 @@ final class AutoMixPlaybackBackend {
     }
 
     private func plan(for next: PreparedNext, settings: Settings) -> PlannedTransition {
-        guard settings.transitions else { return .plain(.gapless) }
+        guard settings.transitions || settings.alwaysMix else { return .plain(.gapless) }
         let outgoingAlbum = currentTrack?.album.id ?? 0
         let incomingAlbum = next.prepared.track.album.id
         let listedAdjacent = currentTrack.map {
@@ -714,6 +717,10 @@ final class AutoMixPlaybackBackend {
             listedAdjacent: listedAdjacent)
         let config = plannerConfig(settings)
         guard let outgoing = currentAnalysis, let incoming = next.analysis else {
+            // 「总是混音」没有分析也要淡入，不再等分析或按专辑走无缝。
+            if settings.alwaysMix, (duration ?? 0) > 12 {
+                return applyingLead(.plain(.gapless), settings: settings)
+            }
             // An album in sequence is gapless with or without analyses (#263).
             let fallback = AutoMixPlanning.fallbackPlan(
                 outgoingDuration: duration ?? 0,
@@ -730,23 +737,36 @@ final class AutoMixPlaybackBackend {
         return applyingLead(vetted, settings: settings)
     }
 
-    /// 用户设置的「混音提前秒数」：只改交叉淡入的起点，节拍对齐的方案
-    /// 保持原样（挪 outPoint 会破坏它和 inPoint 的小节关系）。
+    /// 「总是混音」+「混音提前秒数」。
+    ///
+    /// - 总是混音打开：gapless 也改成交叉淡入；没有分析时用提前秒数
+    ///   自己算起点，不再等分析。
+    /// - 总是混音关闭：完全遵守上游规划，提前秒数不生效；节拍对齐的
+    ///   方案保持原样（挪 outPoint 会破坏它和 inPoint 的小节关系）。
     private func applyingLead(_ planned: PlannedTransition,
                               settings: Settings) -> PlannedTransition {
-        guard settings.leadSeconds > 0, let length = duration,
-              length > settings.leadSeconds + 1,
-              case .crossfade(let fade, let outPoint, let inPoint) = planned.plan else {
+        guard settings.alwaysMix else { return planned }
+        guard let length = duration, length > max(settings.leadSeconds, 1) + 1 else {
             return planned
         }
-        let target = max(length - settings.leadSeconds, 0)
-        guard outPoint > target + 0.15 else { return planned }
-        let newFade = min(fade, max(settings.leadSeconds, 0.8))
-        return PlannedTransition(
-            plan: .crossfade(duration: newFade, outPoint: target,
-                             inPoint: min(inPoint, max(0, target - 0.01))),
-            style: planned.style, rideDB: planned.rideDB)
+        let lead = settings.leadSeconds > 0 ? settings.leadSeconds : 6
+        let target = max(length - lead, 0)
+        switch planned.plan {
+        case .crossfade(let fade, let outPoint, let inPoint):
+            guard outPoint > target + 0.15 else { return planned }
+            return PlannedTransition(
+                plan: .crossfade(duration: min(fade, lead), outPoint: target,
+                                 inPoint: min(inPoint, max(0, target - 0.01))),
+                style: planned.style, rideDB: planned.rideDB)
+        case .gapless:
+            return PlannedTransition(
+                plan: .crossfade(duration: min(lead, 8), outPoint: target, inPoint: 0),
+                style: planned.style, rideDB: planned.rideDB)
+        case .beatMatched:
+            return planned
+        }
     }
+
 
     private func plannerConfig(_ settings: Settings) -> TransitionPlanner.Config {
         AutoMixPlanning.plannerConfig(loudnessCompensation: settings.loudness,

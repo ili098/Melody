@@ -158,6 +158,8 @@ struct SettingsView: View {
                 if settings.automixEnabled {
                     Toggle("自动过渡", isOn: $settings.automixTransitionsEnabled)
                     Toggle("响度均衡", isOn: $settings.loudnessCompensationEnabled)
+                    Toggle("总是混音", isOn: $settings.autoMixAlways)
+                    if settings.autoMixAlways {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text("混音提前")
@@ -174,6 +176,7 @@ struct SettingsView: View {
                         Text("0 为跟随歌曲分析自动决定；大于 0 时固定提前这么多秒开始交叉淡入。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
                     }
                 }
             }
