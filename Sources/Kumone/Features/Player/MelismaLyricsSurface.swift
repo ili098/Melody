@@ -47,6 +47,8 @@ final class MelismaLyricsModel: ObservableObject {
     private var heavyDocument = false
     /// 当前装的 TTML 的轻量指纹。整份文档做深比较太贵，心跳里只比指纹。
     private var installedTTMLKey = ""
+    /// 防重入：install 会同步布局+渲染，不能在自己的更新里再被调一次。
+    private var isReloading = false
     /// 歌词页是否在前台。和 MeloX 的 active 一样：不可见时不跑帧循环。
     private var isActive = true
     private var lastSyncTime: TimeInterval = 0
