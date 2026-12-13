@@ -28,6 +28,10 @@ final class MelismaLyricsModel: ObservableObject {
     /// 而不是瞬间平移。只对点击生效，拖动进度条仍是 `.immediate`。
     private var cascadeSeekPending = false
     private var cascadeSeekDeadline = ContinuousClock.now
+    /// 点歌词后的 seek 缓冲窗口。这段时间按「播放意图」算，别让渲染器
+    /// 收到一帧暂停态：那会把刚起跳的 cascade 和逐字一起定住，恢复时
+    /// 再冲一下，就是点完一抽一抽的观感（MeloX 同样保持 playing）。
+    private var lyricTapSeekUntil = ContinuousClock.now
     /// 最近一次 reload 的输入，自愈重装时原样重放。
     private var lastReloadInputs: (lyrics: ParsedLyrics?, ttml: TTMLPresentation?, duration: TimeInterval)?
     private var installedDuration: TimeInterval = -1
@@ -79,6 +83,7 @@ final class MelismaLyricsModel: ObservableObject {
                 self.onLyricTap?()
                 self.cascadeSeekPending = true
                 self.cascadeSeekDeadline = ContinuousClock.now + .seconds(2)
+                self.lyricTapSeekUntil = ContinuousClock.now + .milliseconds(1500)
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
                 // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
                 self.onSeek?(time - self.installedTTMLShift)
@@ -119,6 +124,15 @@ final class MelismaLyricsModel: ObservableObject {
         // 未播放行跟着原文一起压暗，不会反过来比原文更亮。
         config.palette.translation = LyricsColor(1, 1, 1, alpha: 0.3)
         config.palette.lineTimingSubInactive = LyricsColor(1, 1, 1, alpha: 0.3)
+        // 播放器喂进来的是真实媒体时间，渲染器不要再自己提前 0.6 秒
+        //（`leadIn` 默认值）：那会让逐字和整行都跑在人声前面。
+        // MeloX 在 iOS 上同样关掉这一层。
+        config.timing.enabled = false
+        // 两句之间的短呼吸（≤1.8 秒）直接把上一行的活跃区间接到下一行，
+        // 不在换句前原地缩小/模糊一下再滚走——那就是「一顿一顿」的来源。
+        config.timing.bridgeShortGap = 1.8
+        // 非当前行整体再压一点，配合 `.plusLighter` 的亮度。
+        config.inactiveRowOpacity = 0.90
         config.motion.blurRadius = 1.0
         config.motion.maximumBlurRadius = 2.0
         // 换句时渲染器会把刚被换下的那一行「补扫」到行尾，补扫期间它仍按
@@ -126,10 +140,9 @@ final class MelismaLyricsModel: ObservableObject {
         // 一帧量级，让它直接淡出，不再闪白。
         config.motion.catchUpMinimum = 0.02
         config.motion.catchUpMaximum = 0.06
-        // 模糊行是烘焙位图，iOS 上每帧只烘一行。半径如果按 0.2 秒渐变，
-        // 换句时几行会连续重烘、旧位图又以 0.2 秒淡出——两层叠在一起就是
-        // 偶发的鬼影。直接跳到目标半径，每行一次烘完，不留中间态。
-        config.motion.blurTransition = 0
+        // 0.5.x 的模糊是四档渐进阶梯，过渡抱够时间才能看到中间态；
+        // 0.4 时代「直接跳变」的鬼影问题已经由新的烘焙管线解决。
+        config.motion.blurTransition = 0.40
         // 0 = 跟随屏幕刷新率（ProMotion 120Hz 跑满，普通屏 60）。
         // Info.plist 里的 CADisableMinimumFrameDurationOnPhone 已打开，
         // 系统才会把帧率上限放开到 120。
@@ -174,7 +187,11 @@ final class MelismaLyricsModel: ObservableObject {
     private func applyAppearance() {
         // 双保险：compact 不接管外观设置。
         guard !compact else { return }
-        lyricsView.configuration = configuration(lineTimingOnly: lineTimingOnly)
+        let config = configuration(lineTimingOnly: lineTimingOnly)
+        // 配置没变就别重设：`configuration` 的 didSet 会触发整页重排。
+        if lyricsView.configuration != config {
+            lyricsView.configuration = config
+        }
         // 左右位置这类只改几何的配置，didSet 里的脏检查一旦漏字段就
         // 完全没反应；这里再排一次版，拖动必须立刻可见。
         lyricsView.setNeedsLayout()
@@ -324,7 +341,8 @@ final class MelismaLyricsModel: ObservableObject {
             lastAdvanceAt = now
         }
         let stalled = player.isPlaying && (now - lastAdvanceAt) > .milliseconds(500)
-        let playing = player.isAudiblyPlaying && !stalled
+        let playing = (player.isAudiblyPlaying
+            || (player.isPlaying && now < lyricTapSeekUntil)) && !stalled
 
         // 渲染器内部时钟一旦被某次暂停/缓冲采样锚在旧位置，只靠
         // synchronize 的「差值 > 0.5 秒才当 seek」判断不一定能拉回来：
@@ -528,7 +546,10 @@ final class MelismaLyricsModel: ObservableObject {
         if wantsLineTiming != lineTimingOnly || heavy != heavyDocument {
             lineTimingOnly = wantsLineTiming
             heavyDocument = heavy
-            lyricsView.configuration = configuration(lineTimingOnly: wantsLineTiming)
+            let config = configuration(lineTimingOnly: wantsLineTiming)
+            if lyricsView.configuration != config {
+                lyricsView.configuration = config
+            }
         }
 
         // 换歌/换歌词时先清掉旧文档。install 只是换数据源，上一层已经
