@@ -111,7 +111,7 @@ extension MusicAPI {
     /// Podcasts matching `keywords` (search type 1009).
     static func searchRadios(_ keywords: String, limit: Int = 30, offset: Int = 0,
                              using client: MusicClient = .shared) async throws -> (radios: [PodcastRadio], total: Int?) {
-        let result = try await search(keywords, type: .radios, limit: limit, offset: offset, using: client)
+        let result = try await search(keywords, type: .radios, limit: limit, offset: offset)
         return (result.djRadios ?? [], result.djRadiosCount)
     }
 }

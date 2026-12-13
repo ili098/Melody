@@ -40,6 +40,10 @@ actor EngineAudioCache {
     }
 
     private static let partSuffix = ".part"
+    /// 缓存上限的默认值键。SettingsManager 里同名键只在 macOS 暴露，
+    /// 引擎缓存是跨平台的，所以这里自带一份。
+    static let cacheLimitKey = "settings.audioCacheLimit"
+    static let defaultCacheLimit: Int64 = 2_147_483_648
     /// Timed lyrics, written by `LyricsSidecar` for the hand-over picker. It
     /// *replaces* the audio extension (the `.lrc` convention
     /// `Audition.Lyrics` reads), so it needs its own path math.
@@ -85,11 +89,11 @@ actor EngineAudioCache {
         temporaryDirectory = KumoneDirectories.caches(Self.temporarySubdirectory)
         fetch = { try await Self.fetch($0) }
         persistsAudio = { Self.songCacheEnabled() }
-        if UserDefaults.standard.object(forKey: SettingsManager.Keys.audioCacheLimit) != nil {
+        if UserDefaults.standard.object(forKey: Self.cacheLimitKey) != nil {
             limitBytes = Int64(UserDefaults.standard
-                .integer(forKey: SettingsManager.Keys.audioCacheLimit))
+                .integer(forKey: Self.cacheLimitKey))
         } else {
-            limitBytes = SettingsManager.defaultAudioCacheLimit
+            limitBytes = Self.defaultCacheLimit
         }
         // Nothing can be playing before the shared cache exists, so whatever
         // a previous run left here (a crash, a force quit) is all garbage.
@@ -386,7 +390,7 @@ actor EngineAudioCache {
     /// 0 means unlimited. Shrinking the limit evicts immediately.
     func setLimitBytes(_ bytes: Int64) {
         limitBytes = max(0, bytes)
-        UserDefaults.standard.set(limitBytes, forKey: SettingsManager.Keys.audioCacheLimit)
+        UserDefaults.standard.set(limitBytes, forKey: Self.cacheLimitKey)
         evictIfNeeded(sparing: nil)
     }
 

@@ -136,7 +136,7 @@ struct PodcastsView: View {
 private enum PodcastArtwork {
     static func url(_ raw: String?, size: Int) -> URL? {
         guard let raw, !raw.isEmpty else { return nil }
-        return URL(string: raw.resizedImageURL(size) ?? raw)
+        return raw.resizedImageURL(size)
     }
 }
 
