@@ -3275,22 +3275,32 @@ struct NowPlayingScrubber: View {
         VStack(spacing: 6) {
             GeometryReader { geo in
                 let width = geo.size.width
+                let barHeight: CGFloat = dragging == nil ? 7 : 12
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.22))
-                    // 填充是「矩形再裁成胶囊」，不是单独一条胶囊：进度很小时，
-                    // 一条比高度还窄的胶囊会画成两头尖的透镜，左端圆角也丢了。
-                    Rectangle()
-                        .fill(.white.opacity(dragging == nil ? 0.78 : 1))
-                        // splayer-next：混音时给已播放轨道加两层 drop-shadow，
-                        // 0–3pt @0.8 + 0–8pt @0.35，看起来就是进度条在发光。
-                        .shadow(color: player.autoMixTransitioning
-                                ? .white.opacity(0.80) : .clear, radius: 3)
-                        .shadow(color: player.autoMixTransitioning
-                                ? .white.opacity(0.35) : .clear, radius: 8)
-                        .frame(width: max(0, width * fraction))
+                    // 混音发光必须画在裁切线「外面」：splayer-next 的
+                    // .s-slider-fill-glow 是给已播放段加 drop-shadow，
+                    // 放在 clipShape 里面会被整条裁掉，实机上一点光都看不到。
+                    if player.autoMixTransitioning {
+                        Capsule()
+                            .fill(.white)
+                            .frame(width: max(0, width * fraction), height: barHeight)
+                            .blur(radius: 5)
+                            .shadow(color: .white.opacity(0.85), radius: 4)
+                            .shadow(color: .white.opacity(0.40), radius: 10)
+                            .allowsHitTesting(false)
+                    }
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.22))
+                        // 填充是「矩形再裁成胶囊」，不是单独一条胶囊：进度很小时，
+                        // 一条比高度还窄的胶囊会画成两头尖的透镜，左端圆角也丢了。
+                        Rectangle()
+                            .fill(.white.opacity(dragging == nil ? 0.78 : 1))
+                            .frame(width: max(0, width * fraction))
+                    }
+                    .frame(width: width, height: barHeight)
+                    .clipShape(Capsule())
                 }
-                .frame(height: dragging == nil ? 7 : 12)
-                .clipShape(Capsule())
+                .frame(width: width, height: barHeight)
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .gesture(
