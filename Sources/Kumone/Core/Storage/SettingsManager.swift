@@ -155,13 +155,13 @@ final class SettingsManager: ObservableObject {
         static let fmMode = "settings.fmMode"
         static let autoCheckUpdates = "settings.autoCheckUpdates"
         static let desktopLyrics = "settings.showDesktopLyrics"
-        #if os(macOS)
-        static let menuBarPlayer = "settings.showMenuBarPlayer"
         static let automix = "settings.automixEnabled"
         static let automixTransitions = "settings.automixTransitions"
         static let automixOrder = "settings.automixOrder"
         static let automixStems = "settings.automixStems"
         static let loudnessCompensation = "settings.loudnessCompensation"
+        #if os(macOS)
+        static let menuBarPlayer = "settings.showMenuBarPlayer"
         static let audioCacheLimit = "settings.audioCacheLimit"
         static let outputDevice = "settings.outputDeviceUID"
         #endif
@@ -539,8 +539,6 @@ final class SettingsManager: ObservableObject {
     @Published var showDesktopLyrics: Bool {
         didSet { UserDefaults.standard.set(showDesktopLyrics, forKey: Keys.desktopLyrics) }
     }
-    #if os(macOS)
-
     /// The AutoMix master switch. Off means no per-track analysis at all, and
     /// every sub-setting below is inert. Opt-in: AutoMix costs CPU (analysis),
     /// sometimes network (the order's candidates) and sometimes GPU (stems),
@@ -583,6 +581,8 @@ final class SettingsManager: ObservableObject {
                                       forKey: Keys.loudnessCompensation)
         }
     }
+
+    #if os(macOS)
 
     /// Audio cache LRU limit in bytes; 0 = unlimited. AudioCache reads the
     /// same defaults key at startup and receives changes from here.
@@ -788,7 +788,6 @@ final class SettingsManager: ObservableObject {
         showsVipBadge = defaults.object(forKey: Keys.showsVipBadge) as? Bool ?? false
         autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
         showDesktopLyrics = defaults.object(forKey: Keys.desktopLyrics) as? Bool ?? false
-        #if os(macOS)
         automixEnabled = defaults.object(forKey: Keys.automix) as? Bool ?? false
         automixTransitionsEnabled =
             defaults.object(forKey: Keys.automixTransitions) as? Bool ?? true
@@ -796,6 +795,7 @@ final class SettingsManager: ObservableObject {
         automixStemsEnabled = defaults.object(forKey: Keys.automixStems) as? Bool ?? false
         loudnessCompensationEnabled =
             defaults.object(forKey: Keys.loudnessCompensation) as? Bool ?? true
+        #if os(macOS)
         audioCacheLimit = (defaults.object(forKey: Keys.audioCacheLimit) as? Int64)
             ?? Self.defaultAudioCacheLimit
         outputDeviceUID = defaults.string(forKey: Keys.outputDevice) ?? ""
