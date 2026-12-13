@@ -1942,6 +1942,10 @@ private struct IOSImmersiveLyricsColumn: View {
                 }
                 .opacity(hasLyrics ? 1 : 0)
                 .allowsHitTesting(hasLyrics)
+                // 和 MeloX 一样整层走 plusLighter：歌词是「发光」叠在
+                // 背景上，逐字扫过时亮度和背景的流动光影互相叠加，才有
+                // 那种比纯白更亮、又带着背景色的融合感。
+                .blendMode(.plusLighter)
 
             if !hasLyrics {
                 if player.lyrics?.isInstrumental == true {

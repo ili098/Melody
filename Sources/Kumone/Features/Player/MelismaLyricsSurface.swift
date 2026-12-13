@@ -129,7 +129,9 @@ final class MelismaLyricsModel: ObservableObject {
         config.palette.backgroundActive = LyricsColor(1, 1, 1, alpha: 0.86)
         config.palette.backgroundInactive = LyricsColor(1, 1, 1, alpha: 0.55)
         config.palette.backgroundKaraoke = LyricsColor(1, 1, 1, alpha: 0.90)
-        config.blendOpacity = 0.90
+        // MeloX：整层 plusLighter 叠加时，0.88 比 1.0 更耐看，暗行不会
+        // 被抬成灰白，当前行的逐字扫光又足够亮。
+        config.blendOpacity = 0.88
         config.glow = true
         config.glowRadiusScale = 1.2
         // 不要把「刚唱完、还在前景缓冲段里」的行继续按全亮渲染：
@@ -309,13 +311,18 @@ final class MelismaLyricsModel: ObservableObject {
         // 先把 lyrics 清成 nil，这里不会把上一首的词装到新歌上。
         if player.lyrics?.isEmpty == false || player.lyricTTML != nil {
             let trackKey = player.currentTrack.map { "\($0.id)" } ?? ""
+            // 被消毒判死的 TTML 不能参与比较：`installedTTML` 只记真正装进去
+            // 的那份，拿原始值来对账会让心跳每 0.2 秒重装一次同一份歌词。
+            let usableTTML = player.lyricTTML.flatMap {
+                Self.isRenderable($0.document) ? $0 : nil
+            }
             if lyricsView.document?.groups.isEmpty != false
                 || installedLyrics != player.lyrics
                 || installedTrackKey != trackKey
-                || installedTTML != player.lyricTTML {
+                || installedTTML != usableTTML {
                 reload(
                     player.lyrics,
-                    ttml: player.lyricTTML,
+                    ttml: usableTTML,
                     duration: player.duration,
                     force: true)
                 return
