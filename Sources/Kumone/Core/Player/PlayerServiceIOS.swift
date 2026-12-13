@@ -402,11 +402,13 @@ final class PlayerService: ObservableObject {
 
                 // seek 落定窗口内的脏样本直接丢：离目标太远的采样要么是
                 // seek 前的旧位置，要么是 AVPlayer 报出的条目时长。
+                // 向后只要落后目标 0.35 秒就不能放行——歌词的外推时钟
+                // 会把它当成一次真正的回拨，整句逐字重新扫一遍。
                 // duration(to:) 是 InstantProtocol 的必需成员，比运算符
                 // 重载可靠。
-                if self.lastSeekAt.duration(to: .now) < .seconds(1.2),
-                   abs(seconds - self.lastSeekTarget) > 1.5 {
-                    return
+                if self.lastSeekAt.duration(to: .now) < .seconds(1.2) {
+                    if seconds < self.lastSeekTarget - 0.35 { return }
+                    if abs(seconds - self.lastSeekTarget) > 1.5 { return }
                 }
 
                 // Lyrics need this cadence to stay in sync; the cursor itself
@@ -3013,10 +3015,11 @@ extension PlayerService: AutoMixPlaybackHost {
         // 和 AVPlayer 路径同一个 seek 落定窗口。拖动进度条 / 点歌词之后，
         // 引擎在队列里还没吃进 seek，位置会先报回旧值——直接发布的话
         // 进度条会弹回去，歌词还会把逐字倒带重扫一遍（一卡一卡的原因）。
-        // 双 deck 引擎的 seek 走缓存/解码队列，比 AVPlayer 慢，窗口放宽。
-        if lastSeekAt.duration(to: .now) < .seconds(3),
-           abs(position - lastSeekTarget) > 1.5 {
-            return
+        // 双 deck 引擎的 seek 走缓存/解码队列，比 AVPlayer 慢，窗口放宽；
+        // 但向后偏差超过 0.35 秒一律不放行，歌词不能看到回拨。
+        if lastSeekAt.duration(to: .now) < .seconds(3) {
+            if position < lastSeekTarget - 0.35 { return }
+            if abs(position - lastSeekTarget) > 1.5 { return }
         }
         updateLyricsCursor(at: position)
         // 和 AVPlayer 路径同一个发布节奏（0.45 秒）。0.2 秒一次会让整棵

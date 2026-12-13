@@ -274,7 +274,7 @@ final class MelismaLyricsModel: ObservableObject {
         // 触发 onAppear，先拆再装，任何顺序都以最后一次为准。
         unbind()
         player.clock.$progress
-            .sink { [weak self, weak player] progress in
+            .sink { [weak self, weak player] _ in
                 guard let self, let player else { return }
                 self.push(player)
             }
