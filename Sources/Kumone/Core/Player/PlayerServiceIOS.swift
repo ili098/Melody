@@ -980,7 +980,8 @@ final class PlayerService: ObservableObject {
         let lxQualityOverride = qualityOverride.map { LxPlaybackService.lxQuality(from: $0) }
         // 云盘歌只走官方：那是用户自己上传的文件，脚本本来也拿不到，
         // 更不该在官方失败后去命中带「第三方源」标记的缓存。
-        let allowsUnblock = SettingsManager.shared.canResolveUnblockedTracks && !track.isCloud
+        let allowsUnblock = SettingsManager.shared.canResolveUnblockedTracks
+            && !track.isCloud && track.programID == nil
         // 播放链路完全不参与音频文件缓存（读也不读、写更不写）。
         //
         // 你只允许两种音频落盘：手动下载的歌（走 DownloadManager）和
@@ -1055,7 +1056,8 @@ final class PlayerService: ObservableObject {
         // 云盘文件是用户自己上传的，不受版权限制，官方接口就能给。
         // 注意按「这首歌是不是云盘文件」判断，而不是看播放队列从哪进来——
         // 从歌单里点到一首云盘歌同样要留在官方。
-        if !track.isCloud {
+        if !track.isCloud, track.programID == nil {
+            // 播客节目只走官方音源：LX 脚本按音乐搜不到，取链只会白等。
             // 上面几步都有 await（下载副本、缓存查询）。连点切歌时旧任务
             // 可能在这里醒来，它已经属于上一首，不能再去动当前状态。
             guard generation == resolveGeneration else { return }
@@ -2211,7 +2213,7 @@ final class PlayerService: ObservableObject {
     private func preloadNextTrackURL() async -> Bool {
         guard SettingsManager.shared.preloadsNextTrack else { return false }
         guard let next = nextCandidates().first?.track else { return false }
-        guard next.id != currentTrack?.id, !next.isCloud else { return false }
+        guard next.id != currentTrack?.id, !next.isCloud, next.programID == nil else { return false }
         if let cached = preloadedURLs[next.id],
            Date().timeIntervalSince(cached.timestamp) < preloadURLTTL { return true }
         guard LxPlaybackService.shared.hasEnabledScript else { return false }

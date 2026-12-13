@@ -54,6 +54,10 @@ struct Track: Codable, Hashable, Identifiable {
     private(set) var isCloud: Bool
     /// Some endpoints (cloudsearch, FM) embed the privilege in the track itself.
     let embeddedPrivilege: TrackPrivilege?
+    /// 播客节目 id（>0 表示这是一期播客）。播客音频只走官方音源，不进 LX。
+    let programID: Int?
+    /// 所属播客 id，用于详情页跳转和播放来源展示。
+    let radioID: Int?
 
     var artistNames: String { artists.map(\.name).joined(separator: " / ") }
     var duration: TimeInterval { TimeInterval(durationMS) / 1000 }
@@ -88,6 +92,32 @@ struct Track: Codable, Hashable, Identifiable {
         case dt, duration
         case alia, alias
         case tns, fee, mv, no, cd, noCopyrightRcmd, pc, privilege
+        case programID, radioID
+    }
+
+    /// 播客节目转成可播放的 `Track` 时用的完整构造器。
+    init(id: Int, name: String, artists: [ArtistRef], album: AlbumRef,
+         durationMS: Int, alias: [String] = [], transNames: [String] = [],
+         fee: Int = 0, mvID: Int = 0, trackNo: Int = 0, disc: String? = nil,
+         noCopyright: Bool = false, isCloud: Bool = false,
+         embeddedPrivilege: TrackPrivilege? = nil,
+         programID: Int? = nil, radioID: Int? = nil) {
+        self.id = id
+        self.name = name
+        self.artists = artists
+        self.album = album
+        self.durationMS = durationMS
+        self.alias = alias
+        self.transNames = transNames
+        self.fee = fee
+        self.mvID = mvID
+        self.trackNo = trackNo
+        self.disc = disc
+        self.noCopyright = noCopyright
+        self.isCloud = isCloud
+        self.embeddedPrivilege = embeddedPrivilege
+        self.programID = programID
+        self.radioID = radioID
     }
 
     init(from decoder: Decoder) throws {
@@ -121,6 +151,8 @@ struct Track: Codable, Hashable, Identifiable {
             isCloud = false
         }
         embeddedPrivilege = try? c.decode(TrackPrivilege.self, forKey: .privilege)
+        programID = try? c.decode(Int.self, forKey: .programID)
+        radioID = try? c.decode(Int.self, forKey: .radioID)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -141,6 +173,8 @@ struct Track: Codable, Hashable, Identifiable {
         if isCloud { try c.encode(["fileName": "cloud"], forKey: .pc) }
         if noCopyright { try c.encode([String: String](), forKey: .noCopyrightRcmd) }
         try c.encodeIfPresent(embeddedPrivilege, forKey: .privilege)
+        try c.encodeIfPresent(programID, forKey: .programID)
+        try c.encodeIfPresent(radioID, forKey: .radioID)
     }
 }
 

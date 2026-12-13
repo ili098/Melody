@@ -132,6 +132,7 @@ struct HomeView: View {
     /// 排行榜卡片尺寸，与新碟上架同款自适应。在布局阶段同步回调更新，
     /// 首帧即为正确值；默认值只挡住极少数回调前的一瞬。
     @State private var toplistCardSize: CGFloat = Theme.Layout.cardSize
+    @State private var showsPodcasts = false
 
     var body: some View {
         ScrollView {
@@ -151,6 +152,39 @@ struct HomeView: View {
         .task(id: account.isLoggedIn) {
             await model.load(loggedIn: account.isLoggedIn)
         }
+        .sheet(isPresented: $showsPodcasts) {
+            PodcastsView()
+        }
+    }
+
+    private var podcastEntry: some View {
+        Button {
+            showsPodcasts = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(
+                        LinearGradient(
+                            colors: [Color.pink, Color.orange],
+                            startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("播客").font(.subheadline.weight(.semibold))
+                    Text("精选、热门与你的订阅").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(12)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Theme.Layout.contentInset)
     }
 
     private var loadingBody: some View {
@@ -178,6 +212,8 @@ struct HomeView: View {
                 featureCards
                     .padding(.top, 8)
             }
+
+            podcastEntry
 
             if !model.recommendPlaylists.isEmpty {
                 Shelf(title: "推荐歌单", rowHeight: Theme.Layout.coverShelfHeight) {

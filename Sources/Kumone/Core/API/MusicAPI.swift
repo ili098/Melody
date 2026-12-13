@@ -800,6 +800,8 @@ enum MusicAPI {
         case albums = 10
         case artists = 100
         case playlists = 1000
+        /// 播客（电台）。
+        case radios = 1009
     }
 
     struct SearchResult: Decodable {
@@ -811,6 +813,9 @@ enum MusicAPI {
         let albumCount: Int?
         let artistCount: Int?
         let playlistCount: Int?
+        /// `type=1009` 时的播客结果。
+        let djRadios: [PodcastRadio]?
+        let djRadiosCount: Int?
     }
 
     struct SearchResponse: Decodable {
@@ -823,7 +828,8 @@ enum MusicAPI {
                                   ["s": keywords, "type": type.rawValue,
                                    "limit": limit, "offset": offset, "total": true])
         return resp.result ?? SearchResult(songs: nil, albums: nil, artists: nil, playlists: nil,
-                                           songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
+                                           songCount: nil, albumCount: nil, artistCount: nil,
+                                           playlistCount: nil, djRadios: nil, djRadiosCount: nil)
     }
 
     struct SearchSuggestResponse: Decodable {
