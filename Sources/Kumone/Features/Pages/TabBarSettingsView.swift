@@ -47,7 +47,6 @@ extension IOSTab {
         switch self {
         case .home: return String(localized: "推荐")
         case .explore: return String(localized: "精选")
-        case .podcasts: return String(localized: "播客")
         case .fm: return String(localized: "漫游")
         case .search: return String(localized: "搜索")
         case .library: return String(localized: "我的")
@@ -58,7 +57,6 @@ extension IOSTab {
         switch self {
         case .home: return "house"
         case .explore: return "square.grid.2x2"
-        case .podcasts: return "mic.fill"
         case .fm: return "wave.3.right.circle"
         case .search: return "magnifyingglass"
         case .library: return "person.crop.circle"
@@ -101,7 +99,7 @@ struct TabBarSettingsView: View {
                 }
                 .disabled(tabBar.hidden.isEmpty)
             } footer: {
-                Text("至少保留「我的」一个标签，其余四个都可以关。")
+                Text("至少保留「我的」一个标签，其余三个都可以关。")
             }
         }
         .formStyle(.grouped)
