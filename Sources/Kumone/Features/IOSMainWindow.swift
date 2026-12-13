@@ -282,11 +282,13 @@ public struct IOSMainWindow: View {
 
     @ViewBuilder
     private var tabInterface: some View {
-        // iOS 26 原生 TabView 会把「搜索」拆成右侧独立圆钮，下滑收起后
-        // 只剩当前页一个圆钮，既不是五个平铺，也不是左右各一个。
-        // 统一走自绘玻璃底栏（和 MeloX 一样）：五个 tab 平铺、搜索在最后、
-        // 迷你播放器叠在底栏上方。
-        customTabInterface
+        if #available(iOS 26.0, *) {
+            // iOS 26 原生液态玻璃底栏。搜索用 `.search` 角色，和上游一致：
+            // 它固定在右端，下滑收起时左边当前页 + 右边搜索两个圆钮。
+            iOS26TabInterface
+        } else {
+            customTabInterface
+        }
     }
 
     /// Attach the bottom mini-player accessory only when something is playing.
@@ -341,10 +343,10 @@ public struct IOSMainWindow: View {
             }
 
             if !tabBar.isHidden(.search) {
-                // 普通 Tab，不用 `role: .search`：iOS 26 会把搜索角色拆成
-                // 底部栏外面单独一个圆钮，点开还自带系统搜索框，把页面自己的
-                // 搜索框顶掉。这里保持和其余 Tab 同一颗胶囊。
-                Tab("搜索", systemImage: "magnifyingglass", value: .search) {
+                // 和上游一致用搜索角色：iOS 26 把它固定在底栏右端，
+                // 下滑收起后仍保留左右两个圆钮（左边当前页、右边搜索）。
+                // 点进来仍是我们自己的 SearchView 和搜索框。
+                Tab("搜索", systemImage: "magnifyingglass", value: .search, role: .search) {
                     tabStack(.search) { SearchView(query: "") }
                 }
             }
