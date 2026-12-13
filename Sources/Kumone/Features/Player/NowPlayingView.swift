@@ -821,7 +821,9 @@ struct NowPlayingView: View {
                     alignment: .top
                 )
                 .clipped()
-                .animation(.smooth(duration: 0.24), value: controlsCollapsed)
+                // 高度收放用 MeloX 的 coreHide 曲线（0.34 秒）；三层位移
+                // 仍是它界面的 controlDuration 0.24 秒，各自带延迟。
+                .animation(.smooth(duration: 0.34), value: controlsCollapsed)
         }
         .frame(width: contentWidth)
         .padding(.horizontal, horizontalPadding)
