@@ -64,14 +64,6 @@ final class MelismaLyricsModel: ObservableObject {
     /// 时间必须是连续的。再叠一层 seek 保持 / 追赶窗口，画面就会领先
     /// 人声，等窗口结束再回拨——渲染器把回拨当成新 seek，整句重扫。
     private var playbackClock = LyricsPlaybackClock()
-    /// 点歌词后的短窗口：只按点击目标外推，忽略播放器 seek 落定前报回的
-    /// 中间位置。否则外推时钟会来回重锚，渲染器把它当成第二次 seek，
-    /// cascade 被打断，逐字就一卡一抽。
-    private var lyricTapWindowUntil = ContinuousClock.now
-    /// 点了歌词、还没触发 cascade：下一次跳变要走级联动画。
-    private var cascadeSeekPending = false
-    private var cascadeSeekDeadline = ContinuousClock.now
-    private var wasPlayingLastPush = false
 
     /// MelismaKit 自带的 pan 只用来纵向浏览歌词，但它会把手势全部吃掉，
     /// 外层「左滑看评论」的 TabView 就再也收不到水平拖动。用一个 delegate
@@ -87,18 +79,31 @@ final class MelismaLyricsModel: ObservableObject {
         didSet {
             lyricsView.onSeek = { [weak self] time in
                 guard let self else { return }
-                // 和凌晨那一版一致：点击时只把跳转交给播放器，并挂上
-                // «待级联» 标记，不在这一刻自己 synchronize。让播放器
-                // 真正落到目标位置后，由心跳里的 drift 触发唯一一次
-                // cascade——否则跳转瞬间做一次、落定后又做一次，
-                // 这一句的逐字就会一抽一抽。
+                // 点击是「跳句」，不是拖进度条：紧跟其后的时钟跳变交给
+                // `.cascade`（MelismaKit 文档里点击行的指定动效），
+                // 让新旧两段歌词按阅读方向级联跟进。
+                // 顺序和 MeloX 一致：先 seek，再 synchronize。
+                let wasPlaying = PlayerService.shared.isPlaying
                 self.onLyricTap?()
-                self.cascadeSeekPending = true
-                self.cascadeSeekDeadline = ContinuousClock.now + .seconds(2)
-                self.lyricTapWindowUntil = ContinuousClock.now + .seconds(2)
                 // 渲染器给的是文档时间；TTML 平移过时，播放器要的是
-                // 真实媒体时间，得把偏移扣回去。
+                // 真实媒体时间，得把偏移扣回去，否则点哪跳哪都差一截。
                 self.onSeek?(time - self.installedTTMLShift)
+                // 外推时钟立刻锚到目标：seek 落定前播放器发出的位置
+                // 还是旧值，不锚住就会被当成一次大跳变，把 cascade
+                // 换成瞬间平移。
+                self.playbackClock.reanchor(
+                    to: max(0, time),
+                    rate: wasPlaying ? 1 : 0,
+                    at: CACurrentMediaTime())
+                _ = self.lyricsView.synchronize(
+                    time: max(0, time),
+                    playing: wasPlaying,
+                    seek: true,
+                    motion: .cascade
+                )
+                if !wasPlaying && !self.lyricsView.bounds.isEmpty {
+                    _ = self.lyricsView.render(at: CACurrentMediaTime())
+                }
             }
         }
     }
@@ -313,19 +318,13 @@ final class MelismaLyricsModel: ObservableObject {
         let host = CACurrentMediaTime()
         let playing = player.isAudiblyPlaying
         // 非混音路径直接读播放器实时位置：`clock.progress` 是 0.45 秒一次的
-        // 粗采样，外推再准也会整体压在声音后面。混音引擎仍然用主线程上
+        // 粗采样，外推再准也会整体压在声音后面。混音引擎仍用主线程上
         // 已发布的 progress（避免每拍阻塞音频队列）。
         let raw = (player.isAutoMixEngaged
             ? player.clock.progress
             : player.livePlaybackTime) + shift
         let limit = duration.isFinite && duration > 0 ? duration : player.duration
         var sample = raw.isFinite ? raw : 0
-        // 点歌词后的窗口：用播放器真实时钟。seek 落定前它还是旧位置，
-        // 落定后一次跳到目标——心跳里的 drift 只会触发一次 cascade。
-        if ContinuousClock.now < lyricTapWindowUntil {
-            let real = player.livePlaybackTime + shift
-            return (real.isFinite ? max(0, real) : 0, playing)
-        }
         // 混音交接：新曲开头一小段时间播放器可能还在报上一首的进度，
         // 这个值会超过新文档整首的时长。任何超过整首时长的位置都只可能
         // 来自上一首，直接按开头处理——否则新词会先被拉到「最后一句」，
@@ -393,27 +392,6 @@ final class MelismaLyricsModel: ObservableObject {
             player,
             shift: installedTTMLShift,
             duration: max(player.duration, lyricsView.document?.duration ?? 0))
-        if cascadeSeekPending, ContinuousClock.now > cascadeSeekDeadline {
-            cascadeSeekPending = false
-        }
-        if lyricsView.isFollowing {
-            let drift = abs(sample.time - lyricsView.currentMediaTime)
-            if drift > (cascadeSeekPending ? 0.2 : 1.0) {
-                let motion: LyricsSeekMotion = cascadeSeekPending ? .cascade : .immediate
-                cascadeSeekPending = false
-                _ = lyricsView.synchronize(
-                    time: sample.time, playing: sample.playing,
-                    seek: true, motion: motion)
-            }
-        }
-        // 播放 → 暂停的那一下：把渲染器时钟强制锚在暂停位置。只喂
-        // synchronize(playing:false) 时，渲染器内部时钟可能仍按上一帧
-        // 的外推继续走，逐字看起来还在跑。
-        if wasPlayingLastPush, !sample.playing {
-            _ = lyricsView.synchronize(
-                time: sample.time, playing: false, seek: true, motion: .immediate)
-        }
-        wasPlayingLastPush = sample.playing
         _ = lyricsView.synchronize(time: sample.time, playing: sample.playing)
         // 暂停时帧循环不推进，装载/换页后主动画一帧。
         if !sample.playing, !lyricsView.bounds.isEmpty {
