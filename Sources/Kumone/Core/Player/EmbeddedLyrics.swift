@@ -49,7 +49,16 @@ struct EmbeddedLyrics: Equatable, Sendable {
     /// What the lyrics view shows.
     var parsed: ParsedLyrics {
         if let response { return LyricsParser.parse(response) }
-        return LyricsParser.parseUnsynced(text)
+        var out = ParsedLyrics()
+        out.lines = Self.normalizedLineBreaks(text)
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .enumerated()
+            .map { index, line in
+                LyricLine(id: index, time: 0, end: 0, text: line)
+            }
+        return out
     }
 
     static func normalizedLineBreaks(_ text: String) -> String {
