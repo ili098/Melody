@@ -771,7 +771,9 @@ struct NowPlayingView: View {
                             chromeHidden: !showsImmersiveControls,
                             active: showLyricsOnMobile,
                             onUserScroll: handleLyricsScroll,
-                            onLyricTap: revealImmersiveControlsAfterLyricTap)
+                            // 点歌词只跳句，不再顺带唤出控制栏：控制栏的
+                            // 出现会改变歌词区高度，和刚起跳的弹簧抢布局。
+                            onLyricTap: nil)
                     }
                         .opacity(showLyricsOnMobile ? 1 : 0)
                         // 封面缩小是 0.42s 的 frame 动画，歌词如果同一帧淡入，
@@ -999,22 +1001,6 @@ struct NowPlayingView: View {
             withAnimation(ImmersiveChromeMotion.spring) { showsImmersiveControls = true }
         }
         immersiveActivity &+= 1
-    }
-
-    /// 点歌词跳句时用这一条：先让歌词的 cascade 弹簧起跳，等它走起来
-    /// 再把控制栏唤出来。控制栏一出现歌词区会变矮，如果同一帧发生，
-    /// 渲染器的重排会打断刚起跳的弹簧（看起来就是平滑滑过去）。
-    private func revealImmersiveControlsAfterLyricTap() {
-        guard immersiveAutoHidesChrome, !showsImmersiveControls else {
-            revealImmersiveControls()
-            return
-        }
-        lyricsScrollUpAccum = 0
-        immersiveActivity &+= 1
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(500))
-            revealImmersiveControls()
-        }
     }
 
     /// 控制栏交互重排倒计时。拖动（进度条 / 音量滑杆）的 onChanged 是

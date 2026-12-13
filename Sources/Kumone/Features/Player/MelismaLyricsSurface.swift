@@ -317,20 +317,25 @@ final class MelismaLyricsModel: ObservableObject {
         // TTML 与基准版本整体差一个前奏时，文档时间 = 播放时间 + 偏移。
         // 平台逐字歌词的偏移恒为 0，这条路径和以前完全一致。
         var time = player.livePlaybackTime + installedTTMLShift
-        if now < lyricTapHoldUntil {
-            // 点击跳句后的窗口里只认播放器的目标进度，不按墙上时间外推：
-            // seek 落地前音频还没从这个位置开始出声，按墙上时间外推会把
-            // 逐字直接推到半句之后，等 seek 完成再被真实位置拉回来重扫——
-            // 就是「先半句、一秒后重新逐字」。progress 在 seek 发起时就写成
-            // 目标值，这里正好停在句首，等音频真的开始再跟着走。
+        let holdingTap = now < lyricTapHoldUntil
+        if holdingTap {
+            // 窗口内时间源是 seek 目标（progress）而不是实时位置：
+            // seek 落定前音频还没从这个位置出声，按墙上时间外推会把逐字
+            // 推到半句之后，等真实位置回来再重扫——「先半句、一秒后重新
+            // 逐字」。progress 在 seek 发起时就写成目标值，正好停在句首。
             time = player.progress + installedTTMLShift
         }
         if abs(time - lastPushedTime) > 0.01 {
             lastPushedTime = time
             lastAdvanceAt = now
         }
-        let stalled = player.isPlaying && (now - lastAdvanceAt) > .milliseconds(500)
-        let playing = player.isAudiblyPlaying && !stalled
+        // 播放状态用「播放意图」而不是「有没有出声」：seek / 混音交接时
+        // isAudiblyPlaying 会因为 loading、isBuffering 短暂翻成 false，
+        // 渲染器收到一帧暂停态，非当前行就整片压暗（看起来像被暂停了）。
+        // 真的停住由 stalled 兜底（位置 0.5 秒没前进）。
+        let stalled = !holdingTap && player.isPlaying
+            && (now - lastAdvanceAt) > .milliseconds(500)
+        let playing = player.isPlaying && !stalled
 
         // 渲染器内部时钟一旦被某次暂停/缓冲采样锚在旧位置，只靠
         // synchronize 的「差值 > 0.5 秒才当 seek」判断不一定能拉回来：
