@@ -799,16 +799,8 @@ struct IOSLibraryView: View {
                 NavigationLink {
                     PodcastsView(pushed: true)
                 } label: {
-                    HStack {
-                        Label("播客", systemImage: "mic.fill")
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .contentShape(Rectangle())
+                    Label("播客", systemImage: "mic.fill")
                 }
-                .buttonStyle(.plain)
             }
 
             if account.hasAuthCookie {

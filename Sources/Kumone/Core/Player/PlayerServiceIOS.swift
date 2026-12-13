@@ -2706,7 +2706,9 @@ extension PlayerService: AutoMixPlaybackHost {
             .store(in: &autoMixObservations)
         settings.$automixTransitionsEnabled.map { _ in }
             .merge(with: settings.$loudnessCompensationEnabled.map { _ in })
-            .dropFirst(2)
+            .merge(with: settings.$autoMixAlways.map { _ in })
+            .merge(with: settings.$autoMixLeadSeconds.map { _ in })
+            .dropFirst(4)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.autoMixBackend?.settingsDidChange() }
             .store(in: &autoMixObservations)
@@ -2952,12 +2954,17 @@ extension PlayerService: AutoMixPlaybackHost {
 
     func autoMixTick(position: TimeInterval) {
         guard position.isFinite else { return }
-        autoMixTransitioning = autoMixBackend?.isTransitioning ?? false
         updateLyricsCursor(at: position)
-        if abs(position - progress) > 0.2 {
+        // 和 AVPlayer 路径同一个发布节奏（0.45 秒）。0.2 秒一次会让整棵
+        // 播放页每拍重建一次，智能混音开着时歌词逐字就会明显掉帧。
+        if abs(position - progress) > 0.45 {
             progress = position
             NowPlayingManager.shared.updateElapsed(position, rate: isPlaying ? 1 : 0)
         }
+    }
+
+    func autoMixTransitioningChanged(_ transitioning: Bool) {
+        autoMixTransitioning = transitioning
     }
 
     func autoMixListedAdjacent(_ outgoing: Track, _ incoming: Track) -> Bool {

@@ -10,7 +10,7 @@ struct PodcastsView: View {
     var pushed: Bool = false
 
     var body: some View {
-        PodcastPagesRepresentable(onClose: { dismiss() })
+        PodcastPagesRepresentable(onClose: { dismiss() }, pushed: pushed)
             .toolbar(pushed ? .hidden : .visible, for: .navigationBar)
     }
 }
@@ -58,6 +58,8 @@ struct PodcastCard: View {
 
 private struct PodcastPagesRepresentable: UIViewControllerRepresentable {
     let onClose: () -> Void
+    /// 从「我的」push 进来：用左上角返回，模态时才是右上角「完成」。
+    var pushed: Bool = false
 
     final class Coordinator {
         var onClose: () -> Void
@@ -76,11 +78,27 @@ private struct PodcastPagesRepresentable: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UINavigationController {
         let root = PodcastsViewController()
         root.onLoginRequired = { [weak root] in root?.presentLoginSheet() }
-        root.navigationItem.rightBarButtonItem = UIBarButtonItem(
-            systemItem: .done,
-            primaryAction: UIAction { [weak coordinator = context.coordinator] _ in coordinator?.close() })
+        if pushed {
+            root.navigationItem.leftBarButtonItem = UIBarButtonItem(
+                image: UIImage(systemName: "chevron.backward"),
+                primaryAction: UIAction { [weak coordinator = context.coordinator] _ in coordinator?.close() })
+        } else {
+            root.navigationItem.rightBarButtonItem = UIBarButtonItem(
+                systemItem: .done,
+                primaryAction: UIAction { [weak coordinator = context.coordinator] _ in coordinator?.close() })
+        }
         let navigation = UINavigationController(rootViewController: root)
         navigation.navigationBar.prefersLargeTitles = true
+        // 不透明栏 + 页面底色：半透明栏压在封面图上时，状态栏下面会留出
+        // 一条和页面不同色的白边。
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = .systemBackground
+        appearance.titleTextAttributes = [.foregroundColor: UIColor.label]
+        appearance.largeTitleTextAttributes = [.foregroundColor: UIColor.label]
+        navigation.navigationBar.standardAppearance = appearance
+        navigation.navigationBar.scrollEdgeAppearance = appearance
+        navigation.navigationBar.compactAppearance = appearance
         return navigation
     }
 

@@ -74,6 +74,9 @@ protocol AutoMixPlaybackHost: AnyObject {
     func autoMixCurrentDidFail(_ error: Error)
     /// The playback clock, a few times a second while a track is loaded.
     func autoMixTick(position: TimeInterval)
+    /// 混音（接歌淡入）开始 / 结束。进度条据此发亮；单独上报，是因为
+    /// 淡入开始的那一帧可能还没有可读的播放位置。
+    func autoMixTransitioningChanged(_ transitioning: Bool)
     /// Whether `incoming` directly follows `outgoing` in the queue as listed
     /// (one of the planner's intent-layer facts).
     func autoMixListedAdjacent(_ outgoing: Track, _ incoming: Track) -> Bool
@@ -230,8 +233,12 @@ final class AutoMixPlaybackBackend {
 
     private let analysisGate = AnalysisGate()
 
-    /// 正在做接歌淡入（进度条据此发亮）。
-    var isTransitioning: Bool { engine.handOverStarted }
+    /// 上一次上报给宿主的淡入状态，避免每拍重复发布。
+    ///
+    /// 不要每拍向引擎线程同步问 `handOverStarted`：那是一次带预算的
+    /// 跨线程同步等待，播放中偶发的排队会让主线程整块卡住，歌词逐字
+    /// 就掉帧。这里用「计划里的 out point + 已经读到播放位置」推算。
+    private var lastReportedTransitioning = false
 
     var volume: Float = 1 {
         didSet { engine.outputVolume = volume }
@@ -430,6 +437,10 @@ final class AutoMixPlaybackBackend {
         currentLyricTiming = nil
         deckFiles.removeAll()
         stopTimer()
+        if lastReportedTransitioning {
+            lastReportedTransitioning = false
+            host?.autoMixTransitioningChanged(false)
+        }
         // With the song cache off, what the decks held is garbage now.
         EngineAudioCache.shared.scheduleTemporaryPurge()
     }
@@ -876,6 +887,10 @@ final class AutoMixPlaybackBackend {
         case .transitionCompleted:
             armedPlan = nil
             pendingTrack = nil
+            if lastReportedTransitioning {
+                lastReportedTransitioning = false
+                host?.autoMixTransitioningChanged(false)
+            }
             if let stale = deckFiles.keys.first(where: { $0 != activeDeck }) {
                 deckFiles[stale] = nil
             }
@@ -928,6 +943,9 @@ final class AutoMixPlaybackBackend {
     }
 
     private func tick() {
+        // 只取一次位置：发光状态、宿主时钟、预装判定都用它。
+        let position = self.position
+        updateTransitionGlow(position: position)
         guard isLoaded, let position else { return }
         host?.autoMixTick(position: position)
         // A next track whose analysis is still running when the seam is near
@@ -938,6 +956,21 @@ final class AutoMixPlaybackBackend {
            let duration, duration - position < unanalyzedArmLead {
             armIfReady(allowingUnanalyzed: true)
         }
+    }
+
+    private func updateTransitionGlow(position: TimeInterval?) {
+        let transitioning: Bool
+        if let outPoint = armedPlan?.plan.outPoint, let position {
+            // 淡入从计划的 out point 开始；位置已经越过就点亮，
+            // 一直到 `transitionCompleted` 事件把它收掉。
+            transitioning = lastReportedTransitioning || position >= outPoint - 0.05
+        } else {
+            // 没有计划（已取消 / 无缝）就别再亮着。
+            transitioning = lastReportedTransitioning && armedPlan != nil
+        }
+        guard transitioning != lastReportedTransitioning else { return }
+        lastReportedTransitioning = transitioning
+        host?.autoMixTransitioningChanged(transitioning)
     }
 
     // MARK: - Helpers
