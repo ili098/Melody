@@ -153,6 +153,13 @@ struct SettingsView: View {
 
             Section("外观") {
                 Toggle("动态封面", isOn: $settings.animatedArtwork)
+                #if os(iOS)
+                Picker("播放器背景", selection: $settings.playerBackgroundStyle) {
+                    ForEach(PlayerBackgroundStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                #endif
                 Picker("主题", selection: $settings.appearance) {
                     ForEach(AppAppearance.allCases) { appearance in
                         Text(appearance.displayName).tag(appearance)

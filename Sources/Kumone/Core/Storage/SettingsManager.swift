@@ -120,6 +120,7 @@ final class SettingsManager: ObservableObject {
     enum Keys {
         static let quality = "settings.audioQuality"
         static let appearance = "settings.appearance"
+        static let playerBackgroundStyle = "settings.playerBackgroundStyle"
         static let nowPlayingMode = "settings.nowPlayingMode"
         static let landscapeNowPlayingStyle = "settings.landscapeNowPlayingStyle"
         static let openAlbumOnArtworkClick = "settings.openAlbumOnArtworkClick"
@@ -226,6 +227,14 @@ final class SettingsManager: ObservableObject {
 
     @Published var appearance: AppAppearance {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Keys.appearance) }
+    }
+
+    @Published var playerBackgroundStyle: PlayerBackgroundStyle {
+        didSet {
+            UserDefaults.standard.set(
+                playerBackgroundStyle.rawValue, forKey: Keys.playerBackgroundStyle
+            )
+        }
     }
 
     @Published var nowPlayingMode: NowPlayingMode {
@@ -717,6 +726,8 @@ final class SettingsManager: ObservableObject {
         audioCacheSizeMB = normalizedAudioCacheSizeMB
         defaults.set(normalizedAudioCacheSizeMB, forKey: Keys.audioCacheSizeMB)
         appearance = defaults.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .auto
+        playerBackgroundStyle = defaults.string(forKey: Keys.playerBackgroundStyle)
+            .flatMap(PlayerBackgroundStyle.init) ?? .artworkGradient
         nowPlayingMode = defaults.string(forKey: Keys.nowPlayingMode).flatMap(NowPlayingMode.init) ?? .immersive
         landscapeNowPlayingStyle = defaults.string(forKey: Keys.landscapeNowPlayingStyle)
             .flatMap(LandscapeNowPlayingStyle.init) ?? .classic

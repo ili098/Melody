@@ -274,18 +274,27 @@ struct NowPlayingView: View {
 
     private var backdrop: some View {
         ZStack {
-            LinearGradient(
-                colors: [colors.primary, colors.secondary],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-            RadialGradient(
-                colors: [.white.opacity(0.12), .clear],
-                center: .topLeading, startRadius: 0, endRadius: 700
-            )
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.35)],
-                startPoint: .top, endPoint: .bottom
-            )
+            if settings.playerBackgroundStyle == .flowingLight {
+                NowPlayingFlowingLightBackground(
+                    colors: colors,
+                    songID: player.currentTrack?.id ?? 0,
+                    isPlaying: player.isPlaying
+                )
+                .animation(.easeInOut(duration: 0.8), value: colors)
+            } else {
+                LinearGradient(
+                    colors: [colors.primary, colors.secondary],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [.white.opacity(0.12), .clear],
+                    center: .topLeading, startRadius: 0, endRadius: 700
+                )
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.35)],
+                    startPoint: .top, endPoint: .bottom
+                )
+            }
         }
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.8), value: colors)
