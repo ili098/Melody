@@ -3418,6 +3418,10 @@ private struct ScrubberGlow: View {
                         radius: 3 + breathe)
                 .shadow(color: .white.opacity(0.35 + 0.15 * breathe),
                         radius: 8 + 4 * breathe)
+                // 大半径光晕：正常混合、不裁切，所以只会在上下形成柔和的
+                // 渐隐，不会再出现之前那种上下被切平的直边。
+                .shadow(color: .white.opacity(0.16 + 0.10 * breathe),
+                        radius: 14 + 6 * breathe)
         }
         .allowsHitTesting(false)
     }

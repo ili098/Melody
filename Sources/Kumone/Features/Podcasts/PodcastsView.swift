@@ -13,36 +13,37 @@ struct PodcastsView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        PodcastsHostRepresentable(onBack: { dismiss() })
-            // 整页铺满屏幕：状态栏、Home 指示条、底部标签栏后面都由
-            // 内嵌导航控制器自己的安全区处理。不 ignore 的话，SwiftUI
-            // 会在这些区域露出自己的底色，看起来就是上下两条白边。
-            .ignoresSafeArea()
-            .toolbar(.hidden, for: .navigationBar)
-    }
-}
-
-/// 一档播客（上游同款 `PodcastRadioViewController`），推入 SwiftUI 导航栈。
-/// 搜索结果等从外面打开时走这里。
-struct PodcastRadioScreen: View {
-    let radioID: Int
-    @State private var title = String(localized: "播客")
-
-    var body: some View {
-        PodcastRadioPageRepresentable(radioID: radioID, onTitleChange: { title = $0 })
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+        PodcastUIKitHost(
+            makeRoot: {
+                let controller = PodcastsViewController()
+                controller.onLoginRequired = { [weak controller] in
+                    controller?.presentLoginSheet()
+                }
+                return controller
+            },
+            onBack: { dismiss() }
+        )
+        // 整页铺满屏幕：状态栏、Home 指示条、底部标签栏后面都由
+        // 内嵌导航控制器自己的安全区处理。不 ignore 的话，SwiftUI
+        // 会在这些区域露出自己的底色，看起来就是上下两条白边。
+        .ignoresSafeArea()
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 
 /// 搜索等列表里的播客（带完整的 `PodcastRadio`，可以先显示名字）。
+/// 和播客主页同一套上游原生页面：自己的导航控制器、大标题、毛玻璃。
 struct PodcastDetailView: View {
     let radio: PodcastRadio
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        PodcastRadioPageRepresentable(radioID: radio.id, seed: radio)
-            .navigationTitle(radio.name)
-            .navigationBarTitleDisplayMode(.inline)
+        PodcastUIKitHost(
+            makeRoot: { PodcastRadioViewController(radioID: radio.id, seed: radio) },
+            onBack: { dismiss() }
+        )
+        .ignoresSafeArea()
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 
@@ -75,13 +76,14 @@ struct PodcastCard: View {
 
 // MARK: - UIKit hosting
 
-/// 播客主页的宿主：内嵌一条导航控制器，页面本身、推入的播客详情、
+/// 播客页的宿主：内嵌一条导航控制器，页面本身、推入的播客详情、
 /// 大标题与模糊导航栏全部是上游原生的那一套。
-private struct PodcastsHostRepresentable: UIViewControllerRepresentable {
+private struct PodcastUIKitHost: UIViewControllerRepresentable {
+    let makeRoot: () -> UIViewController
     let onBack: () -> Void
 
     func makeUIViewController(context: Context) -> PodcastsHostController {
-        let controller = PodcastsHostController()
+        let controller = PodcastsHostController(root: makeRoot())
         controller.onBack = onBack
         return controller
     }
@@ -97,11 +99,19 @@ private final class PodcastsHostController: UIViewController,
     var onBack: (() -> Void)?
 
     private let navigation = UINavigationController()
-    private let root = PodcastsViewController()
+    private let root: UIViewController
     private var edgeSwipe: UIPanGestureRecognizer?
     /// 这次边缘拖动是不是从最左侧开始的：是才允许接管，
     /// 否则列表的纵向滚动会被误判成返回。
     private var edgeSwipeArmed = false
+
+    init(root: UIViewController) {
+        self.root = root
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -121,7 +131,6 @@ private final class PodcastsHostController: UIViewController,
         ])
         navigation.didMove(toParent: self)
 
-        root.onLoginRequired = { [weak root] in root?.presentLoginSheet() }
         // SwiftUI 的导航栏在这页是隐藏的，返回按钮由这条系统导航栏提供。
         root.navigationItem.leftBarButtonItem = UIBarButtonItem(
             image: UIImage(systemName: "chevron.backward"),
@@ -200,34 +209,6 @@ private final class PodcastsHostController: UIViewController,
         default:
             break
         }
-    }
-}
-
-private struct PodcastRadioPageRepresentable: UIViewControllerRepresentable {
-    let radioID: Int
-    var seed: PodcastRadio?
-    var onTitleChange: ((String) -> Void)?
-
-    final class Coordinator {
-        var onTitleChange: ((String) -> Void)?
-
-        init(onTitleChange: ((String) -> Void)?) {
-            self.onTitleChange = onTitleChange
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(onTitleChange: onTitleChange) }
-
-    func makeUIViewController(context: Context) -> PodcastRadioViewController {
-        let controller = PodcastRadioViewController(radioID: radioID, seed: seed)
-        controller.onTitleChange = { [weak coordinator = context.coordinator] in
-            coordinator?.onTitleChange?($0)
-        }
-        return controller
-    }
-
-    func updateUIViewController(_ controller: PodcastRadioViewController, context: Context) {
-        context.coordinator.onTitleChange = onTitleChange
     }
 }
 #endif

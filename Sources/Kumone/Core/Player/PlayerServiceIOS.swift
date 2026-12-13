@@ -227,6 +227,10 @@ final class PlayerService: ObservableObject {
         return t.isFinite ? t : progress
     }
 
+    /// 当前是否由双 deck 混音引擎出声。歌词层要据此选择时间源：
+    /// 混音引擎的位置要从音频队列同步取，心跳里每拍读它会卡主线程。
+    var isAutoMixEngaged: Bool { usesAutoMixEngine }
+
     /// 真的在出声，而不只是「用户按了播放」。
     ///
     /// `isPlaying` 是意图：点播放就置 true，哪怕音频流还卡在
