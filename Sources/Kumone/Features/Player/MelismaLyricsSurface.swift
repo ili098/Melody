@@ -47,6 +47,10 @@ final class MelismaLyricsModel: ObservableObject {
     private var heavyDocument = false
     /// 当前装的 TTML 的轻量指纹。整份文档做深比较太贵，心跳里只比指纹。
     private var installedTTMLKey = ""
+    /// 渲染器里这份文档属于哪首歌。换歌时必须强制重装、并按目标进度定位，
+    /// 否则 `livePlaybackTime` 还停在上一首，新歌词会被装到旧时间轴上——
+    /// 表现就是「这首歌没歌词」或者整首错位。
+    private var installedTrackKey: String?
     /// 防重入：install 会同步布局+渲染，不能在自己的更新里再被调一次。
     private var isReloading = false
     /// 歌词页是否在前台。和 MeloX 的 active 一样：不可见时不跑帧循环。
@@ -325,6 +329,20 @@ final class MelismaLyricsModel: ObservableObject {
     /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
     private func push(_ player: PlayerService) {
         guard isActive else { return }
+        // 自愈：词已经发布、归属也对，但渲染器里一份文档都没有——说明
+        // 装载链路被跳过了（换歌 / 混音交接时 updateUIView 与订阅交错，
+        // 有概率整次 reload 被吞掉）。0.2 秒一拍的心跳里按播放器当前状态
+        // 强制补装，下一首不会一直空白到退出播放页再进来。
+        if player.lyrics?.isEmpty == false,
+           player.lyricsTrackID == player.currentTrack?.id,
+           lyricsView.document?.groups.isEmpty != false {
+            installedLyrics = nil
+            installedTTML = nil
+            installedTTMLKey = ""
+            installedTrackKey = nil
+            reload(player.lyrics, ttml: player.lyricTTML, duration: player.duration)
+            return
+        }
         // 控制栏可见期间持续记录视图高度；隐藏后冻结在最后值。
         // 渲染器拿它当焦点参考高度，视口变高焦点也钉在原像素上。
         if !chromeIsHidden {
@@ -410,6 +428,7 @@ final class MelismaLyricsModel: ObservableObject {
         installedTTML = nil
         installedTTMLKey = ""
         installedTTMLShift = 0
+        installedTrackKey = nil
         cascadeSeekPending = false
         installedDuration = -1
         lastPushedTime = -1
@@ -420,8 +439,8 @@ final class MelismaLyricsModel: ObservableObject {
 
     /// 歌词、时长或显示选项变化时才重建文档；其余时候只让时钟推进。
     ///
-    /// 结构对齐 MeloX：不 clear、不校验归属，直接 install 替换旧文档；
-    /// 只有「没有歌词」时才 clear。
+    /// 装载前先做归属校验：切歌/混音交接期间播放器会先撤词再发新词，
+    /// 任何一次 reload 拿到不属于当前这首歌的文档都只清不装。
     func reload(
         _ lyrics: ParsedLyrics?,
         ttml: TTMLPresentation? = nil,
@@ -430,6 +449,25 @@ final class MelismaLyricsModel: ObservableObject {
         guard !isReloading else { return }
         isReloading = true
         defer { isReloading = false }
+        // 所有权校验：只有播放器认定「这份歌词属于当前这首歌」才允许装载。
+        // 切歌是多个字段、跨异步的交接：currentTrack 先换，lyrics 要等匹配
+        // 器返回才落地。任何一次 reload 如果拿到上一首的旧文档，装进去就会
+        // 把新歌词定位到旧时间轴上——看起来就是「切过来没有歌词」。
+        let currentID = PlayerService.shared.currentTrack?.id
+        let owned = PlayerService.shared.lyricsTrackID == currentID
+        guard owned else {
+            installedLyrics = nil
+            installedTTML = nil
+            installedTTMLKey = ""
+            installedTTMLShift = 0
+            installedTrackKey = currentID.map(String.init)
+            installedDuration = duration
+            installedVerbatim = SettingsManager.shared.verbatimLyrics
+            installedTranslation = SettingsManager.shared.showLyricsTranslation
+            lyricsView.clear(time: 0, playing: false)
+            lyricsView.setNeedsLayout()
+            return
+        }
         let verbatim = SettingsManager.shared.verbatimLyrics
         let translation = SettingsManager.shared.showLyricsTranslation
         let rawTTMLKey = Self.ttmlKey(ttml)
@@ -442,7 +480,12 @@ final class MelismaLyricsModel: ObservableObject {
         // 文档是不是真的换了（不是显示选项变，而是歌词本体变了）。
         let rendererEmpty = lyricsView.document?.groups.isEmpty != false
         let hasLyrics = lyrics?.isEmpty == false || validTTML != nil
+        // 换歌一律强制重装：上一首的文档即使内容碰巧相同，时间轴也属于
+        // 另一首歌，必须按新歌的目标进度重新定位。
+        let trackKey = currentID.map(String.init) ?? ""
+        let trackChanged = trackKey != installedTrackKey
         guard (rendererEmpty && hasLyrics)
+            || trackChanged
             || lyrics != installedLyrics
             || rawTTMLKey != installedTTMLKey
             || abs(duration - installedDuration) > 0.5
@@ -461,11 +504,13 @@ final class MelismaLyricsModel: ObservableObject {
         installedDuration = duration
         installedVerbatim = verbatim
         installedTranslation = translation
+        installedTrackKey = trackKey
 
         // 文档时间 = 媒体时间 + 偏移。平台逐字歌词的偏移恒为 0。
         // NaN/inf 一律归零，渲染器内部把 Double 转 Int 时会直接 trap。
         let ttmlShift = validTTML?.shift ?? 0
-        let base: TimeInterval = wasEmpty
+        let fresh = trackChanged || wasEmpty
+        let base: TimeInterval = fresh
             ? PlayerService.shared.progress
             : PlayerService.shared.livePlaybackTime
         let rawTime = base + ttmlShift

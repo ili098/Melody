@@ -800,7 +800,7 @@ struct NowPlayingView: View {
         }
         .frame(width: contentWidth)
         .padding(.horizontal, horizontalPadding)
-        .animation(.easeInOut(duration: 0.22), value: showsImmersiveControls)
+        .animation(ImmersiveChromeMotion.spring, value: showsImmersiveControls)
         // 控制栏隐藏后，点歌词以外的空白处要连点两下才唤醒；
         // 用单点计数而不是 TapGesture(count: 2)，避免双击识别把
         // 歌词自己的单点跳转拖慢半秒。可见时手势照常挂着，
@@ -996,7 +996,7 @@ struct NowPlayingView: View {
         guard immersiveAutoHidesChrome else { return }
         lyricsScrollUpAccum = 0
         if !showsImmersiveControls {
-            withAnimation(.easeInOut(duration: 0.22)) { showsImmersiveControls = true }
+            withAnimation(ImmersiveChromeMotion.spring) { showsImmersiveControls = true }
         }
         immersiveActivity &+= 1
     }
@@ -1020,7 +1020,7 @@ struct NowPlayingView: View {
 
     private func hideImmersiveControls() {
         guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
-        withAnimation(.easeInOut(duration: 0.22)) { showsImmersiveControls = false }
+        withAnimation(ImmersiveChromeMotion.spring) { showsImmersiveControls = false }
     }
 
     /// 控制栏已经收起时，空白处的点击不立刻唤醒：第一下只记录，
@@ -2062,6 +2062,11 @@ private enum ImmersiveArtworkTransition {
     static let expandedMetadataOffset = -(
         compactArtworkDimension + compactHeaderSpacing
     )
+}
+
+/// 控制栏收放：弹簧起跳（MeloX 同款），不是平滑平移。
+private enum ImmersiveChromeMotion {
+    static let spring = Animation.spring(response: 0.38, dampingFraction: 0.72)
 }
 
 private enum ImmersiveArtworkFrame: Hashable {

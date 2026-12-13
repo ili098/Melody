@@ -219,12 +219,25 @@ final class PlayerService: ObservableObject {
         if usesAutoMixEngine {
             // 交接瞬间后端可能短暂 isLoaded=false；此时退回 AVPlayer 的时钟，
             // 不要退回 0.2 秒粗采样的 progress——那会让歌词整首停住。
-            if let t = autoMixBackend?.position { return t }
+            if let t = autoMixBackend?.position {
+                // 双 deck 引擎报的是「已经渲染」的位置，比耳朵听到的声音
+                // 提前一个输出延迟（蓝牙耳机尤其明显，0.2 秒以上）。
+                // 歌词读这个时钟，所以要把路由延迟扣掉，否则字跑在人声前。
+                return max(0, t - Self.audioOutputLatency)
+            }
             let t = engine.currentTime().seconds
             return t.isFinite ? t : progress
         }
         let t = engine.currentTime().seconds
         return t.isFinite ? t : progress
+    }
+
+    /// 当前音频路由的输出延迟（含 IO 缓冲）。引擎时钟比 audible 早这么多。
+    private static var audioOutputLatency: TimeInterval {
+        let session = AVAudioSession.sharedInstance()
+        let output = session.outputLatency.isFinite ? session.outputLatency : 0
+        let io = session.ioBufferDuration.isFinite ? session.ioBufferDuration : 0
+        return max(0, output + io)
     }
 
     /// 当前是否由双 deck 混音引擎出声。歌词层要据此选择时间源：
@@ -2386,6 +2399,14 @@ final class PlayerService: ObservableObject {
         itemStatusObservation = nil
         engine.replaceCurrentItem(with: nil)
         releaseCurrentPlaybackResources()
+        // 恢复流程换了 resolve 代数：本曲还在路上的歌词任务会因为代数
+        // 不匹配被整条丢弃，而恢复路径不会再启动一次——用户看到的就是
+        // 「切歌 / 混音过来偶尔没有歌词」。这里按新代数补一次。
+        lyricsTask?.cancel()
+        if lyrics?.isEmpty != false {
+            lyricsPhase = .loading
+            lyricsTask = Task { await loadLyrics(for: track, generation: recovery) }
+        }
         Task {
             if let lease = await acquireOfflineLease(for: track, generation: recovery, anyQuality: true) {
                 await playOfflineFile(lease, for: track, generation: recovery, resumeAt: position)
