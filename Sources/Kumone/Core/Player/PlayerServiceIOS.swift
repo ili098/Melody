@@ -1958,6 +1958,15 @@ final class PlayerService: ObservableObject {
         ttmlTask = Task { [weak self] in
             guard let document = try? await TTMLDecoder().decodeAsync(Data(raw.utf8)),
                   !document.groups.isEmpty else { return }
+            // 时间里有 NaN/inf 的文档宁可不用：渲染器布局会把它转 Int，
+            // 直接崩在歌词页。让它退回平台解析出来的那份。
+            guard document.groups.allSatisfy({ group in
+                group.main.range.start.isFinite
+                    && group.main.range.end.isFinite
+                    && group.main.words.allSatisfy {
+                        $0.range.start.isFinite && $0.range.end.isFinite
+                    }
+            }) else { return }
             guard !Task.isCancelled, let self else { return }
             guard generation == self.resolveGeneration,
                   self.currentTrack?.id == track.id,
@@ -1970,7 +1979,8 @@ final class PlayerService: ObservableObject {
             // 真正有偏移时仍按版本校验的结果平移。
             var shift: TimeInterval = 0
             if let checked = LyricMatching.verify(
-                baseline: baseline, candidate: TTMLProvider.parsed(from: merged)) {
+                baseline: baseline, candidate: TTMLProvider.parsed(from: merged)),
+               checked.shift.isFinite {
                 shift = checked.shift
             }
             self.lyricTTML = TTMLPresentation(document: merged, shift: shift)

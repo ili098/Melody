@@ -38,7 +38,14 @@ enum AppleMusicLyrics {
         var best: (ttml: String, document: LyricsDocument)?
         for text in candidates {
             guard let document = try? await TTMLDecoder().decodeAsync(Data(text.utf8)),
-                  !document.groups.isEmpty else { continue }
+                  !document.groups.isEmpty,
+                  document.groups.allSatisfy({ group in
+                      group.main.range.start.isFinite
+                          && group.main.range.end.isFinite
+                          && group.main.words.allSatisfy {
+                              $0.range.start.isFinite && $0.range.end.isFinite
+                          }
+                  }) else { continue }
             if best == nil || (!best!.document.isWordTimed && document.isWordTimed) {
                 best = (text, document)
             }

@@ -162,6 +162,7 @@ private enum FlowPalette {
     ]
 
     static func displayColors(_ grid: [SIMD3<Double>]) -> [SIMD3<Double>] {
+        guard grid.count == targetValues.count else { return grid }
         let source = grid.map(hsv)
         guard !source.isEmpty else { return grid }
         let anchor = source.max { vividness($0) < vividness($1) }
@@ -205,6 +206,9 @@ private enum FlowPalette {
     }
 
     private static func hsv(_ rgb: SIMD3<Double>) -> HSV {
+        guard rgb.x.isFinite, rgb.y.isFinite, rgb.z.isFinite else {
+            return HSV(h: 0, s: 0, v: 0)
+        }
         let maximum = max(rgb.x, max(rgb.y, rgb.z))
         let minimum = min(rgb.x, min(rgb.y, rgb.z))
         let delta = maximum - minimum
@@ -224,8 +228,9 @@ private enum FlowPalette {
     }
 
     private static func rgb(_ color: HSV) -> SIMD3<Double> {
-        let sector = color.h * 6
-        let index = Int(floor(sector)) % 6
+        guard color.h.isFinite, color.s.isFinite, color.v.isFinite else { return .zero }
+        let sector = min(max(color.h * 6, 0), 5.999999)
+        let index = Int(floor(sector))
         let fraction = sector - floor(sector)
         let p = color.v * (1 - color.s)
         let q = color.v * (1 - color.s * fraction)

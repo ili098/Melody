@@ -64,7 +64,7 @@ enum TTMLProvider {
         let origin = LyricOrigin(
             platform: nil,
             format: .ttml,
-            timeShiftMS: Int((shift * 1000).rounded()),
+            timeShiftMS: shift.isFinite ? Int((shift * 1000).rounded()) : 0,
             providerName: "AMLL TTML",
             wordTimed: document.isWordTimed)
         return Upgrade(document: document, shift: shift, origin: origin)

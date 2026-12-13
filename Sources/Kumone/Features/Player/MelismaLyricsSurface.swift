@@ -43,6 +43,7 @@ final class MelismaLyricsModel: ObservableObject {
     /// 上一次装载的是哪首歌。切歌时 currentTrack 与 lyrics 会各自发布一次，
     /// 两次都走 reload 会让同一份文档装两遍，旧图层叠在新图层下面就是鬼影。
     private var installedTrackKey: String?
+    private var installedAt = ContinuousClock.now
 
     /// 心跳。渲染器的时钟是「收到 playing:true 就自己按宿主时间外推」，
     /// 只在状态变化时喂采样还不够——AVPlayer 卡在缓冲、或者地址根本放不出来
@@ -330,7 +331,22 @@ final class MelismaLyricsModel: ObservableObject {
         let now = ContinuousClock.now
         // TTML 与基准版本整体差一个前奏时，文档时间 = 播放时间 + 偏移。
         // 平台逐字歌词的偏移恒为 0，这条路径和以前完全一致。
-        let time = player.livePlaybackTime + installedTTMLShift
+        var time = player.livePlaybackTime + installedTTMLShift
+        // 切歌后的第 1.5 秒不用 live：AVPlayer 的 currentTime 往往还停在
+        // 上一首（例如 3:40），拿它推文档会直接越过新歌词末尾，整首都是
+        // 空的，直到播完。这段时间用播放器目标进度（已被 startPlaying
+        // 重置为 0/恢复点）。
+        if now - installedAt < .seconds(1.5) {
+            time = player.progress + installedTTMLShift
+        }
+        // 兜底：live 仍可能长期卡在上一首的超大值。文档结束时间明显小于
+        // 当前时间、而目标进度还在文档内时，以目标进度为准，别整首空白。
+        if let duration = lyricsView.document?.duration, duration > 0,
+           time > duration + 0.5,
+           player.progress + installedTTMLShift <= duration {
+            time = player.progress + installedTTMLShift
+        }
+        if !time.isFinite { time = 0 }
         if abs(time - lastPushedTime) > 0.01 {
             lastPushedTime = time
             lastAdvanceAt = now
@@ -447,6 +463,20 @@ final class MelismaLyricsModel: ObservableObject {
 
         // 上一份文档是不是空的。切歌会先把歌词清成 nil，然后新歌词才到；
         // 那一刻 AVPlayer 往往还没换 item，livePlaybackTime 仍是上一首的
+        // 播放器/解码器给的任何一份非有限时间（NaN、inf）都会在渲染器
+        // 布局里转 Int 时直接 trap。TTML 只要有一行时间不合法就整份丢弃，
+        // 退回平台解析结果；时间本身再兜一次。
+        let ttml: TTMLPresentation? = ttml.flatMap { candidate in
+            let valid = candidate.document.groups.allSatisfy { group in
+                group.main.range.start.isFinite
+                    && group.main.range.end.isFinite
+                    && group.main.words.allSatisfy {
+                        $0.range.start.isFinite && $0.range.end.isFinite
+                    }
+            }
+            return valid ? candidate : nil
+        }
+
         // 位置——照它装载会把新歌词装到旧时间轴上（看起来像上一首没走）。
         let wasEmpty = installedLyrics == nil
         installedLyrics = lyrics
@@ -468,7 +498,8 @@ final class MelismaLyricsModel: ObservableObject {
             : PlayerService.shared.livePlaybackTime
         // 文档时间 = 媒体时间 + 偏移。平台逐字歌词的偏移恒为 0，
         // 这条路径和改动前完全一致。
-        let time = base + ttmlShift
+        let rawTime = base + ttmlShift
+        let time = rawTime.isFinite ? max(0, rawTime) : 0
         // 装文档时按真实播放状态喂，别因为「切歌后第一份歌词」就固定
         // 传 false：那会让渲染器停在暂停态，等下一次 0.2 秒心跳才动。
         let playing = PlayerService.shared.isAudiblyPlaying
@@ -514,6 +545,7 @@ final class MelismaLyricsModel: ObservableObject {
             time: time,
             playing: playing
         )
+        installedAt = .now
         if documentChanged {
             // 渲染器常驻后，install 不会自动触发布局：切歌时新歌词装进去了，
             // 但没排一次版就画不出来——表现为「切歌没有歌词，切到评论页再
