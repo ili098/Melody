@@ -1,27 +1,42 @@
 #if os(iOS)
 import SwiftUI
 
-/// 播客：上游同款的原生播客页面（`PodcastsViewController`），整页呈现。
+/// 播客：上游同款的原生播客页面（`PodcastsViewController`）。
 ///
-/// 入口在「我的」的「已下载」下面；页面自带导航栏，右上角「完成」收起。
+/// 入口在「我的」的「已下载」下面，用系统导航 push。导航栏交给 SwiftUI，
+/// 不再套一层 `UINavigationController`：那层自带的大标题栏会在页面顶部
+/// 压出一条白色横带，还会把左滑返回一起吃掉。
 struct PodcastsView: View {
-    @Environment(\.dismiss) private var dismiss
-    /// 从「我的」navigation push 进来时为 true：不再叠一层系统导航栏。
-    var pushed: Bool = false
+    @State private var route: PodcastRoute?
 
     var body: some View {
-        PodcastPagesRepresentable(onClose: { dismiss() }, pushed: pushed)
-            .toolbar(pushed ? .hidden : .visible, for: .navigationBar)
+        PodcastPagesRepresentable(onOpenRadio: { route = PodcastRoute(id: $0) })
+            .navigationTitle("播客")
+            .navigationBarTitleDisplayMode(.large)
+            .navigationDestination(item: $route) { route in
+                PodcastRadioScreen(radioID: route.id)
+            }
     }
 }
 
-/// 一档播客（上游同款 `PodcastRadioViewController`），用于在 SwiftUI 的
-/// 导航栈里 push（搜索结果的播客）。
+/// 一档播客（上游同款 `PodcastRadioViewController`），推入 SwiftUI 导航栈。
+struct PodcastRadioScreen: View {
+    let radioID: Int
+    @State private var title = String(localized: "播客")
+
+    var body: some View {
+        PodcastRadioPageRepresentable(radioID: radioID, onTitleChange: { title = $0 })
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// 搜索等列表里的播客（带完整的 `PodcastRadio`，可以先显示名字）。
 struct PodcastDetailView: View {
     let radio: PodcastRadio
 
     var body: some View {
-        PodcastRadioRepresentable(radio: radio)
+        PodcastRadioPageRepresentable(radioID: radio.id, seed: radio)
             .navigationTitle(radio.name)
             .navigationBarTitleDisplayMode(.inline)
     }
@@ -54,66 +69,67 @@ struct PodcastCard: View {
     }
 }
 
+private struct PodcastRoute: Identifiable, Hashable {
+    let id: Int
+}
+
 // MARK: - UIKit hosting
 
 private struct PodcastPagesRepresentable: UIViewControllerRepresentable {
-    let onClose: () -> Void
-    /// 从「我的」push 进来：用左上角返回，模态时才是右上角「完成」。
-    var pushed: Bool = false
+    let onOpenRadio: (Int) -> Void
 
     final class Coordinator {
-        var onClose: () -> Void
+        var onOpenRadio: (Int) -> Void
 
-        init(onClose: @escaping () -> Void) {
-            self.onClose = onClose
-        }
-
-        func close() {
-            onClose()
+        init(onOpenRadio: @escaping (Int) -> Void) {
+            self.onOpenRadio = onOpenRadio
         }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onClose: onClose) }
+    func makeCoordinator() -> Coordinator { Coordinator(onOpenRadio: onOpenRadio) }
 
-    func makeUIViewController(context: Context) -> UINavigationController {
-        let root = PodcastsViewController()
-        root.onLoginRequired = { [weak root] in root?.presentLoginSheet() }
-        if pushed {
-            root.navigationItem.leftBarButtonItem = UIBarButtonItem(
-                image: UIImage(systemName: "chevron.backward"),
-                primaryAction: UIAction { [weak coordinator = context.coordinator] _ in coordinator?.close() })
-        } else {
-            root.navigationItem.rightBarButtonItem = UIBarButtonItem(
-                systemItem: .done,
-                primaryAction: UIAction { [weak coordinator = context.coordinator] _ in coordinator?.close() })
+    func makeUIViewController(context: Context) -> PodcastsViewController {
+        let controller = PodcastsViewController()
+        controller.onLoginRequired = { [weak controller] in controller?.presentLoginSheet() }
+        controller.onOpenRadio = { [weak coordinator = context.coordinator] in
+            coordinator?.onOpenRadio($0)
         }
-        let navigation = UINavigationController(rootViewController: root)
-        navigation.navigationBar.prefersLargeTitles = true
-        // 不透明栏 + 页面底色：半透明栏压在封面图上时，状态栏下面会留出
-        // 一条和页面不同色的白边。
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithOpaqueBackground()
-        appearance.backgroundColor = .systemBackground
-        appearance.titleTextAttributes = [.foregroundColor: UIColor.label]
-        appearance.largeTitleTextAttributes = [.foregroundColor: UIColor.label]
-        navigation.navigationBar.standardAppearance = appearance
-        navigation.navigationBar.scrollEdgeAppearance = appearance
-        navigation.navigationBar.compactAppearance = appearance
-        return navigation
+        return controller
     }
 
-    func updateUIViewController(_ controller: UINavigationController, context: Context) {
-        context.coordinator.onClose = onClose
+    func updateUIViewController(_ controller: PodcastsViewController, context: Context) {
+        context.coordinator.onOpenRadio = onOpenRadio
+        controller.onOpenRadio = { [weak coordinator = context.coordinator] in
+            coordinator?.onOpenRadio($0)
+        }
     }
 }
 
-private struct PodcastRadioRepresentable: UIViewControllerRepresentable {
-    let radio: PodcastRadio
+private struct PodcastRadioPageRepresentable: UIViewControllerRepresentable {
+    let radioID: Int
+    var seed: PodcastRadio?
+    var onTitleChange: ((String) -> Void)?
 
-    func makeUIViewController(context: Context) -> PodcastRadioViewController {
-        PodcastRadioViewController(radioID: radio.id, seed: radio)
+    final class Coordinator {
+        var onTitleChange: ((String) -> Void)?
+
+        init(onTitleChange: ((String) -> Void)?) {
+            self.onTitleChange = onTitleChange
+        }
     }
 
-    func updateUIViewController(_ controller: PodcastRadioViewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(onTitleChange: onTitleChange) }
+
+    func makeUIViewController(context: Context) -> PodcastRadioViewController {
+        let controller = PodcastRadioViewController(radioID: radioID, seed: seed)
+        controller.onTitleChange = { [weak coordinator = context.coordinator] in
+            coordinator?.onTitleChange?($0)
+        }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: PodcastRadioViewController, context: Context) {
+        context.coordinator.onTitleChange = onTitleChange
+    }
 }
 #endif

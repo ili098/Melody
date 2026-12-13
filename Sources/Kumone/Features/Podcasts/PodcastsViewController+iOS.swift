@@ -33,6 +33,9 @@ final class PodcastsViewController: UIViewController, UICollectionViewDelegate {
     private var shelvesStateKey: String?
     /// Asks the host to show the sign-in sheet.
     var onLoginRequired: (() -> Void)?
+    /// 打开某一档播客。宿主用 SwiftUI 导航 push（这样左滑返回、导航栏
+    /// 都由系统统一管）；没设时退回自带的导航控制器。
+    var onOpenRadio: ((Int) -> Void)?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -279,7 +282,11 @@ final class PodcastsViewController: UIViewController, UICollectionViewDelegate {
     // MARK: Navigation
 
     private func openRadio(_ id: Int) {
-        navigationController?.pushViewController(PodcastRadioViewController(radioID: id), animated: true)
+        if let onOpenRadio {
+            onOpenRadio(id)
+        } else {
+            navigationController?.pushViewController(PodcastRadioViewController(radioID: id), animated: true)
+        }
     }
 }
 #endif

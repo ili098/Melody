@@ -43,6 +43,13 @@ final class MelismaLyricsModel: ObservableObject {
     private var heavyDocument = false
     /// 当前装的 TTML 的轻量指纹。整份文档做深比较太贵，心跳里只比指纹。
     private var installedTTMLKey = ""
+    /// 当前屏幕上的歌词属于哪首歌。切歌瞬间播放器已换新曲、`lyrics`
+    /// 还是上一首的，靠它决定这份词还能不能继续挂着。
+    private var installedTrackID: Int?
+    /// 切歌时已经把旧词淡出：等新歌的歌词到位再淡入。
+    private var lyricsFadedOut = false
+    /// 防止「淡出动画还没走完，新词已经装好」时，迟到的 clear 把新词擦掉。
+    private var fadeGeneration = 0
     /// 防重入：install 会同步布局+渲染，不能在自己的更新里再被调一次。
     private var isReloading = false
     /// 当前这份输入装不进渲染器（消毒不过）。同一份只试一次，见 reload。
@@ -422,6 +429,23 @@ final class MelismaLyricsModel: ObservableObject {
         guard !isReloading else { return }
         isReloading = true
         defer { isReloading = false }
+        let player = PlayerService.shared
+        // 切歌：旧词淡出、清空，等新歌自己的歌词回来再淡入。Apple Music
+        // 就是这个观感；也避免拿旧词配新歌时间轴，出现「逐字错乱几秒」。
+        if let trackID = player.currentTrack?.id {
+            if let installedTrackID, installedTrackID != trackID {
+                fadeOutAndClear()
+            }
+            installedTrackID = trackID
+            // 歌词归属还没切到这歌：这份（上一首的）词不能装。
+            guard player.lyricsTrackID == trackID else {
+                installedLyrics = nil
+                installedTTML = nil
+                installedTTMLKey = ""
+                installedDuration = -1
+                return
+            }
+        }
         let verbatim = SettingsManager.shared.verbatimLyrics
         let translation = SettingsManager.shared.showLyricsTranslation
         let rawTTMLKey = Self.ttmlKey(ttml)
@@ -528,6 +552,7 @@ final class MelismaLyricsModel: ObservableObject {
             time: time,
             playing: playing
         )
+        fadeInIfNeeded()
         // 新文档以安装时间为新锚点，避免沿用上一首的外推状态。
         playbackClock.reanchor(
             to: time, rate: playing ? 1 : 0, at: CACurrentMediaTime())
@@ -536,6 +561,40 @@ final class MelismaLyricsModel: ObservableObject {
             _ = lyricsView.synchronize(
                 time: time, playing: false, seek: true, motion: .immediate)
             _ = lyricsView.render(at: CACurrentMediaTime())
+        }
+    }
+
+    /// 切歌淡出：整块歌词视图淡到透明，动画结束后清空文档。
+    private func fadeOutAndClear() {
+        guard !lyricsFadedOut else { return }
+        lyricsFadedOut = true
+        fadeGeneration &+= 1
+        let generation = fadeGeneration
+        let player = PlayerService.shared
+        UIView.animate(
+            withDuration: 0.22, delay: 0,
+            options: [.curveEaseOut, .beginFromCurrentState]
+        ) {
+            self.lyricsView.alpha = 0
+        } completion: { _ in
+            // 新词如果在淡出途中就装好了，这次 clear 必须让路。
+            guard self.lyricsFadedOut, self.fadeGeneration == generation else { return }
+            let time = player.livePlaybackTime
+            self.lyricsView.clear(time: time.isFinite ? time : 0, playing: player.isPlaying)
+            self.lyricsView.setNeedsLayout()
+        }
+    }
+
+    /// 新词装好：从透明淡入。
+    private func fadeInIfNeeded() {
+        guard lyricsFadedOut else { return }
+        lyricsFadedOut = false
+        fadeGeneration &+= 1
+        UIView.animate(
+            withDuration: 0.32, delay: 0.04,
+            options: [.curveEaseIn, .beginFromCurrentState]
+        ) {
+            self.lyricsView.alpha = 1
         }
     }
 

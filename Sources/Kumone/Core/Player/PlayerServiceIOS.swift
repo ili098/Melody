@@ -2954,6 +2954,13 @@ extension PlayerService: AutoMixPlaybackHost {
 
     func autoMixTick(position: TimeInterval) {
         guard position.isFinite else { return }
+        // 和 AVPlayer 路径同一个 seek 落定窗口。拖动进度条 / 点歌词之后，
+        // 引擎在队列里还没吃进 seek，位置会先报回旧值——直接发布的话
+        // 进度条会弹回去，歌词还会把逐字倒带重扫一遍（一卡一卡的原因）。
+        if lastSeekAt.duration(to: .now) < .seconds(1.2),
+           abs(position - lastSeekTarget) > 1.5 {
+            return
+        }
         updateLyricsCursor(at: position)
         // 和 AVPlayer 路径同一个发布节奏（0.45 秒）。0.2 秒一次会让整棵
         // 播放页每拍重建一次，智能混音开着时歌词逐字就会明显掉帧。

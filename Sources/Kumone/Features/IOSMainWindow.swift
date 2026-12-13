@@ -339,10 +339,11 @@ public struct IOSMainWindow: View {
             }
 
             if !tabBar.isHidden(.search) {
-                Tab(value: .search, role: .search) {
+                // 普通 Tab，不用 `role: .search`：iOS 26 会把搜索角色拆成
+                // 底部栏外面单独一个圆钮，点开还自带系统搜索框，把页面自己的
+                // 搜索框顶掉。这里保持和其余 Tab 同一颗胶囊。
+                Tab("搜索", systemImage: "magnifyingglass", value: .search) {
                     tabStack(.search) { SearchView(query: "") }
-                } label: {
-                    Label("搜索", systemImage: "magnifyingglass")
                 }
             }
         }
@@ -797,7 +798,7 @@ struct IOSLibraryView: View {
                     Label("已下载", systemImage: "arrow.down.circle.fill")
                 }
                 NavigationLink {
-                    PodcastsView(pushed: true)
+                    PodcastsView()
                 } label: {
                     Label("播客", systemImage: "mic.fill")
                 }

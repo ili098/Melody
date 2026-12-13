@@ -764,7 +764,11 @@ final class AutoMixPlaybackBackend {
             return planned
         }
         let lead = settings.leadSeconds > 0 ? settings.leadSeconds : 6
-        let target = max(length - lead, 0)
+        // 计划往往是歌快放完才排上的：out point 不能落回已经播过的位置，
+        // 否则引擎等不到那一刻，歌放完就干停（看起来就是「总是混音失效」）。
+        let earliest = (position ?? 0) + 1.0
+        let target = max(earliest, max(length - lead, 0))
+        guard target < length - 0.5 else { return planned }
         switch planned.plan {
         case .crossfade(let fade, let outPoint, let inPoint):
             guard outPoint > target + 0.15 else { return planned }

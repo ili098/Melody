@@ -37,6 +37,10 @@ final class PodcastRadioViewController: UIViewController {
         super.init(nibName: nil, bundle: nil)
     }
 
+    /// 加载到标题后回调一次。宿主是 SwiftUI 导航时，标题由 SwiftUI 画，
+    /// 光靠 `navigationItem.title` 不会显示。
+    var onTitleChange: ((String) -> Void)?
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
@@ -138,7 +142,9 @@ final class PodcastRadioViewController: UIViewController {
 
     private func render() {
         let content = model.content
-        navigationItem.title = model.radio?.name ?? String(localized: "播客")
+        let title = model.radio?.name ?? String(localized: "播客")
+        navigationItem.title = title
+        onTitleChange?(title)
         renderHeader()
         let tracks = content.tracks
         let total = content.total ?? model.radio?.programCount ?? 0
