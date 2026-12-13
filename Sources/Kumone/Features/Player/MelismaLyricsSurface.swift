@@ -313,13 +313,10 @@ final class MelismaLyricsModel: ObservableObject {
     /// AVPlayer 的 `timeControlStatus` 有时已经报 .playing，声音却还没出来
     /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
     private func push(_ player: PlayerService) {
-        // 自愈：词已发布、归属也对，但渲染器里没有文档——说明任何一条
-        // 装载路径都没走到。这里必须读播放器当前这份词，不能重放
-        // `lastReloadInputs`：切歌时最后一次 reload 往往是「清空」的 nil，
-        // 照它重放会一直把空文档装回去，表现就是下一首已经在唱、歌词
-        // 永远空白，退出播放页再进来才好。
+        // 自愈：词已发布但渲染器里没有文档——说明任何一条装载路径都没
+        // 走到。像 MeloX 一样，这时不校验归属：宁可先把播放器手里这份
+        // 词装上去，也不能整首空白。新词到达后下一次 reload 会替换掉。
         if player.lyrics?.isEmpty == false,
-           player.lyricsTrackID == player.currentTrack?.id,
            lyricsView.document?.groups.isEmpty != false {
             installedLyrics = nil
             installedTTML = nil
@@ -329,7 +326,8 @@ final class MelismaLyricsModel: ObservableObject {
                 player.lyrics,
                 ttml: player.lyricTTML,
                 duration: player.duration,
-                force: true)
+                force: true,
+                ignoreOwnership: true)
             return
         }
         // 控制栏可见期间持续记录视图高度；隐藏后冻结在最后值。
@@ -419,7 +417,8 @@ final class MelismaLyricsModel: ObservableObject {
         _ lyrics: ParsedLyrics?,
         ttml: TTMLPresentation? = nil,
         duration: TimeInterval,
-        force: Bool = false
+        force: Bool = false,
+        ignoreOwnership: Bool = false
     ) {
         // 所有权校验：只有播放器认定「这份歌词属于当前这首歌」才允许装载。
         //
@@ -427,8 +426,11 @@ final class MelismaLyricsModel: ObservableObject {
         // 匹配器返回才落地。任何一次 reload 如果拿到的还是上一首的旧文档，
         // 装进去就会带一整段约一秒的入场动画——用户看到的就是「新歌词
         // 出来时上一首闪了一下」。不归属当前歌的歌词一律只清不装。
+        //
+        // ignoreOwnership 只给「渲染器空着」的自愈用：这时宁可先装一份，
+        // 也不能让屏幕整首空白（MeloX 本身就不做归属校验）。
         let currentID = PlayerService.shared.currentTrack?.id
-        let owned = PlayerService.shared.lyricsTrackID == currentID
+        let owned = ignoreOwnership || PlayerService.shared.lyricsTrackID == currentID
         guard owned else {
             installedLyrics = nil
             installedTTML = nil
