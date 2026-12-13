@@ -5,7 +5,6 @@ import SwiftUI
 enum PlayerBackgroundStyle: String, CaseIterable, Identifiable {
     case artworkGradient
     case flowingLight
-    case appleMusicBackdrop
 
     var id: String { rawValue }
 
@@ -13,7 +12,6 @@ enum PlayerBackgroundStyle: String, CaseIterable, Identifiable {
         switch self {
         case .artworkGradient: return String(localized: "封面渐变")
         case .flowingLight: return String(localized: "流动光影")
-        case .appleMusicBackdrop: return String(localized: "Apple Music 背景")
         }
     }
 }

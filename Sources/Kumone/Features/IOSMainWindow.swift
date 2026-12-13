@@ -343,10 +343,7 @@ public struct IOSMainWindow: View {
             }
 
             if !tabBar.isHidden(.search) {
-                // 和上游一致用搜索角色：iOS 26 把它固定在底栏右端，
-                // 下滑收起后仍保留左右两个圆钮（左边当前页、右边搜索）。
-                // 点进来仍是我们自己的 SearchView 和搜索框。
-                Tab("搜索", systemImage: "magnifyingglass", value: .search, role: .search) {
+                Tab("搜索", systemImage: "magnifyingglass", value: .search) {
                     tabStack(.search) { SearchView(query: "") }
                 }
             }
@@ -800,11 +797,6 @@ struct IOSLibraryView: View {
             Section {
                 NavigationLink(value: Destination.downloaded) {
                     Label("已下载", systemImage: "arrow.down.circle.fill")
-                }
-                NavigationLink {
-                    PodcastsView()
-                } label: {
-                    Label("播客", systemImage: "mic.fill")
                 }
             }
 

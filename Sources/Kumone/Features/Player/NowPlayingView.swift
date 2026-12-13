@@ -288,20 +288,6 @@ struct NowPlayingView: View {
                     showsVignette: settings.showBeatVignette
                 )
                 .animation(.easeInOut(duration: 0.8), value: colors)
-            case .appleMusicBackdrop:
-                #if os(iOS)
-                NowPlayingAppleMusicBackdrop(
-                    artwork: artworkImage,
-                    isPlaying: player.isPlaying,
-                    progress: player.progress,
-                    beatGrid: player.beatGrid
-                )
-                #else
-                LinearGradient(
-                    colors: [colors.primary, colors.secondary],
-                    startPoint: .topLeading, endPoint: .bottomTrailing
-                )
-                #endif
             case .artworkGradient:
                 LinearGradient(
                     colors: [colors.primary, colors.secondary],
@@ -821,9 +807,8 @@ struct NowPlayingView: View {
                     alignment: .top
                 )
                 .clipped()
-                // 高度收放用 MeloX 的 coreHide 曲线（0.34 秒）；三层位移
-                // 仍是它界面的 controlDuration 0.24 秒，各自带延迟。
-                .animation(.smooth(duration: 0.34), value: controlsCollapsed)
+                // 原来自己的动效：整条高度和三层一起淡入淡出，不分层错峰。
+                .animation(.easeInOut(duration: 0.24), value: controlsCollapsed)
         }
         .frame(width: contentWidth)
         .padding(.horizontal, horizontalPadding)
@@ -3525,9 +3510,6 @@ private struct ImmersiveChromeLayer: ViewModifier {
         content
             .offset(y: hidden ? hiddenOffset : 0)
             .opacity(hidden ? 0 : 1)
-            .animation(
-                .smooth(duration: 0.24).delay(hidden ? hideDelay : showDelay),
-                value: hidden
-            )
+            .animation(.easeInOut(duration: 0.24), value: hidden)
     }
 }
