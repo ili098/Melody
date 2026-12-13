@@ -36,6 +36,10 @@ struct PodcastRadioScreen: View {
 
     var body: some View {
         PodcastRadioPageRepresentable(radioID: radioID, onTitleChange: { title = $0 })
+            // 和播客主页一样全屏：页面铺到状态栏 / 标签栏后面，
+            // 上下不再露出底色横带。
+            .ignoresSafeArea()
+            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
     }
@@ -50,6 +54,8 @@ struct PodcastDetailView: View {
         PodcastRadioPageRepresentable(
             radioID: radio.id, seed: radio,
             onTitleChange: { title = $0 })
+            .ignoresSafeArea()
+            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
     }
@@ -128,6 +134,12 @@ private struct PodcastRadioPageRepresentable: UIViewControllerRepresentable {
         controller.onTitleChange = { [weak coordinator = context.coordinator] in
             coordinator?.onTitleChange?($0)
         }
+        // 全屏后系统栏叠在内容上：给滚动的头部/节目列表让出内联导航栏
+        // 与标签栏的高度。
+        controller.loadViewIfNeeded()
+        controller.view.backgroundColor = .systemBackground
+        controller.additionalSafeAreaInsets = UIEdgeInsets(
+            top: 60, left: 0, bottom: 88, right: 0)
         return controller
     }
 
