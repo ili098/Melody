@@ -277,7 +277,8 @@ struct NowPlayingView: View {
 
     private var backdrop: some View {
         ZStack {
-            if settings.playerBackgroundStyle == .flowingLight {
+            switch settings.playerBackgroundStyle {
+            case .flowingLight:
                 NowPlayingFlowingLightBackground(
                     colors: colors,
                     songID: player.currentTrack?.id ?? 0,
@@ -287,7 +288,21 @@ struct NowPlayingView: View {
                     showsVignette: settings.showBeatVignette
                 )
                 .animation(.easeInOut(duration: 0.8), value: colors)
-            } else {
+            case .appleMusicBackdrop:
+                #if os(iOS)
+                NowPlayingAppleMusicBackdrop(
+                    artwork: artworkImage,
+                    isPlaying: player.isPlaying,
+                    progress: player.progress,
+                    beatGrid: player.beatGrid
+                )
+                #else
+                LinearGradient(
+                    colors: [colors.primary, colors.secondary],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                )
+                #endif
+            case .artworkGradient:
                 LinearGradient(
                     colors: [colors.primary, colors.secondary],
                     startPoint: .topLeading, endPoint: .bottomTrailing
