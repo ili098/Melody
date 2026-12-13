@@ -31,6 +31,19 @@ enum ArtworkPalette {
         return colors
     }
 
+    /// 取色要先把整张封面解成 10×10 位图，这一步在主线程上会卡一帧。
+    /// 放到后台线程算，结果再回主线程写缓存。
+    @MainActor
+    static func extractAsync(from image: PlatformImage, cacheKey: String) async -> ArtworkColors {
+        if let cached = cache[cacheKey] { return cached }
+        let colors = await Task.detached(priority: .userInitiated) {
+            compute(from: image)
+        }.value
+        if cache.count > 200 { cache.removeAll() }
+        cache[cacheKey] = colors
+        return colors
+    }
+
     private static func compute(from image: PlatformImage) -> ArtworkColors {
         guard let cgImage = image.cgImageRef else { return .fallback }
         let size = 10

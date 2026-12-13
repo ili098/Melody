@@ -87,8 +87,9 @@ final class NowPlayingArtworkStore: ObservableObject {
         loadTask = Task { [weak self] in
             let image = await imageLoader(request.imageURL) { [weak self] preview in
                 guard !Task.isCancelled, let self, self.request == request else { return }
+                // 预览先上屏；取色等完整图回来后在后台算（预览回调不是
+                // async，不能在这里 await）。
                 self.artwork = preview
-                self.colors = ArtworkPalette.extract(from: preview, cacheKey: request.artworkURL)
             }
             guard !Task.isCancelled,
                   let self,
@@ -99,7 +100,8 @@ final class NowPlayingArtworkStore: ObservableObject {
             self.loadTask = nil
             guard let image else { return }
             self.artwork = image
-            self.colors = ArtworkPalette.extract(from: image, cacheKey: request.artworkURL)
+            self.colors = await ArtworkPalette.extractAsync(
+                from: image, cacheKey: request.artworkURL)
         }
     }
 
