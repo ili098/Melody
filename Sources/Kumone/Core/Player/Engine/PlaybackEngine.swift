@@ -4292,6 +4292,14 @@ final class PlaybackEngine: @unchecked Sendable {
         } else if !state.streamStalled {
             // Underrun: playback outran the network.
             state.streamStalled = true
+            // 把节点停在这一帧，别让它空转渲染静音。
+            //
+            // 节点空转时 `playerTime` 照样按帧前进，这段静音会被永久记进
+            // 播放位置；接下来排进去的音频明明还停在原来的媒体位置，时钟
+            // 却已经往前跳了这么多——整首越听越偏，而后续已下载好的文件曲
+            // 不会 underrun，所以只在「第一次播放、还在边下边播」的歌上出现。
+            // pause 保留节点的采样位置，下一块数据到达时 play 从原处继续。
+            state.player.pause()
             eventContinuation.yield(.streamStalled(deck))
         }
     }
