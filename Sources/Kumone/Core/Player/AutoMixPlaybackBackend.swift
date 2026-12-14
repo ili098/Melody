@@ -219,6 +219,20 @@ final class AutoMixPlaybackBackend {
     /// The `.part` mirror the current stream is writing, wherever the song
     /// cache setting put it when the stream began (#241).
     private var streamingPartURL: URL? { didSet { publishFilesInUse() } }
+    /// 当前这一路流是从哪个地址拉起来的。拖动进度条要精确落点时，靠它
+    /// 把整首文件下到本地（见 `seekStream`）。
+    private var currentRemote: URL?
+    /// 流上的拖动正在等整首文件：下载中，或者刚落盘、引擎还没报出位置。
+    /// 这期间 `position` 报的是目标值——手上那一路已经停住，宿主的进度条
+    /// 停在用户拖到的地方，而不是弹回旧位置。
+    private(set) var isPreparingStreamSeek = false
+    private var streamSeekTarget: TimeInterval?
+    private var streamSeekTask: Task<Void, Never>?
+    /// 整首文件的下载从什么时候开始等。等太久就作废这次拖动，别让听众
+    /// 一直听着空白。
+    private var streamSeekStartedAt: ContinuousClock.Instant?
+    /// 文件装载后等引擎报出目标位置的期限（暂停时不设，等恢复播放）。
+    private var streamSeekLandingDeadline: ContinuousClock.Instant?
     private(set) var currentAnalysis: TrackAnalysis?
     private var currentLyricTiming: TransitionPlanner.PlanContext.LyricTiming?
     private var loadGeneration = 0
@@ -358,6 +372,7 @@ final class AutoMixPlaybackBackend {
             let partURL = source.key.map { EngineAudioCache.shared.partFileURL(for: $0) }
                 ?? EngineAudioCache.shared.trialPartFileURL(trackID: track.id)
             streamingPartURL = partURL
+            currentRemote = remote
             // Buffering until the first decoded chunk lands (`streamResumed`).
             host?.autoMixBufferingChanged(true)
             engine.startStreaming(from: remote, formatHint: source.key?.fileExtension
@@ -435,6 +450,13 @@ final class AutoMixPlaybackBackend {
         currentDurationHint = nil
         currentLocalURL = nil
         streamingPartURL = nil
+        currentRemote = nil
+        streamSeekTask?.cancel()
+        streamSeekTask = nil
+        isPreparingStreamSeek = false
+        streamSeekTarget = nil
+        streamSeekStartedAt = nil
+        streamSeekLandingDeadline = nil
         currentAnalysis = nil
         currentLyricTiming = nil
         deckFiles.removeAll()
@@ -460,6 +482,8 @@ final class AutoMixPlaybackBackend {
 
     var position: TimeInterval? {
         guard isLoaded else { return nil }
+        // 流上的拖动在等整首文件：手上的流已经停住，报用户拖到的目标。
+        if isPreparingStreamSeek, let target = streamSeekTarget { return target }
         let t = engine.position(of: activeDeck)
         return t.isFinite ? t : nil
     }
@@ -499,6 +523,9 @@ final class AutoMixPlaybackBackend {
     func resume(from position: TimeInterval) {
         playWanted = true
         guard isLoaded else { return }
+        // 流上的拖动还没落定：只记下播放意图。手上那一路是停住的，
+        // 现在恢复会在旧位置出声、和目标位置的进度条对不上。
+        if isPreparingStreamSeek { return }
         if needsRecue {
             needsRecue = false
             // A stream re-cues itself from its transfer; seeking one would
@@ -519,6 +546,10 @@ final class AutoMixPlaybackBackend {
     /// point the seek jumped past instead of firing it on the spot.
     func seek(to seconds: TimeInterval) {
         guard isLoaded else { return }
+        guard hasLocalFile else {
+            seekStream(to: seconds)
+            return
+        }
         // Past the midpoint the cancel completes the hand-over at once (and
         // reports `.transitionCompleted`); before it, the idle deck keeps its
         // file and is re-armed below.
@@ -526,6 +557,107 @@ final class AutoMixPlaybackBackend {
         if wasArmed { disarm() }
         engine.seek(deck: activeDeck, to: seconds)
         if wasArmed { armIfReady() }
+    }
+
+    /// 流上的拖动不按「秒数 × 平均码率」估字节偏移。
+    ///
+    /// FLAC 是变长帧，`ProgressiveLoader` 只能拿平均码率把秒数换算成字节，
+    /// 落点和真实位置能差出几秒；时钟却从请求的目标开始走——于是「起播
+    /// 几秒后拖一下，从此人声和歌词各跑各的」。这里改成：停住手上的流，
+    /// 把整首下到本地，再按文件精确 seek。等一次下载，但这首歌之后一直是
+    /// 文件播放，后续拖动都准。
+    private func seekStream(to seconds: TimeInterval) {
+        guard let key = currentKey, let remote = currentRemote else {
+            // 试听片段没有完整文件可下，只能沿用估算式的流内 seek。
+            engine.seek(deck: activeDeck, to: seconds)
+            return
+        }
+        let target = max(0, seconds)
+        streamSeekTarget = target
+        // 已经在下了：落点跟着最新的目标，不重开一次传输。
+        if streamSeekTask != nil { return }
+        if armedPlan != nil { disarm() }
+        // 镜像已经落盘（或缓存命中）：直接按文件跳，不用再下载。
+        if let local = currentLocalURL {
+            isPreparingStreamSeek = true
+            reloadCurrentAsFile(local, target: target)
+            return
+        }
+        // 下载期间没有可信的位置：停住这一路，宿主的进度条由 `position`
+        // 按住目标值；文件落定后从这里接着放。
+        if !isPaused {
+            engine.pause()
+            isPaused = true
+        }
+        isPreparingStreamSeek = true
+        streamSeekStartedAt = .now
+        host?.autoMixBufferingChanged(true)
+        PlaybackJournal.note(String(
+            format: "stream seek: fetching whole file id=%d for exact landing at %.3f",
+            key.trackID, target))
+        let generation = loadGeneration
+        let trackID = currentTrack?.id
+        streamSeekTask = Task { [weak self] in
+            var landed: URL?
+            do {
+                landed = try await EngineAudioCache.shared.download(from: remote, key: key)
+            } catch {
+                PlaybackJournal.note("stream seek: download failed "
+                                     + error.localizedDescription)
+            }
+            guard let self, generation == self.loadGeneration,
+                  self.currentTrack?.id == trackID else { return }
+            self.streamSeekTask = nil
+            self.streamSeekStartedAt = nil
+            let landing = self.streamSeekTarget ?? target
+            guard let url = landed else { return self.abandonStreamSeek() }
+            self.reloadCurrentAsFile(url, target: landing)
+        }
+    }
+
+    /// 用整首文件替换当前这一路流，落在 `target`。
+    private func reloadCurrentAsFile(_ url: URL, target: TimeInterval) {
+        guard isLoaded else { return abandonStreamSeek() }
+        let settings = settingsProvider()
+        let duration: TimeInterval
+        do {
+            duration = try engine.loadFile(at: url, on: activeDeck,
+                                           trimDB: trimDB(for: currentAnalysis, settings: settings),
+                                           peakDBFS: currentAnalysis?.peakDBFS)
+        } catch {
+            Self.log.error("stream seek: file would not load \(url.lastPathComponent, privacy: .public)")
+            return abandonStreamSeek()
+        }
+        hasLocalFile = true
+        currentLocalURL = url
+        streamingPartURL = nil
+        deckFiles[activeDeck] = url
+        isPaused = false
+        let start = duration > 0.5 ? min(max(0, target), duration - 0.5) : 0
+        // 暂停时不设期限：等下一位听众按播放，引擎自然会报出目标位置。
+        streamSeekLandingDeadline = playWanted ? ContinuousClock.now + .seconds(3) : nil
+        if playWanted { engine.play(deck: activeDeck, from: start) }
+        host?.autoMixBufferingChanged(false)
+        host?.autoMixCurrentFileDidLand(url)
+        ensureCurrentAnalysis()
+        schedulePrefetch()
+        armIfReady()
+    }
+
+    /// 下载或装载失败：这次拖动作废。恢复原来的流，时钟从真实位置继续。
+    private func abandonStreamSeek() {
+        streamSeekTask?.cancel()
+        streamSeekTask = nil
+        isPreparingStreamSeek = false
+        streamSeekTarget = nil
+        streamSeekStartedAt = nil
+        streamSeekLandingDeadline = nil
+        host?.autoMixBufferingChanged(false)
+        guard isLoaded else { return }
+        if playWanted {
+            isPaused = false
+            engine.resume()
+        }
     }
 
     /// Repeat-one: start the current file over in place. False for a stream,
@@ -959,6 +1091,33 @@ final class AutoMixPlaybackBackend {
     }
 
     private func tick() {
+        // 流上的拖动还没落定：时钟就停在目标上，等文件真的开始播再交还。
+        // 这期间不参与发光/预装判定——手上的流是停住的，位置不是真的。
+        if isPreparingStreamSeek, isLoaded, let target = streamSeekTarget {
+            if streamSeekTask != nil {
+                // 等太久（网络太慢/断了）就作废这次拖动：恢复原来那一路，
+                // 不要让听众一直停在空白里。
+                if let started = streamSeekStartedAt,
+                   started.duration(to: .now) > .seconds(15) {
+                    abandonStreamSeek()
+                } else {
+                    host?.autoMixTick(position: target)
+                    return
+                }
+            } else {
+                let raw = engine.position(of: activeDeck)
+                let landed = raw.isFinite && abs(raw - target) < 1.5
+                let timedOut = playWanted
+                    && (streamSeekLandingDeadline.map { $0 < ContinuousClock.now } ?? false)
+                guard landed || timedOut else {
+                    host?.autoMixTick(position: target)
+                    return
+                }
+                isPreparingStreamSeek = false
+                streamSeekTarget = nil
+                streamSeekLandingDeadline = nil
+            }
+        }
         // 只取一次位置：发光状态、宿主时钟、预装判定都用它。
         let position = self.position
         updateTransitionGlow(position: position)
