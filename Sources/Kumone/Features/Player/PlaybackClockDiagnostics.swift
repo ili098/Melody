@@ -29,13 +29,44 @@ final class PlaybackClockDiagnostics: ObservableObject {
 
     @Published private(set) var lyrics = LyricsSample()
 
+    struct LogEntry {
+        var at: Date
+        var live: TimeInterval
+        var raw: TimeInterval?
+        var renderer: TimeInterval
+        var fed: TimeInterval
+        var focus: Int
+        var expected: Int
+        var groups: Int
+    }
+
+    /// 最近约两分钟的时钟采样（5Hz）。用户往往在跑偏之后才点复制，
+    /// 所以按秒下采样 + 保留所有异常点，看趋势就能定位是哪一层在漂。
+    private var history: [LogEntry] = []
+    private var lastLogAt = Date.distantPast
+
     func note(fed: TimeInterval, renderer: TimeInterval, shift: TimeInterval,
               focus: Int, playing: Set<Int>, highlighted: Set<Int>,
               groups: Int, following: Bool) {
+        let now = Date()
         lyrics = LyricsSample(
             fed: fed, renderer: renderer, shift: shift, focus: focus,
             playing: playing.sorted(), highlighted: highlighted.sorted(),
-            groups: groups, following: following, at: Date())
+            groups: groups, following: following, at: now)
+        guard now.timeIntervalSince(lastLogAt) >= 0.2 else { return }
+        lastLogAt = now
+        let player = PlayerService.shared
+        let lines = player.lyrics?.lines ?? []
+        var expected = -1
+        for (index, line) in lines.enumerated() {
+            if line.time <= fed + 0.001 { expected = index } else { break }
+        }
+        history.append(LogEntry(
+            at: now, live: player.livePlaybackTime,
+            raw: player.autoMixDebugSnapshot?.raw,
+            renderer: renderer, fed: fed,
+            focus: focus, expected: expected, groups: groups))
+        if history.count > 600 { history.removeFirst(history.count - 600) }
     }
 
     /// 生成可粘贴的报告。所有字段都带真实数字，不省略。
@@ -78,12 +109,38 @@ final class PlaybackClockDiagnostics: ObservableObject {
         rows.append("displayedLine: \(lineText(sample.focus))")
         rows.append("expectedLine@live: \(lineText(expectedIndex(at: live + sample.shift)))")
         rows.append("delta(renderer-live)=\(f(sample.renderer - live - sample.shift))")
+        // 历史采样：按秒下采样，保留所有「Δ 超过 0.4 秒」或「高亮行和应该
+        // 高亮的行不一致」的异常点。跑偏之后再点复制也能从趋势里看出来。
+        rows.append("--- history (\(history.count) samples) ---")
+        var kept = 0
+        var lastKeptAt = Date.distantPast
+        var maxDelta: TimeInterval = 0
+        var mismatches = 0
+        for entry in history {
+            let delta = entry.renderer - entry.live
+            maxDelta = max(maxDelta, abs(delta))
+            let mismatch = entry.expected >= 0 && entry.focus != entry.expected
+            if mismatch { mismatches += 1 }
+            let outlier = abs(delta) > 0.4 || mismatch
+            guard outlier || entry.at.timeIntervalSince(lastKeptAt) >= 1 else { continue }
+            lastKeptAt = entry.at
+            kept += 1
+            guard kept <= 240 else { continue }
+            rows.append("\(Self.clock(entry.at)) live=\(f(entry.live)) raw=\(entry.raw.map(f) ?? "-") rend=\(f(entry.renderer)) d=\(f(delta)) f=\(entry.focus) exp=\(entry.expected) n=\(entry.groups)")
+        }
+        rows.append("summary max|d|=\(f(maxDelta)) mismatched=\(mismatches)/\(history.count)")
         return rows.joined(separator: "\n")
     }
 
     static func fmt(_ value: TimeInterval) -> String {
         guard value.isFinite else { return "nan" }
         return String(format: "%.3f", value)
+    }
+
+    static func clock(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.S"
+        return formatter.string(from: date)
     }
 
     private static func stamp(_ date: Date) -> String {
