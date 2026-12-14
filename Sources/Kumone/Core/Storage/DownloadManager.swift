@@ -544,6 +544,38 @@ final class DownloadManager: ObservableObject {
         await deleteLocalAudio(trackIDs: [trackID])
     }
 
+    /// 把已下载的音频复制到临时目录，按「歌手 - 歌名」命名，供分享面板
+    /// 导出（存到「文件」、发给别的 App 等）。
+    ///
+    /// 文件本身跟音源无关：LX 下的和官方下的都走同一份离线库。复制而不是
+    /// 直接分享库里的文件，是因为离线库用内容哈希命名，导出时必须是能认
+    /// 出来的歌名；同一个文件同时被播放租约占用时也不会互相影响。
+    func exportFiles(trackIDs: [Int]) async -> [URL] {
+        guard let scope = accountScope, !trackIDs.isEmpty else { return [] }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("KumoneExport-\(UUID().uuidString)", isDirectory: true)
+        guard (try? FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true)) != nil else { return [] }
+        var urls: [URL] = []
+        for id in trackIDs {
+            guard let track = downloadedTracks.first(where: { $0.id == id })?.track else { continue }
+            guard let lease = try? await OfflineStore.shared.acquire(
+                accountScope: scope, trackID: id,
+                preferredQuality: SettingsManager.shared.effectiveDownloadQuality.rawValue,
+                allowLowerQuality: true) else { continue }
+            let ext = lease.url.pathExtension.isEmpty ? "mp3" : lease.url.pathExtension
+            let base = "\(track.artistNames) - \(track.name)"
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: ":", with: "_")
+            let target = directory.appendingPathComponent("\(base).\(ext)")
+            if (try? FileManager.default.copyItem(at: lease.url, to: target)) != nil {
+                urls.append(target)
+            }
+            try? await OfflineStore.shared.release(lease)
+        }
+        return urls
+    }
+
     @discardableResult
     func deleteLocalAudio(trackIDs: Set<Int>) async -> Bool {
         guard !trackIDs.isEmpty else { return true }

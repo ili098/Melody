@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// A music-library page, using the same rows and layout as Recents and Cloud.
 /// Only explicitly retained downloads belong here; automatic caches stay private.
@@ -13,6 +16,9 @@ struct DownloadedMusicView: View {
     @State private var pendingRemoval: Set<Int> = []
     @State private var removalScope: String?
     @State private var isRemoving = false
+    @State private var isExporting = false
+    @State private var exportURLs: [URL] = []
+    @State private var showsExport = false
 
     private var collection: DownloadCollection? { downloads.collections.first { $0.id == collectionID } }
     private var tracks: [Track] { downloads.downloadedSongs(in: collectionID) }
@@ -77,6 +83,27 @@ struct DownloadedMusicView: View {
             Button("移除下载", role: .destructive) { removeSelection() }
             Button("取消", role: .cancel) {}
         } message: { Text("歌曲仍会保留在歌单中。") }
+        .sheet(isPresented: $showsExport) {
+            DownloadExportSheet(urls: exportURLs)
+        }
+    }
+
+    /// 导出所选的已下载歌曲：复制到临时目录、按「歌手 - 歌名」命名，
+    /// 再交给系统分享面板。
+    private func exportSelection() {
+        let ids = Array(selectedIDs)
+        guard !ids.isEmpty, !isExporting else { return }
+        isExporting = true
+        Task {
+            let urls = await downloads.exportFiles(trackIDs: ids)
+            isExporting = false
+            guard !urls.isEmpty else {
+                ToastCenter.shared.show(String(localized: "没有可导出的文件"))
+                return
+            }
+            exportURLs = urls
+            showsExport = true
+        }
     }
 
     private func selectionHeader(tracks: [Track]) -> some View {
@@ -93,6 +120,9 @@ struct DownloadedMusicView: View {
             }
             .keyboardShortcut("a", modifiers: .command)
             .accessibilityIdentifier("select-all-downloads")
+            Button("导出") { exportSelection() }
+                .disabled(selectedIDs.isEmpty || isExporting)
+                .accessibilityIdentifier("export-selected-downloads")
             Button("移除下载", role: .destructive) {
                 pendingRemoval = selectedIDs.intersection(ids)
                 removalScope = downloads.accountScope
@@ -405,7 +435,7 @@ struct TrackDownloadActions: View {
     private func enqueue() {
         guard account.isLoggedIn else { openLogin(); return }
         MeteredDownloadCenter.shared.request(bulk: false, count: 1, network: downloads.network) { metered in
-            Task { await downloads.enqueue(track: track, quality: settings.audioQuality.rawValue, allowsMetered: metered) }
+            Task { await downloads.enqueue(track: track, quality: settings.effectiveDownloadQuality.rawValue, allowsMetered: metered) }
         }
     }
 }
@@ -541,7 +571,7 @@ struct DownloadCollectionButton: View {
                 await downloads.resumeCollection(owner, allowsMetered: metered)
                 guard downloads.accountScope == scope else { return }
                 await downloads.enqueue(tracks: tracks, owner: owner, name: name,
-                                        quality: settings.audioQuality.rawValue, allowsMetered: metered)
+                                        quality: settings.effectiveDownloadQuality.rawValue, allowsMetered: metered)
             }
         }
     }
@@ -567,3 +597,22 @@ struct DownloadCollectionButton: View {
         }
     }
 }
+
+#if os(iOS)
+/// 系统分享面板：把导出的音频文件存到「文件」或发到别的 App。
+struct DownloadExportSheet: UIViewControllerRepresentable {
+    let urls: [URL]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: urls, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+#else
+/// macOS 走「另存为」面板，这里不提供分享面板。
+struct DownloadExportSheet: View {
+    let urls: [URL]
+    var body: some View { EmptyView() }
+}
+#endif

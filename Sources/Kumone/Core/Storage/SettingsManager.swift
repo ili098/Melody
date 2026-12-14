@@ -119,6 +119,7 @@ final class SettingsManager: ObservableObject {
     /// the key the same way.
     enum Keys {
         static let quality = "settings.audioQuality"
+        static let downloadQuality = "settings.downloadQuality"
         static let appearance = "settings.appearance"
         static let playerBackgroundStyle = "settings.playerBackgroundStyle"
         static let showBeatVignette = "settings.showBeatVignette"
@@ -184,6 +185,20 @@ final class SettingsManager: ObservableObject {
     @Published var audioQuality: AudioQuality {
         didSet { UserDefaults.standard.set(audioQuality.rawValue, forKey: Keys.quality) }
     }
+
+    /// 下载音质。nil = 跟随播放音质（默认）。
+    ///
+    /// 下载和播放走同一条音源链（先 LX 脚本、拿不到才官方），所以这里只
+    /// 决定向链上下发的档位；LX 按 `LxPlaybackService.lxQuality(from:)` 折算，
+    /// 高解析这类脚本给不了的档位会由取链层自然回退。
+    @Published var downloadQuality: AudioQuality? {
+        didSet {
+            UserDefaults.standard.set(downloadQuality?.rawValue, forKey: Keys.downloadQuality)
+        }
+    }
+
+    /// 下载实际使用的档位。
+    var effectiveDownloadQuality: AudioQuality { downloadQuality ?? audioQuality }
 
     static let audioCacheSizeRangeMB = 100...10_000
     static let audioCacheSizeStepMB = 100
@@ -727,6 +742,8 @@ final class SettingsManager: ObservableObject {
     private init() {
         let defaults = UserDefaults.standard
         audioQuality = defaults.string(forKey: Keys.quality).flatMap(AudioQuality.init) ?? .exhigh
+        // 没有存过（或存的是空）就跟随播放音质。
+        downloadQuality = defaults.string(forKey: Keys.downloadQuality).flatMap(AudioQuality.init)
         // 音频文件缓存默认关闭。
         //
         // 它会整段保存播放过的音频，出过的问题都很难查：半截文件被当成
