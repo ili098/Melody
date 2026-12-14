@@ -11,6 +11,7 @@ final class SearchViewModel: ObservableObject {
         case artists = "歌手"
         case albums = "专辑"
         case playlists = "歌单"
+        case podcasts = "播客"
 
         var id: String { rawValue }
     }
@@ -23,6 +24,7 @@ final class SearchViewModel: ObservableObject {
     @Published var artists: [ArtistSummary] = []
     @Published var albums: [AlbumSummary] = []
     @Published var playlists: [PlaylistSummary] = []
+    @Published var podcasts: [PodcastRadio] = []
     @Published var loadedTabs: Set<Tab> = []
     @Published private var loadingTabs: Set<Tab> = []
     /// 搜索联想词。输入框变化时拉一次，点一条就替换搜索词并走正式搜索。
@@ -48,6 +50,7 @@ final class SearchViewModel: ObservableObject {
         artists = []
         albums = []
         playlists = []
+        podcasts = []
     }
 
     /// 拉一次联想词。返回时如果输入框已经又变了，这批结果直接丢掉。
@@ -114,6 +117,10 @@ final class SearchViewModel: ObservableObject {
             let result = try? await MusicAPI.search(trimmed, type: .playlists, limit: 50)
             guard generation == requestGeneration else { return }
             if let result { playlists = result.playlists ?? playlists } else { loadedTabs.remove(tab) }
+        case .podcasts:
+            let result = try? await MusicAPI.searchRadios(trimmed, limit: 50)
+            guard generation == requestGeneration else { return }
+            if let result { podcasts = result.radios } else { loadedTabs.remove(tab) }
         }
     }
 }
@@ -392,6 +399,7 @@ struct SearchView: View {
         case .artists: return model.artists.isEmpty
         case .albums: return model.albums.isEmpty
         case .playlists: return model.playlists.isEmpty
+        case .podcasts: return model.podcasts.isEmpty
         }
     }
 
@@ -444,6 +452,17 @@ struct SearchView: View {
         case .playlists:
             CardGrid {
                 playlistCards(model.playlists)
+            }
+            .padding(.horizontal, Theme.Layout.contentInset)
+        case .podcasts:
+            CardGrid(minWidth: 150) {
+                ForEach(model.podcasts) { radio in
+                    // 和专辑一样走导航 push（系统返回 + 左滑），不弹 sheet。
+                    NavigationLink(value: Destination.podcastRadio(radio.id)) {
+                        PodcastCard(radio: radio)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .padding(.horizontal, Theme.Layout.contentInset)
         }
