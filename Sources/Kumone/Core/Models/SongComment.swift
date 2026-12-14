@@ -179,3 +179,8 @@ private struct Lossy<Value: Decodable>: Decodable {
     let value: Value?
     init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
 }
+
+extension Track {
+    /// 有公开评论的歌：云上传没有自己的评论串。
+    var hasPublicComments: Bool { id > 0 && !isCloud }
+}

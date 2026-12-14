@@ -1,6 +1,10 @@
 import CoreGraphics
 import SwiftUI
 
+#if os(iOS)
+import UIKit
+#endif
+
 /// Dominant-color extraction for artwork-driven backgrounds
 /// (kaset's ColorExtractor approach: tiny bitmap, saturation-weighted averages).
 struct ArtworkColors: Equatable {
@@ -256,5 +260,16 @@ private enum FlowPalette {
         case 4: return SIMD3(t, p, color.v)
         default: return SIMD3(color.v, p, q)
         }
+    }
+}
+
+extension ArtworkColors {
+    /// 两种颜色转成 `CGColor`，给 Core Graphics 绘制用（评论分享卡片）。
+    var cgColors: (CGColor, CGColor) {
+        #if os(iOS)
+        return (UIColor(primary).cgColor, UIColor(secondary).cgColor)
+        #else
+        return (NSColor(primary).cgColor, NSColor(secondary).cgColor)
+        #endif
     }
 }

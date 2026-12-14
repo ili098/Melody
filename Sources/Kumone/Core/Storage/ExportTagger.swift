@@ -26,13 +26,14 @@ enum ExportTagger {
         if let picture = track.album.picUrl.flatMap(URL.init(string:)) {
             metadata.artwork = await OfflineMetadataStore.shared.artwork(url: picture, scope: scope)
         }
-        guard metadata.artwork != nil || metadata.lyrics?.isEmpty == false else { return url }
 
         switch url.pathExtension.lowercased() {
         case "mp3":
-            return (try? writeID3(to: url, metadata)) == true ? url : url
+            try? writeID3(to: url, metadata)
+            return url
         case "flac":
-            return (try? writeFLAC(to: url, metadata)) == true ? url : url
+            try? writeFLAC(to: url, metadata)
+            return url
         case "m4a", "mp4", "aac", "alac":
             return await writeM4A(at: url, metadata)
         default:

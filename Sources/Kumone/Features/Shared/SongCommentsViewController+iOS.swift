@@ -1031,4 +1031,20 @@ private final class MaskedBodyView: UIView {
         CATransaction.commit()
     }
 }
+
+extension UIImage {
+    /// SF Symbol at a size and weight, for drawing outside SwiftUI.
+    static func symbol(_ name: String, pointSize: CGFloat, weight: UIFont.Weight) -> UIImage? {
+        UIImage(systemName: name,
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight))
+    }
+}
+
+extension UIFont {
+    /// The same font at another weight, keeping its (Dynamic Type) size.
+    func withWeight(_ weight: UIFont.Weight) -> UIFont {
+        let descriptor = fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]])
+        return UIFont(descriptor: descriptor, size: 0)
+    }
+}
 #endif
