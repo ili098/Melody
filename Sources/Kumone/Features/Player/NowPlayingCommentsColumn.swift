@@ -44,33 +44,15 @@ struct RegularColumnSwitch: View {
 struct RegularCommentsPanel: View {
     let track: Track
 
-    @StateObject private var content: SongCommentsContent
-
-    init(track: Track) {
-        self.track = track
-        _content = StateObject(wrappedValue: SongCommentsContent(songID: track.id))
-    }
-
     var body: some View {
-        SongCommentsList(track: track, content: content)
+        #if os(iOS)
+        SongCommentsController(track: track, style: .embedded)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 8)
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0),
-                        .init(color: .black, location: 0.03),
-                        .init(color: .black, location: 0.94),
-                        .init(color: .clear, location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
             .environment(\.colorScheme, .dark)
             .accessibilityIdentifier("regularNowPlayingComments")
-            .task {
-                if content.phase == .idle { await content.loadFirstPage() }
-            }
+        #else
+        EmptyView()
+        #endif
     }
 }

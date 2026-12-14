@@ -21,9 +21,6 @@ struct NowPlayingLyricsPager<Lyrics: View>: View {
     @EnvironmentObject private var player: PlayerService
     @EnvironmentObject private var settings: SettingsManager
     @State private var page = Page.lyrics
-    /// Presented from here, outside the pager: a sheet raised from inside
-    /// one of its pages closed again a moment later, when the pages refreshed.
-    @State private var sharedComment: SharedComment?
 
     init(isShown: Bool, horizontalInset: CGFloat, @ViewBuilder lyrics: () -> Lyrics) {
         self.isShown = isShown
@@ -45,10 +42,10 @@ struct NowPlayingLyricsPager<Lyrics: View>: View {
                     .tag(Page.lyrics)
                 if let track = player.currentTrack,
                    SongCommentsMenuButton.isAvailable(for: track) {
-                    // The list keeps a 16pt margin of its own.
-                    NowPlayingCommentsPage(track: track, isActive: isShown && page == .comments) { comment in
-                        sharedComment = SharedComment(track: track, comment: comment)
-                    }
+                    // The shared iOS comments controller: 推荐 / 最热 / 最新,
+                    // paging, floors and the share card all live in it.
+                    SongCommentsController(track: track, style: .embedded,
+                                           isActive: isShown && page == .comments)
                         .id(track.id)
                         .padding(.horizontal, max(horizontalInset - 16, 0))
                         .tag(Page.comments)
@@ -60,9 +57,6 @@ struct NowPlayingLyricsPager<Lyrics: View>: View {
                 if !settings.hidesLyricsPageIndicator, hasComments {
                     pageIndicator
                 }
-            }
-            .sheet(item: $sharedComment) { shared in
-                CommentShareSheet(track: shared.track, comment: shared.comment)
             }
             .onChange(of: isShown) { shown in
                 guard !shown, page != .lyrics else { return }
@@ -100,65 +94,6 @@ struct NowPlayingLyricsPager<Lyrics: View>: View {
         .padding(.bottom, 2)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-}
-
-/// The current song's comments on the now-playing page. They load the
-/// first time the page is turned to, not with every song that plays.
-private struct SharedComment: Identifiable {
-    let track: Track
-    let comment: SongComment
-    var id: Int { comment.id }
-}
-
-private struct NowPlayingCommentsPage: View {
-    let track: Track
-    let isActive: Bool
-    let onShare: (SongComment) -> Void
-
-    @StateObject private var content: SongCommentsContent
-
-    init(track: Track, isActive: Bool, onShare: @escaping (SongComment) -> Void) {
-        self.track = track
-        self.isActive = isActive
-        self.onShare = onShare
-        _content = StateObject(wrappedValue: SongCommentsContent(songID: track.id))
-    }
-
-    var body: some View {
-        SongCommentsList(track: track, content: content, onShare: onShare)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.bottom, 12)
-            .mask(edgeMask)
-            .environment(\.colorScheme, .dark)
-            .accessibilityIdentifier("nowPlayingComments")
-            .onAppear { load(if: needsLoad) }
-            // Watching the page and the phase together also restarts a load
-            // that ended back at idle, as a cancelled one does, rather than
-            // leaving the spinner up until the page is turned again (#214).
-            .onChange(of: needsLoad) { load(if: $0) }
-    }
-
-    private var needsLoad: Bool { isActive && content.phase == .idle }
-
-    /// Unstructured so that turning back to the lyrics mid-load doesn't
-    /// cancel it into an error.
-    private func load(if needed: Bool) {
-        guard needed else { return }
-        Task { await content.loadFirstPage() }
-    }
-
-    private var edgeMask: some View {
-        LinearGradient(
-            stops: [
-                .init(color: .clear, location: 0),
-                .init(color: .black, location: 0.03),
-                .init(color: .black, location: 0.94),
-                .init(color: .clear, location: 1),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
     }
 }
 #endif
