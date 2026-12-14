@@ -45,9 +45,6 @@ struct NowPlayingView: View {
     @State private var lastControlInteraction = Date.distantPast
     /// 上滑累计，避免一指轻微抖动就收起。
     @State private var lyricsScrollUpAccum: CGFloat = 0
-    /// 控制栏隐藏后，空白处的上一次点击时间。要点两下才唤醒：
-    /// 第一下只记时间，第二下在 0.8 秒内落下才真正唤出。
-    @State private var lastBlankTap = Date.distantPast
     /// Held here rather than by the controls so the panel can sit above the
     /// whole page, with a catcher that closes it on a tap anywhere else.
     @State private var showsVolumeControl = false
@@ -775,6 +772,12 @@ struct NowPlayingView: View {
                             // 出现会改变歌词区高度，和刚起跳的弹簧抢布局。
                             onLyricTap: nil)
                     }
+                        // 控制栏出现/收起会改变这一块的高度。高度变化绝不能
+                        // 跟着弹簧逐帧走：每一帧都是一次新尺寸，渲染器要把
+                        // 上百行歌词全部重排，120Hz 下就是明显的掉帧和拖尾。
+                        // 这里让高度一次到位，动画只留给控制栏自己的淡入位移
+                        // （焦点由 `chromeHidden` 冻结参考高度，视觉上不跳）。
+                        .animation(nil, value: showsImmersiveControls)
                         .opacity(showLyricsOnMobile ? 1 : 0)
                         // 封面缩小是 0.42s 的 frame 动画，歌词如果同一帧淡入，
                         // 两套重活叠在一起会明显卡、还会互相透出重影。等封面
@@ -803,11 +806,9 @@ struct NowPlayingView: View {
         .frame(width: contentWidth)
         .padding(.horizontal, horizontalPadding)
         .animation(ImmersiveChromeMotion.spring, value: showsImmersiveControls)
-        // 控制栏隐藏后，点歌词以外的空白处要连点两下才唤醒；
-        // 用单点计数而不是 TapGesture(count: 2)，避免双击识别把
-        // 歌词自己的单点跳转拖慢半秒。可见时手势照常挂着，
-        // handleBlankTap 自己会直接返回。
-        .simultaneousGesture(TapGesture().onEnded { handleBlankTap() })
+        // 空白处不再响应「点两下唤出控制栏」：那条手势会把歌词自己的
+        // 单点跳句拖慢，而且随手一点就容易误触。唤出只保留下滑歌词。
+        // 每次交互把 activity 加一，task 重排 5 秒倒计时。
         // 每次交互把 activity 加一，task 重排 5 秒倒计时。
         .task(id: immersiveActivity) {
             guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
@@ -1023,19 +1024,6 @@ struct NowPlayingView: View {
     private func hideImmersiveControls() {
         guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
         withAnimation(ImmersiveChromeMotion.spring) { showsImmersiveControls = false }
-    }
-
-    /// 控制栏已经收起时，空白处的点击不立刻唤醒：第一下只记录，
-    /// 0.8 秒内的第二下才唤出，避免随手一点就把控制栏叫回来。
-    private func handleBlankTap() {
-        guard immersiveAutoHidesChrome, !showsImmersiveControls else { return }
-        let now = Date()
-        if now.timeIntervalSince(lastBlankTap) < 0.8 {
-            lastBlankTap = .distantPast
-            revealImmersiveControls()
-        } else {
-            lastBlankTap = now
-        }
     }
 
     /// 手指向上滑（delta < 0，往后面的歌词翻）→ 收起；向下滑 → 唤出。
