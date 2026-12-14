@@ -32,25 +32,32 @@ struct NowPlayingLyricsPager<Lyrics: View>: View {
     }
 
     var body: some View {
-        if settings.swipeToComments,
-           let track = player.currentTrack,
-           SongCommentsMenuButton.isAvailable(for: track) {
+        // 分页结构必须稳定。以前 `if 有评论` 会在「有评论 / 没评论」的歌之间
+        // 把整棵 TabView 换掉，歌词页跟着被销毁重建：旧面板留在内存里继续跑
+        // （诊断里同时出现 11 个 surface），新面板却挂在一个还没显示的分页
+        // 容器下（祖先 alpha=0）——渲染器判定自己不可见，从那一刻起不再出帧，
+        // 表现为「整首没有歌词，也滑不动」。现在只有评论页是条件插入的，
+        // 歌词页永远在同一个位置、同一个身份。
+        if settings.swipeToComments {
             TabView(selection: $page) {
                 lyrics
                     .padding(.horizontal, horizontalInset)
                     .tag(Page.lyrics)
-                // The list keeps a 16pt margin of its own.
-                NowPlayingCommentsPage(track: track, isActive: isShown && page == .comments) { comment in
-                    sharedComment = SharedComment(track: track, comment: comment)
+                if let track = player.currentTrack,
+                   SongCommentsMenuButton.isAvailable(for: track) {
+                    // The list keeps a 16pt margin of its own.
+                    NowPlayingCommentsPage(track: track, isActive: isShown && page == .comments) { comment in
+                        sharedComment = SharedComment(track: track, comment: comment)
+                    }
+                        .id(track.id)
+                        .padding(.horizontal, max(horizontalInset - 16, 0))
+                        .tag(Page.comments)
                 }
-                    .id(track.id)
-                    .padding(.horizontal, max(horizontalInset - 16, 0))
-                    .tag(Page.comments)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .padding(.horizontal, -horizontalInset)
             .overlay(alignment: .bottom) {
-                if !settings.hidesLyricsPageIndicator {
+                if !settings.hidesLyricsPageIndicator, hasComments {
                     pageIndicator
                 }
             }
@@ -63,9 +70,22 @@ struct NowPlayingLyricsPager<Lyrics: View>: View {
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { page = .lyrics }
             }
+            .onChange(of: hasComments) { available in
+                // 切到一首没有评论的歌：分页里只剩歌词，选中页要跟回来，
+                // 否则会停在一个已经不存在的页上。
+                guard !available, page != .lyrics else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { page = .lyrics }
+            }
         } else {
             lyrics
         }
+    }
+
+    private var hasComments: Bool {
+        guard let track = player.currentTrack else { return false }
+        return SongCommentsMenuButton.isAvailable(for: track)
     }
 
     private var pageIndicator: some View {

@@ -42,6 +42,8 @@ final class LyricsRenderDiagnostics: ObservableObject {
         var bounds: CGSize
         var alpha: CGFloat
         var hiddenAncestor: Bool
+        /// 第一个被判为不可见的祖先：类名 + alpha + isHidden + 层数。
+        var hiddenAncestorDetail: String
         var autoUpdates: Bool
         var linkRunning: Bool
         var updatedAt: Date
@@ -97,6 +99,9 @@ final class LyricsRenderDiagnostics: ObservableObject {
             rows.append("  clock fed=\(f(surface.fed)) renderer=\(f(surface.renderer)) following=\(surface.following ? 1 : 0)")
             rows.append("  model installed(lyrics=\(surface.installedLyrics ? 1 : 0) ttml=\(surface.installedTTML ? 1 : 0) key=\(surface.installedTrackKey.isEmpty ? "-" : surface.installedTrackKey)) last=\(surface.lastAction) \(f(surface.lastActionAge))s ago")
             rows.append("  view win=\(surface.windowAttached ? 1 : 0) bounds=\(Int(surface.bounds.width))x\(Int(surface.bounds.height)) alpha=\(f(Double(surface.alpha))) hiddenAncestor=\(surface.hiddenAncestor ? 1 : 0) auto=\(surface.autoUpdates ? 1 : 0) link=\(surface.linkRunning ? 1 : 0)")
+            if surface.hiddenAncestor, !surface.hiddenAncestorDetail.isEmpty {
+                rows.append("  hidden by \(surface.hiddenAncestorDetail)")
+            }
             rows.append("  sample=\(f(Date().timeIntervalSince(surface.updatedAt)))s ago")
         }
         rows.append("verdict: \(verdict())")

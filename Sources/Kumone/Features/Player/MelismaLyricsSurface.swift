@@ -292,6 +292,7 @@ final class MelismaLyricsModel: ObservableObject {
             lastFrameSeen = frameTime
             lastFrameChangedAt = Date()
         }
+        let hidden = Self.hiddenAncestor(lyricsView)
         LyricsRenderDiagnostics.shared.note(.init(
             source: ObjectIdentifier(self).hashValue & 0xFFFF,
             compact: compact,
@@ -309,20 +310,27 @@ final class MelismaLyricsModel: ObservableObject {
             windowAttached: lyricsView.window != nil,
             bounds: lyricsView.bounds.size,
             alpha: lyricsView.alpha,
-            hiddenAncestor: Self.hasHiddenAncestor(lyricsView),
+            hiddenAncestor: hidden.hidden,
+            hiddenAncestorDetail: hidden.detail,
             autoUpdates: lyricsView.automaticDisplayUpdates,
             linkRunning: lyricsView.isDisplayUpdateRunning,
             updatedAt: Date()))
     }
 
-    /// 祖先里有没有 alpha≈0 / isHidden：渲染器据此判断自己在不在屏幕上。
-    private static func hasHiddenAncestor(_ view: UIView) -> Bool {
+    /// 祖先里第一个 alpha≈0 / isHidden 的视图，带类名和层数：报告能直接
+    /// 指出是哪一层把歌词面板判成了不可见。
+    private static func hiddenAncestor(_ view: UIView) -> (hidden: Bool, detail: String) {
         var current = view.superview
-        while let ancestor = current {
-            if ancestor.isHidden || ancestor.alpha <= 0.001 { return true }
+        var depth = 0
+        while let ancestor = current, depth < 16 {
+            if ancestor.isHidden || ancestor.alpha <= 0.001 {
+                let name = String(describing: type(of: ancestor))
+                return (true, "\(name) alpha=\(String(format: "%.3f", ancestor.alpha)) hidden=\(ancestor.isHidden ? 1 : 0) depth=\(depth)")
+            }
             current = ancestor.superview
+            depth += 1
         }
-        return false
+        return (false, "")
     }
 
     private func noteReload(_ note: String) {
