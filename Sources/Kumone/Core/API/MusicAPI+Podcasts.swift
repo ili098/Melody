@@ -42,8 +42,10 @@ extension MusicAPI {
     }
 
     static func radioDetail(id: Int, using client: MusicClient = .shared) async throws -> PodcastRadio {
-        let data = try await client.eapi("/djradio/v2/get", ["id": id])
-        return try client.decoded(RadioDetailResponse.self, from: data).data
+        try await retryingRateLimit {
+            let data = try await client.eapi("/djradio/v2/get", ["id": id])
+            return try client.decoded(RadioDetailResponse.self, from: data).data
+        }
     }
 
     struct RadioProgramsResponse: Decodable {
@@ -73,9 +75,29 @@ extension MusicAPI {
     /// A page of a podcast's episodes, newest first unless `ascending`.
     static func radioPrograms(radioID: Int, ascending: Bool = false, limit: Int = 30, offset: Int = 0,
                               using client: MusicClient = .shared) async throws -> RadioProgramsResponse {
-        let data = try await client.eapi("/dj/program/byradio",
-                                         ["radioId": radioID, "limit": limit, "offset": offset, "asc": ascending])
-        return try client.decoded(RadioProgramsResponse.self, from: data)
+        try await retryingRateLimit {
+            let data = try await client.eapi("/dj/program/byradio",
+                                             ["radioId": radioID, "limit": limit, "offset": offset, "asc": ascending])
+            return try client.decoded(RadioProgramsResponse.self, from: data)
+        }
+    }
+
+    /// 播客页打开时会同时发详情和节目两枪，服务端的风控偶尔把其中一枪
+    /// 判成「操作频繁」（code 405）。这不是真的失败，退避一下重发即可，
+    /// 否则用户看到的就是整页「加载失败 操作频繁」。
+    static func retryingRateLimit<T>(_ body: () async throws -> T) async throws -> T {
+        var attempt = 0
+        while true {
+            do {
+                return try await body()
+            } catch let error as MusicAPIError {
+                guard case .business(let code, let message) = error,
+                      code == 405 || (message?.contains("操作频繁") ?? false),
+                      attempt < 2 else { throw error }
+                attempt += 1
+                try await Task.sleep(for: .milliseconds(attempt == 1 ? 600 : 1500))
+            }
+        }
     }
 
     struct ProgramDetailResponse: Decodable {
