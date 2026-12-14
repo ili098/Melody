@@ -2212,6 +2212,13 @@ final class PlaybackEngine: @unchecked Sendable {
         guard !state.hostScheduledStart else { return }
         guard state.isPlaying, !isPaused, state.isConnected, engine.isRunning else { return }
         guard !state.player.isPlaying else { return }
+        // 流式 deck 必须等到第一块解码音频进队再开节点。
+        //
+        // 节点空转时 `playerTime` 照样按渲染帧前进：冷下载要一两秒才等到
+        // 第一块数据，这段时间被记成「已经播放」，位置时钟会永久提前这段
+        // 静音——表现就是「第一次播放、还没混音过的那首歌，歌词整首跑在
+        // 人声前面」。后面的歌都是下载好的文件，按帧排程，所以不受影响。
+        if case .stream = state.source, state.pendingStreamBuffers <= 0 { return }
         trace.record(.play, state.traceDeck, .play, state.lastKnownPosition)
         playRetryingLocked(state.player, attempt: attempt,
                            failure: "deck start failed deck=\(journalDeckName(state))") {
