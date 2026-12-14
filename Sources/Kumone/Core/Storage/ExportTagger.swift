@@ -20,7 +20,14 @@ enum ExportTagger {
     static func tag(_ url: URL, track: Track, scope: String) async -> URL {
         var metadata = Metadata(title: track.name, artist: track.artistNames,
                                 album: track.album.name, artwork: nil, lyrics: nil)
-        if let response = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope) {
+        // 歌词要和「播放时听到的那一份」一致：下载时保存的侧车可能是
+        // 另一个平台/另一个版本，时间轴和人声差几秒，导出后就成了
+        // 「歌词和唱的对不上」。所以先用播放器同一套匹配器现解析，
+        // 拿不到再用侧车兜底。
+        if let resolved = await resolveForExport(track),
+           let text = enhancedLRC(from: resolved.lyrics) {
+            metadata.lyrics = text
+        } else if let response = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope) {
             metadata.lyrics = lyricsText(response)
         }
         if let picture = track.album.picUrl.flatMap(URL.init(string:)) {
@@ -51,6 +58,48 @@ enum ExportTagger {
         }
         if let lrc = response.lrc?.lyric, !lrc.isEmpty { return lrc }
         return nil
+    }
+
+    /// 用播放器同一套匹配器现解析一份，带硬超时。
+    ///
+    /// 导出是用户主动操作，不能因为某个平台挂死卡住整轮分享：12 秒没结果
+    /// 就放弃，由调用方退回下载时保存的侧车。
+    private static func resolveForExport(_ track: Track) async -> ResolvedLyric? {
+        await withTaskGroup(of: ResolvedLyric?.self) { group in
+            group.addTask {
+                await LyricResolver.shared.resolve(
+                    track: track, options: SettingsManager.shared.lyricMatchOptions)
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(12))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// 已解析歌词 → 增强 LRC：有逐字就写词级 `<mm:ss.xx>`，没有就整行；
+    /// 两种都保留 `[mm:ss.xx]` 行头，不认逐字的播放器仍能按行滚动。
+    static func enhancedLRC(from parsed: ParsedLyrics) -> String? {
+        var rows: [String] = []
+        rows.reserveCapacity(parsed.lines.count)
+        for line in parsed.lines {
+            let text: String
+            if let words = line.words, words.count > 1 {
+                var buffer = ""
+                for word in words where !word.text.isEmpty {
+                    buffer += "<\(timestamp(word.start))>\(word.text)"
+                }
+                text = buffer.isEmpty ? line.text : buffer
+            } else {
+                text = line.text
+            }
+            guard !text.isEmpty else { continue }
+            rows.append("[\(timestamp(line.time))]\(text)")
+        }
+        return rows.isEmpty ? nil : rows.joined(separator: "\n")
     }
 
     static func enhancedLRC(fromYRC yrc: String) -> String? {
