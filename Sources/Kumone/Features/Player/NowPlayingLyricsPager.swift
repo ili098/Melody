@@ -40,16 +40,25 @@ struct NowPlayingLyricsPager<Lyrics: View>: View {
                 lyrics
                     .padding(.horizontal, horizontalInset)
                     .tag(Page.lyrics)
-                if let track = player.currentTrack,
-                   SongCommentsMenuButton.isAvailable(for: track) {
-                    // The shared iOS comments controller: 推荐 / 最热 / 最新,
-                    // paging, floors and the share card all live in it.
-                    SongCommentsController(track: track, style: .embedded,
-                                           isActive: isShown && page == .comments)
-                        .id(track.id)
-                        .padding(.horizontal, max(horizontalInset - 16, 0))
-                        .tag(Page.comments)
+                // 评论页永远占一个位置，哪怕这首歌没有公开评论：子视图
+                // 数量固定，歌词页的身份才不会随「这首歌有没有评论」变化
+                // 被销毁重建。页数 1↔2 变一次，UIKit 分页容器就会把歌词
+                // 单元格藏起来（诊断里的 `hidden by UIKitPagingCell`），
+                // 表现就是整首没有歌词、也滑不动。
+                Group {
+                    if let track = player.currentTrack,
+                       SongCommentsMenuButton.isAvailable(for: track) {
+                        // The shared iOS comments controller: 推荐 / 最热 / 最新,
+                        // paging, floors and the share card all live in it.
+                        SongCommentsController(track: track, style: .embedded,
+                                               isActive: isShown && page == .comments)
+                            .id(track.id)
+                    } else {
+                        Color.clear
+                    }
                 }
+                .padding(.horizontal, max(horizontalInset - 16, 0))
+                .tag(Page.comments)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .padding(.horizontal, -horizontalInset)
@@ -65,9 +74,16 @@ struct NowPlayingLyricsPager<Lyrics: View>: View {
                 withTransaction(transaction) { page = .lyrics }
             }
             .onChange(of: hasComments) { available in
-                // 切到一首没有评论的歌：分页里只剩歌词，选中页要跟回来，
-                // 否则会停在一个已经不存在的页上。
+                // 切到一首没有评论的歌：评论页没有内容，选中页要跟回来。
                 guard !available, page != .lyrics else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { page = .lyrics }
+            }
+            .onChange(of: player.currentTrack?.id) { _ in
+                // 换歌回到歌词页：评论属于上一首，停在评论页只会是一片
+                // 空白，用户还以为这歌没歌词。
+                guard page != .lyrics else { return }
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { page = .lyrics }
