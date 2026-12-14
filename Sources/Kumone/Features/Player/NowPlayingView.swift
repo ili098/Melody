@@ -1165,26 +1165,25 @@ struct NowPlayingView: View {
             )
     }
 
-    /// 控制栏收起后的底部唤醒区：固定一条贴着屏幕底部的窄带，只覆盖
-    /// 歌词已经淡出、看不见的那段区域。以前这里用控制栏的测量高度，
-    /// 那个值会被整块内容撑大，提示被顶到歌词中间、可点区域也跟着
-    /// 铺了半屏；这里改成固定高度，提示钉在窄带中间，不再跟着乱跑。
+    /// 控制栏收起后的底部唤醒区：只覆盖歌词最底下那条渐隐带（视图高度
+    /// 的 96%–98.5% 已经淡到看不见），几十点高，点歌词本体不会误触。
+    /// 以前是 180pt，把还能看见的歌词也罩住了，点歌词等于点唤醒区。
     private var chromeWakeCatcher: some View {
         Color.clear
             .frame(maxWidth: .infinity)
-            .frame(height: 180)
+            .frame(height: 48)
             .contentShape(Rectangle())
             .onTapGesture { revealImmersiveControls() }
             .overlay {
                 if settings.showsChromeWakeHint, showsChromeWakeHint {
-                    Text("轻点此处显示控制栏")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.72))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                    Text("轻点显示控制栏")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.62))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
                         .background(
-                            .white.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .white.opacity(0.10),
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .transition(.opacity)
                         .opacity(chromeWakeHintBreathing ? 0.45 : 1)
                         .animation(
@@ -2099,11 +2098,11 @@ private struct IOSImmersiveLyricsColumn: View {
         return (clear * 0.84, clear)
     }
 
-    /// 无歌词 / 加载中占位也要落在「播放歌词位置」上，和真正唱的
-    /// 那一行同一个高度，不居中浮在屏幕中间。
+    /// 无歌词 / 加载中占位固定在视口 30% 高度，和真正唱的那一行同一个
+    /// 锚点，不居中浮在屏幕中间。
     private func emptyStateOffset(_ viewportHeight: CGFloat?) -> CGFloat {
         guard let height = viewportHeight, height > 1 else { return 0 }
-        return height * settings.lyricsFocusPosition - height / 2
+        return height * 0.30 - height / 2
     }
 
     private func column(viewportHeight: CGFloat?) -> some View {
