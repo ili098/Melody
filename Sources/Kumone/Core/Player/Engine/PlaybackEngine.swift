@@ -114,6 +114,8 @@ final class PlaybackEngine: @unchecked Sendable {
         var positions: [Deck: TimeInterval] = [:]
         var durations: [Deck: TimeInterval] = [:]
         var audibleLead: TimeInterval = 0
+        /// 最近一次成功读到位置时的时间锚，队列被卡住时用它外推。
+        var clocks: [Deck: (position: TimeInterval, host: CFTimeInterval, rate: Double)] = [:]
         var gains = (a: DeckGainSnapshot(), b: DeckGainSnapshot())
     }
     private let engine = AVAudioEngine()
@@ -1160,12 +1162,24 @@ final class PlaybackEngine: @unchecked Sendable {
     /// stuck behind the render thread this answers the last position it read,
     /// which is also where the audio is — nothing is rendering.
     func position(of deck: Deck) -> TimeInterval {
-        handoff.ask(fallback: readMirror.withLock { $0.positions[deck] ?? 0 }) { [self] in
+        // 队列被卡住（下载/解码/分析排在前面）超过预算时，不能把上一次
+        // 的读数原样返回：位置会冻结十几秒，歌词停在那里、音频却还在走。
+        // 按宿主时间从最近一次锚点外推，冻结区间也保持 1x 前进。
+        let now = CACurrentMediaTime()
+        let fallback: TimeInterval = readMirror.withLock { mirror in
+            guard let anchor = mirror.clocks[deck] else { return mirror.positions[deck] ?? 0 }
+            let elapsed = max(0, now - anchor.host)
+            return max(0, anchor.position + elapsed * anchor.rate)
+        }
+        return handoff.ask(fallback: fallback) { [self] in
             let position = reportedPositionLocked(deck)
             let lead = audibleLeadLocked(deck)
+            let host = CACurrentMediaTime()
+            let rate: Double = deckStates[deck]!.isPlaying ? 1 : 0
             readMirror.withLock {
                 $0.positions[deck] = position
                 $0.audibleLead = lead
+                $0.clocks[deck] = (position, host, rate)
             }
             return position
         }
