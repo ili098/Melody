@@ -4344,6 +4344,17 @@ final class PlaybackEngine: @unchecked Sendable {
     private func seekStreamLocked(_ state: DeckState, deck: Deck, to seconds: TimeInterval,
                                   _ reason: TraceReason) {
         guard case .stream(let loader) = state.source else { return }
+        // 流刚起播时码率/转换器还没就绪，`ProgressiveLoader.seekOnQueue`
+        // 算不出字节偏移会直接返回。这里若先把 startOffset 改成目标值，
+        // 时钟立刻跳过去、音频却还停在原处——整首差出一个 seek 的距离，
+        // 就是「拖了一下进度条从此人声和歌词各跑各的」。宁可这次 seek
+        // 不生效（下一拍进度条弹回真实位置），也不能让时钟撒谎。
+        guard loader.canSeek else {
+            PlaybackJournal.note(String(
+                format: "stream seek ignored deck=%@ target=%.3f loader=notReady",
+                journalDeckName(state), seconds))
+            return
+        }
         checkRescheduleLocked(state, at: seconds, reason)
         returnToServiceLocked(state)
         state.generation += 1
