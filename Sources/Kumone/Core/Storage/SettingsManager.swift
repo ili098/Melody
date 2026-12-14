@@ -127,7 +127,6 @@ final class SettingsManager: ObservableObject {
         static let nowPlayingMode = "settings.nowPlayingMode"
         static let landscapeNowPlayingStyle = "settings.landscapeNowPlayingStyle"
         static let openAlbumOnArtworkClick = "settings.openAlbumOnArtworkClick"
-        static let swipeToComments = "settings.swipeToComments"
         static let showTranslation = "settings.showLyricsTranslation"
         static let showRomaji = "settings.showLyricsRomaji"  // migrated to `annotation`
         static let annotation = "settings.lyricsAnnotation"
@@ -139,13 +138,13 @@ final class SettingsManager: ObservableObject {
         static let appleTTMLAPIOrigin = "settings.appleTTMLAPIOrigin"
         static let mergeAppleTTMLTranslation = "settings.mergeAppleTTMLTranslation"
         static let autoHideImmersiveControls = "settings.autoHideImmersiveControls"
+        static let showsChromeWakeHint = "settings.showsChromeWakeHint"
         static let preferVerbatimLyrics = "settings.preferVerbatimLyrics"
         static let lyricSourceOrder = "settings.lyricSourceOrder"
         static let showsLyricSource = "settings.showsLyricSource"
         static let lyricsFontSize = "settings.lyricsFontSize"
         static let lyricsFontWeight = "settings.lyricsFontWeight"
         static let lyricsFocusPosition = "settings.lyricsFocusPosition"
-        static let hidesLyricsPageIndicator = "settings.hidesLyricsPageIndicator"
         static let animatedArtwork = "settings.animatedArtwork"
         static let autoCheckLxUpdates = "settings.autoCheckLxUpdates"
         static let duetLeftInset = "settings.lyricsDuetLeftInset"
@@ -285,13 +284,6 @@ final class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(openAlbumOnArtworkClick, forKey: Keys.openAlbumOnArtworkClick) }
     }
 
-    /// On iPhone, swipe left from the now-playing lyrics to the song's
-    /// comments. Off keeps the lyrics alone; 查看评论 in the menu still
-    /// opens them (#225).
-    @Published var swipeToComments: Bool {
-        didSet { UserDefaults.standard.set(swipeToComments, forKey: Keys.swipeToComments) }
-    }
-
     @Published var showLyricsTranslation: Bool {
         didSet { UserDefaults.standard.set(showLyricsTranslation, forKey: Keys.showTranslation) }
     }
@@ -333,6 +325,15 @@ final class SettingsManager: ObservableObject {
         didSet {
             UserDefaults.standard.set(
                 autoHideImmersiveControls, forKey: Keys.autoHideImmersiveControls)
+        }
+    }
+
+    /// 控制栏自动收起后，底部是否浮出 3 秒的「轻点显示控制栏」提示。
+    /// 关掉只影响提示；底部唤醒区照常可以点。
+    @Published var showsChromeWakeHint: Bool {
+        didSet {
+            UserDefaults.standard.set(
+                showsChromeWakeHint, forKey: Keys.showsChromeWakeHint)
         }
     }
 
@@ -437,14 +438,6 @@ final class SettingsManager: ObservableObject {
                 return
             }
             UserDefaults.standard.set(clamped, forKey: Keys.lyricsFontSize)
-        }
-    }
-
-    /// 隐藏歌词/评论翻页器底部的小圆点指示器。
-    @Published var hidesLyricsPageIndicator: Bool {
-        didSet {
-            UserDefaults.standard.set(
-                hidesLyricsPageIndicator, forKey: Keys.hidesLyricsPageIndicator)
         }
     }
 
@@ -796,7 +789,6 @@ final class SettingsManager: ObservableObject {
         landscapeNowPlayingStyle = defaults.string(forKey: Keys.landscapeNowPlayingStyle)
             .flatMap(LandscapeNowPlayingStyle.init) ?? .classic
         openAlbumOnArtworkClick = defaults.object(forKey: Keys.openAlbumOnArtworkClick) as? Bool ?? false
-        swipeToComments = defaults.object(forKey: Keys.swipeToComments) as? Bool ?? true
         showLyricsTranslation = defaults.object(forKey: Keys.showTranslation) as? Bool ?? true
         // Carry over the old on/off romaji toggle for anyone who had it on.
         lyricsAnnotation = defaults.string(forKey: Keys.annotation).flatMap(LyricsAnnotation.init)
@@ -812,9 +804,9 @@ final class SettingsManager: ObservableObject {
             defaults.object(forKey: Keys.mergeAppleTTMLTranslation) as? Bool ?? true
         autoHideImmersiveControls =
             defaults.object(forKey: Keys.autoHideImmersiveControls) as? Bool ?? true
+        showsChromeWakeHint =
+            defaults.object(forKey: Keys.showsChromeWakeHint) as? Bool ?? true
         lyricsFocusPosition = defaults.object(forKey: Keys.lyricsFocusPosition) as? Double ?? 0.40
-        hidesLyricsPageIndicator =
-            defaults.object(forKey: Keys.hidesLyricsPageIndicator) as? Bool ?? false
         animatedArtwork =
             defaults.object(forKey: Keys.animatedArtwork) as? Bool ?? false
         autoCheckLxUpdates =

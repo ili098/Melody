@@ -7,21 +7,18 @@ import UIKit
 /// - `.sheet`: the comments sheet — the song's header with a close button,
 ///   then the list. Present it with `SongCommentsPresenter.present(track:)`.
 /// - `.embedded`: just the list, on a transparent background in the dark
-///   appearance with faded top and bottom edges, for the Now Playing page
-///   (the iPhone pager's comments page, the regular layout's right column).
-///   Add it as a child controller anywhere; set `isActive` when it is on
-///   screen so the first page loads only when the comments are looked at.
+///   appearance with faded top and bottom edges, for the regular layout's
+///   right column. Add it as a child controller anywhere; set `isActive` when
+///   it is on screen so the first page loads only when the comments are looked at.
 ///
 /// Both offer 推荐 / 最热 / 最新, page as the list scrolls, like comments,
-/// open a comment's replies (楼层) in place, and share a comment as a picture.
+/// and open a comment's replies (楼层) in place.
 final class SongCommentsViewController: UIViewController, UISheetPresentationControllerDelegate {
     enum Style { case sheet, embedded }
 
     let track: Track
     let style: Style
     let content: SongCommentsContent
-    /// Presents the share sheet for a comment; nil presents `CommentShareViewController` from here.
-    var onShare: ((SongComment) -> Void)?
     /// Whether the list is on screen. Embedded lists load their first page
     /// the first time this becomes true (and again after a cancelled load).
     var isActive = false {
@@ -76,7 +73,6 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
         list.onLoadMore = { [weak self] in Task { await self?.content.loadMore() } }
         list.onRetry = { [weak self] in Task { await self?.content.retry() } }
         list.onLike = { [weak self] comment in self?.like(comment) }
-        list.onShare = { [weak self] comment in self?.share(comment) }
         list.onReplies = { [weak self] comment in self?.openReplies(comment) }
         if style == .embedded {
             fade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
@@ -229,8 +225,10 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
         list.apply(.init(phase: content.phase, sections: sections, isLoadingMore: content.isLoadingMore,
                          loadMoreError: content.loadMoreError, showsEnd: !content.hasMore && !paged.isEmpty,
                          pending: content.pendingLikes, canLike: account.authenticatedAccountID != nil,
-                         // 推荐流不带楼层：上游在这一档只给评论列表，点不进回复。
-                         showsReplyLinks: content.sort != .recommended))
+                         // 推荐、最热、最新三档都能点进楼层：楼层接口只认
+                         // 歌曲 threadID 和评论 ID，推荐流里的热门/最新评论
+                         // 一样是顶层评论，没有理由把它关掉。
+                         showsReplyLinks: true))
     }
 
     // MARK: Actions
@@ -251,19 +249,10 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
         }
     }
 
-    private func share(_ comment: SongComment) {
-        if let onShare {
-            onShare(comment)
-        } else {
-            CommentSharePresenter.present(track: track, comment: comment, from: self)
-        }
-    }
-
     private func openReplies(_ comment: SongComment) {
         guard floor == nil else { return }
         let floor = CommentFloorViewController(track: track, threadID: content.threadID, parent: comment,
                                                embedded: style == .embedded)
-        floor.onShare = { [weak self] comment in self?.share(comment) }
         floor.onClose = { [weak self] in self?.closeReplies() }
         self.floor = floor
         addChild(floor)
@@ -339,7 +328,6 @@ enum SongCommentsPresenter {
 /// One comment's replies over the comments list: a back bar, the comment
 /// itself, then its replies oldest first.
 final class CommentFloorViewController: UIViewController {
-    var onShare: ((SongComment) -> Void)?
     var onClose: (() -> Void)?
 
     private let track: Track
@@ -411,7 +399,6 @@ final class CommentFloorViewController: UIViewController {
         list.quoteHiddenForReplyTo = content.parent.id
         list.onLoadMore = { [weak self] in Task { await self?.content.loadMore() } }
         list.onRetry = { [weak self] in Task { await self?.content.retry() } }
-        list.onShare = { [weak self] comment in self?.onShare?(comment) }
         list.onLike = { [weak self] comment in self?.like(comment) }
 
         coalescedChanges(of: content) { [weak self] in self?.render() }.store(in: &bag)
@@ -487,7 +474,6 @@ final class CommentListController: UIViewController, UICollectionViewDelegate {
     var onLoadMore: (() -> Void)?
     var onRetry: (() -> Void)?
     var onLike: ((SongComment) -> Void)?
-    var onShare: ((SongComment) -> Void)?
     var onReplies: ((SongComment) -> Void)?
     /// In a reply thread, replies to this comment need no quote.
     var quoteHiddenForReplyTo: Int?
@@ -527,7 +513,6 @@ final class CommentListController: UIViewController, UICollectionViewDelegate {
                            showsReplies: self.state.showsReplyLinks, hidesQuote: hidesQuote)
             cell.onLike = { [weak self] in self?.onLike?(comment) }
             cell.onReplies = { [weak self] in self?.onReplies?(comment) }
-            cell.onShare = { [weak self] in self?.onShare?(comment) }
         }
         let footerCell = UICollectionView.CellRegistration<CommentFooterCell, Item> { [weak self] cell, _, _ in
             guard let self else { return }
@@ -630,11 +615,8 @@ final class CommentListController: UIViewController, UICollectionViewDelegate {
                         point: CGPoint) -> UIContextMenuConfiguration? {
         guard indexPaths.count == 1, let item = dataSource.itemIdentifier(for: indexPaths[0]),
               let comment = comments[item] else { return nil }
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
             UIMenu(children: [
-                UIAction(title: String(localized: "分享评论"), image: UIImage(systemName: "square.and.arrow.up")) { _ in
-                    self?.onShare?(comment)
-                },
                 UIAction(title: String(localized: "复制评论"), image: UIImage(systemName: "doc.on.doc")) { _ in
                     Platform.copyToPasteboard(string: comment.content)
                     ToastCenter.shared.show(String(localized: "评论已复制"))
@@ -652,7 +634,6 @@ final class CommentListController: UIViewController, UICollectionViewDelegate {
 final class SongCommentCell: UICollectionViewCell {
     var onLike: (() -> Void)?
     var onReplies: (() -> Void)?
-    var onShare: (() -> Void)?
 
     private let avatar = CommentAvatarView()
     private let nameLabel = UILabel()
@@ -752,12 +733,6 @@ final class SongCommentCell: UICollectionViewCell {
                 attributes: AttributeContainer([.font: UIFont.preferredFont(forTextStyle: .footnote).withWeight(.medium)]))
         }
         likeButton.configure(liked: comment.liked, count: comment.likedCount, canLike: canLike, isPending: isPending)
-        accessibilityCustomActions = [
-            UIAccessibilityCustomAction(name: String(localized: "分享评论")) { [weak self] _ in
-                self?.onShare?()
-                return true
-            },
-        ]
     }
 }
 

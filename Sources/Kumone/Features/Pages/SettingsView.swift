@@ -264,7 +264,7 @@ struct SettingsView: View {
                             value: $settings.immersiveControlsOffset,
                             in: SettingsManager.immersiveControlsOffsetRange
                         )
-                        Text("调整最下面那排功能按钮（评论、音效、频谱、音量、队列）的上下位置，进度条和播放键不动")
+                        Text("调整最下面那排功能按钮（歌词、隔空播放、音效、评论、队列）的上下位置，进度条和播放键不动")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -279,12 +279,6 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                 #endif
                 Toggle("点击封面打开专辑", isOn: $settings.openAlbumOnArtworkClick)
-                #if os(iOS)
-                Toggle("左滑歌词查看评论", isOn: $settings.swipeToComments)
-                Text("关闭后仍可在播放页菜单中「查看评论」")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                #endif
                 Toggle("显示 VIP 标识", isOn: $settings.showsVipBadge)
                 Toggle("显示歌词翻译", isOn: $settings.showLyricsTranslation)
                 Toggle("逐字歌词（卡拉OK）", isOn: $settings.verbatimLyrics)

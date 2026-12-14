@@ -41,6 +41,17 @@ struct NowPlayingView: View {
     /// 沉浸竖屏歌词页：控制栏 5 秒无操作自动收起，点歌词/上滑唤出。
     @State private var showsImmersiveControls = true
     @State private var immersiveActivity = 0
+    /// 控制栏浮层的实际高度：歌词底部渐隐区按它计算，收起后底部
+    /// 点击唤醒区也按它铺满。
+    @State private var immersiveChromeHeight: CGFloat = 0
+    /// 控制栏自动收起后，底部浮出的「轻点显示控制栏」提示。
+    @State private var showsChromeWakeHint = false
+    /// 提示文字的呼吸动画相位。
+    @State private var chromeWakeHintBreathing = false
+    /// 提示的 3 秒计时代号：再次收起/唤出时作废旧计时。
+    @State private var chromeWakeHintGeneration = 0
+    /// 底部功能键里的评论入口。
+    @State private var showsImmersiveComments = false
     /// 上次控制栏交互的时间：拖动的高频 onChanged 只触发节流重排
     @State private var lastControlInteraction = Date.distantPast
     /// 上滑累计，避免一指轻微抖动就收起。
@@ -660,10 +671,8 @@ struct NowPlayingView: View {
                     // 「点行跳转」抢手势，用户点歌词想跳到那一句，结果要么
                     // 被外层当成「收起歌词」，要么两边都不响应。
                     // 收起歌词用顶部的封面小图（collapseImmersiveArtwork）。
-                    NowPlayingLyricsPager(isShown: true, horizontalInset: 32) {
-                        IOSImmersiveLyricsColumn()
-                    }
-                    .transition(.opacity.combined(with: .scale(scale: 1.05)))
+                    IOSImmersiveLyricsColumn()
+                        .transition(.opacity.combined(with: .scale(scale: 1.05)))
                     #else
                     lyricsColumn
                         .contentShape(Rectangle())
@@ -698,17 +707,9 @@ struct NowPlayingView: View {
         return VStack(spacing: 20) {
             Spacer().frame(height: 44)
             if showLyricsOnMobile {
-                #if os(iOS)
-                NowPlayingLyricsPager(isShown: true, horizontalInset: 16) {
-                    lyricsColumn
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .transition(.opacity)
-                #else
                 lyricsColumn
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .transition(.opacity)
-                #endif
             } else {
                 VStack(spacing: 20) {
                     artworkView(size: artworkDim)
@@ -755,29 +756,29 @@ struct NowPlayingView: View {
 
             ZStack {
                 immersiveArtworkContent(artworkDimension: artworkDimension)
+                    // 控制栏是浮层，封面内容区让出同样高度，展开的大封面
+                    // 不会被进度条 / 播放键压住。
+                    .padding(.bottom, immersiveChromeHeight)
                     .opacity(showsExpandedArtwork ? 1 : 0)
                     .allowsHitTesting(showsExpandedArtwork)
                     .accessibilityHidden(!showsExpandedArtwork)
 
                 if showQueueOnMobile {
                     CompactQueueContent()
+                        .padding(.bottom, immersiveChromeHeight + 12)
                         .transition(.opacity)
                 } else {
-                    NowPlayingLyricsPager(isShown: showLyricsOnMobile, horizontalInset: 32) {
-                        IOSImmersiveLyricsColumn(
-                            chromeHidden: !showsImmersiveControls,
-                            active: showLyricsOnMobile,
-                            onUserScroll: handleLyricsScroll,
-                            // 点歌词只跳句，不再顺带唤出控制栏：控制栏的
-                            // 出现会改变歌词区高度，和刚起跳的弹簧抢布局。
-                            onLyricTap: nil)
-                    }
-                        // 控制栏出现/收起会改变这一块的高度。高度变化绝不能
-                        // 跟着弹簧逐帧走：每一帧都是一次新尺寸，渲染器要把
-                        // 上百行歌词全部重排，120Hz 下就是明显的掉帧和拖尾。
-                        // 这里让高度一次到位，动画只留给控制栏自己的淡入位移
-                        // （焦点由 `chromeHidden` 冻结参考高度，视觉上不跳）。
-                        .animation(nil, value: showsImmersiveControls)
+                    IOSImmersiveLyricsColumn(
+                        chromeHidden: !showsImmersiveControls,
+                        active: showLyricsOnMobile,
+                        bottomInset: immersiveChromeHeight,
+                        onUserScroll: handleLyricsScroll,
+                        // 点歌词只跳句，不再顺带唤出控制栏：控制栏的
+                        // 出现会改变歌词区高度，和刚起跳的弹簧抢布局。
+                        onLyricTap: nil)
+                        // 歌词视口不再随控制栏收起/展开改变高度：控制栏
+                        // 改成浮层，底部渐隐区由 `bottomInset` 计算。尺寸
+                        // 恒定，渲染器就不会逐帧重排上百行歌词。
                         .opacity(showLyricsOnMobile ? 1 : 0)
                         // 封面缩小是 0.42s 的 frame 动画，歌词如果同一帧淡入，
                         // 两套重活叠在一起会明显卡、还会互相透出重影。等封面
@@ -792,23 +793,42 @@ struct NowPlayingView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
-
-            // 和凌晨那一版一致：控制栏整块从底边移入/移出并淡入淡出，
-            // 收起后直接从布局里移除，歌词接管整块高度。
-            if showsImmersiveControls || !immersiveAutoHidesChrome {
+            // MeloX 式：控制栏浮在内容上方，不占歌词高度；收起时
+            // 进度条 / 播放键 / 功能键三层错峰下滑淡出，歌词视口
+            // 全程不变，既不会重排，也不会在底部空出一块。
+            .overlay(alignment: .bottom) {
                 immersiveControls
-                    // 进度条换成 22pt 高的拖动区后，整块控制栏比原来高；底部补
-                    // 一点留白让控制栏整体上移，不贴着 Home 指示条。
                     .padding(.bottom, 12)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        immersiveChromeHeight = height
+                    }
+                    .allowsHitTesting(
+                        showsImmersiveControls || !immersiveAutoHidesChrome)
+                    .accessibilityHidden(
+                        !(showsImmersiveControls || !immersiveAutoHidesChrome))
+            }
+            // 控制栏收起后，底部渐隐区整块就是唤醒区：点一下控制栏
+            // 原地分层滑回来。刚收起的前 3 秒在这里浮一条呼吸提示，
+            // 提示可在「歌词页调整」里关掉，但点击唤醒始终有效。
+            .overlay(alignment: .bottom) {
+                if immersiveAutoHidesChrome, !showsImmersiveControls {
+                    chromeWakeCatcher
+                        .transition(.opacity)
+                }
             }
         }
         .frame(width: contentWidth)
         .padding(.horizontal, horizontalPadding)
-        .animation(ImmersiveChromeMotion.spring, value: showsImmersiveControls)
+        .sheet(isPresented: $showsImmersiveComments) {
+            if let track = player.currentTrack {
+                SongCommentsView(track: track)
+            }
+        }
         // 空白处不再响应「点两下唤出控制栏」：那条手势会把歌词自己的
-        // 单点跳句拖慢，而且随手一点就容易误触。唤出只保留下滑歌词。
-        // 每次交互把 activity 加一，task 重排 5 秒倒计时。
+        // 单点跳句拖慢，而且随手一点就容易误触。唤出只保留下滑歌词
+        // 或点底部的唤醒区。
         // 每次交互把 activity 加一，task 重排 5 秒倒计时。
         .task(id: immersiveActivity) {
             guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
@@ -833,10 +853,17 @@ struct NowPlayingView: View {
                 revealImmersiveControls()
             } else {
                 showsImmersiveControls = true
+                dismissChromeWakeHint()
             }
         }
+        .onChange(of: settings.showsChromeWakeHint) { enabled in
+            if !enabled { dismissChromeWakeHint() }
+        }
         .onChange(of: settings.autoHideImmersiveControls) { enabled in
-            if !enabled { showsImmersiveControls = true }
+            if !enabled {
+                showsImmersiveControls = true
+                dismissChromeWakeHint()
+            }
         }
         // 均衡器面板打开期间视为持续操作：不参与倒计时，关闭后重新计时。
         .onChange(of: showSoundEffects) { open in
@@ -998,8 +1025,11 @@ struct NowPlayingView: View {
     private func revealImmersiveControls() {
         guard immersiveAutoHidesChrome else { return }
         lyricsScrollUpAccum = 0
-        if !showsImmersiveControls {
-            withAnimation(ImmersiveChromeMotion.spring) { showsImmersiveControls = true }
+        dismissChromeWakeHint()
+        // 歌词底部渐隐区和唤醒区的显隐跟着一起过渡；三层控制栏
+        // 各自的位移/透明度由层内的 `.animation` 接管，不会叠加。
+        withAnimation(.easeInOut(duration: 0.24)) {
+            showsImmersiveControls = true
         }
         immersiveActivity &+= 1
     }
@@ -1023,7 +1053,37 @@ struct NowPlayingView: View {
 
     private func hideImmersiveControls() {
         guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
-        withAnimation(ImmersiveChromeMotion.spring) { showsImmersiveControls = false }
+        // 分层收起的动画由每层自己的 `.animation` 驱动，这里只切状态；
+        // 外层这一下是为了让歌词底部渐隐区和唤醒区一起过渡。
+        withAnimation(.easeInOut(duration: 0.24)) {
+            showsImmersiveControls = false
+        }
+        scheduleChromeWakeHint()
+    }
+
+    /// 收起后 3 秒的呼吸提示；关闭设置只是不显示提示，唤醒区仍可点。
+    private func scheduleChromeWakeHint() {
+        guard settings.showsChromeWakeHint else { return }
+        chromeWakeHintGeneration &+= 1
+        let generation = chromeWakeHintGeneration
+        showsChromeWakeHint = true
+        // 先置 false，等提示真正挂上去后再打开呼吸动画，否则
+        // repeatForever 的初值在插入时就已到位，不会开始循环。
+        chromeWakeHintBreathing = false
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, generation == chromeWakeHintGeneration else { return }
+            withAnimation(.easeOut(duration: 0.3)) {
+                showsChromeWakeHint = false
+            }
+            chromeWakeHintBreathing = false
+        }
+    }
+
+    private func dismissChromeWakeHint() {
+        chromeWakeHintGeneration &+= 1
+        showsChromeWakeHint = false
+        chromeWakeHintBreathing = false
     }
 
     /// 手指向上滑（delta < 0，往后面的歌词翻）→ 收起；向下滑 → 唤出。
@@ -1041,27 +1101,39 @@ struct NowPlayingView: View {
     }
 
     private var immersiveControls: some View {
-        // 和凌晨那一版一致：整块控制栏统一移入/移出，不再分三层错峰。
-        VStack(spacing: 17) {
-            NowPlayingScrubber()
-            CompactTransportControls()
-            CompactSecondaryControls(
-                showsVolumeControl: $showsVolumeControl,
-                showsLyrics: showLyricsOnMobile,
-                showsQueue: showQueueOnMobile,
-                onToggleLyrics: toggleImmersiveLyrics,
-                onToggleQueue: toggleImmersiveQueue,
-                onOpenSoundEffects: { showSoundEffects = true }
-            )
-            // 设置里的「底部按钮位置」只针对最下面这排功能按钮，
-            // 而且只在沉浸页生效：进度条和播放键保持固定，不然整块
-            // 控制区一起飘；黑胶页沿用原来的位置。
-            .offset(
-                y: settings.nowPlayingMode == .immersive
-                    ? CGFloat(settings.immersiveControlsOffset)
-                    : 0
-            )
-            .accessibilityIdentifier("immersiveSecondaryControls")
+        // MeloX 式分层错峰：进度条滑得最远、播放键居中、功能键最近，
+        // 显示/收起各有自己的延迟，整块不再做弹簧位移。
+        let visible = showsImmersiveControls || !immersiveAutoHidesChrome
+        return VStack(spacing: 17) {
+            immersiveChromeLayer(.progress, visible: visible) {
+                NowPlayingScrubber()
+            }
+            immersiveChromeLayer(.transport, visible: visible) {
+                CompactTransportControls()
+            }
+            immersiveChromeLayer(.secondary, visible: visible) {
+                CompactSecondaryControls(
+                    showsVolumeControl: $showsVolumeControl,
+                    showsLyrics: showLyricsOnMobile,
+                    showsQueue: showQueueOnMobile,
+                    canOpenComments: player.currentTrack.map {
+                        SongCommentsMenuButton.isAvailable(for: $0)
+                    } ?? false,
+                    onToggleLyrics: toggleImmersiveLyrics,
+                    onToggleQueue: toggleImmersiveQueue,
+                    onOpenComments: { showsImmersiveComments = true },
+                    onOpenSoundEffects: { showSoundEffects = true }
+                )
+                // 设置里的「底部按钮位置」只针对最下面这排功能按钮，
+                // 而且只在沉浸页生效：进度条和播放键保持固定，不然整块
+                // 控制区一起飘；黑胶页沿用原来的位置。
+                .offset(
+                    y: settings.nowPlayingMode == .immersive
+                        ? CGFloat(settings.immersiveControlsOffset)
+                        : 0
+                )
+                .accessibilityIdentifier("immersiveSecondaryControls")
+            }
         }
         .padding(.top, 14)
         // 页面忽略了安全区。留出 16pt 正好压住 Home Indicator 上方那点空隙：
@@ -1072,6 +1144,53 @@ struct NowPlayingView: View {
         .layoutPriority(1)
         .simultaneousGesture(immersiveInteractionGestures())
         .accessibilityIdentifier("immersiveControls")
+    }
+
+    private func immersiveChromeLayer<Content: View>(
+        _ layer: ImmersiveChromeLayer,
+        visible: Bool,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        content()
+            .offset(y: visible ? 0 : layer.hiddenOffset)
+            .opacity(visible ? 1 : 0)
+            .animation(
+                .smooth(duration: 0.24)
+                    .delay(visible ? layer.showDelay : layer.hideDelay),
+                value: visible
+            )
+    }
+
+    /// 控制栏收起后的底部唤醒区：铺满控制栏原本的高度，整块可点；
+    /// 前 3 秒在中间浮一条呼吸提示。
+    private var chromeWakeCatcher: some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: max(immersiveChromeHeight, 120))
+            .contentShape(Rectangle())
+            .onTapGesture { revealImmersiveControls() }
+            .overlay {
+                if settings.showsChromeWakeHint, showsChromeWakeHint {
+                    Text("轻点此处显示控制栏")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.72))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            .white.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .transition(.opacity)
+                        .opacity(chromeWakeHintBreathing ? 0.45 : 1)
+                        .animation(
+                            .easeInOut(duration: 1.15).repeatForever(autoreverses: true),
+                            value: chromeWakeHintBreathing)
+                        .onAppear { chromeWakeHintBreathing = true }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityLabel("显示控制栏")
+            .accessibilityAddTraits(.isButton)
     }
 
     private func immersiveArtworkContent(artworkDimension: CGFloat) -> some View {
@@ -1234,10 +1353,8 @@ struct NowPlayingView: View {
                     .opacity(showLyricsOnMobile ? 0 : 1)
                     .allowsHitTesting(!showLyricsOnMobile)
 
-                NowPlayingLyricsPager(isShown: showLyricsOnMobile, horizontalInset: 32) {
-                    IOSMinimalLyricsColumn {
-                        showLyricsOnMobile = false
-                    }
+                IOSMinimalLyricsColumn {
+                    showLyricsOnMobile = false
                 }
                 .opacity(showLyricsOnMobile ? 1 : 0)
                 .allowsHitTesting(showLyricsOnMobile)
@@ -1927,16 +2044,21 @@ private struct IOSImmersiveLyricsColumn: View {
     var chromeHidden: Bool = false
     /// 这一列歌词是否在前台（切到封面/评论页时为 false）。
     var active: Bool = true
+    /// 底部浮层（控制栏）占掉的高度。大于 0 时按实际视口高度换算
+    /// 底部渐隐区，控制栏浮在上面也不会压住正在唱的那几行。
+    var bottomInset: CGFloat = 0
     var onUserScroll: ((CGFloat) -> Void)? = nil
     var onLyricTap: (() -> Void)? = nil
 
     init(horizontal: Bool = false,
          chromeHidden: Bool = false,
          active: Bool = true,
+         bottomInset: CGFloat = 0,
          onUserScroll: ((CGFloat) -> Void)? = nil,
          onLyricTap: (() -> Void)? = nil) {
         self.chromeHidden = chromeHidden
         self.active = active
+        self.bottomInset = bottomInset
         self.onUserScroll = onUserScroll
         self.onLyricTap = onLyricTap
         // LyricsView 是 UIKit 视图，必须在主线程构造；SwiftUI 的 View init
@@ -1947,7 +2069,32 @@ private struct IOSImmersiveLyricsColumn: View {
     }
 
     var body: some View {
-        ZStack {
+        Group {
+            if bottomInset > 0 {
+                GeometryReader { proxy in
+                    column(viewportHeight: proxy.size.height)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                }
+            } else {
+                column(viewportHeight: nil)
+            }
+        }
+    }
+
+    /// 控制栏可见时，歌词底部在控制栏上沿之前就淡到全透明；
+    /// 收起后渐隐区下移，多出的几句保持全亮，只在最底边淡出。
+    private func bottomFade(for viewportHeight: CGFloat?) -> (opaque: CGFloat, end: CGFloat) {
+        guard !chromeHidden else { return (0.96, 0.985) }
+        guard bottomInset > 0, let height = viewportHeight, height > 1 else {
+            return (0.86, 0.97)
+        }
+        let clear = min(1, max(0.45, (height - bottomInset) / height))
+        return (clear * 0.84, clear)
+    }
+
+    private func column(viewportHeight: CGFloat?) -> some View {
+        let fade = bottomFade(for: viewportHeight)
+        return ZStack {
             // 渲染器必须常驻：切歌时 `lyrics` 先变 nil、等解析完再变新歌词。
             // 以前按 `if let lyrics` 装卸这个视图，新歌词到达那一刻视图才
             // 插入，`onAppear` 的 install 跑在布局完成之前，歌词装进去却
@@ -1955,8 +2102,8 @@ private struct IOSImmersiveLyricsColumn: View {
             MelismaLyricsSurface(
                 model: melisma,
                 chromeHidden: chromeHidden,
-                bottomOpaque: chromeHidden ? 0.96 : 0.86,
-                bottomFadeEnd: chromeHidden ? 0.985 : 0.97,
+                bottomOpaque: fade.opaque,
+                bottomFadeEnd: fade.end,
                 onUserScroll: onUserScroll, onLyricTap: onLyricTap,
                 active: active)
                 .accessibilityIdentifier("syncedLyricsScroll")
@@ -2058,9 +2205,36 @@ private enum ImmersiveArtworkTransition {
     )
 }
 
-/// 控制栏收放：弹簧起跳（MeloX 同款），不是平滑平移。
-private enum ImmersiveChromeMotion {
-    static let spring = Animation.spring(response: 0.38, dampingFraction: 0.72)
+/// 控制栏三层各自的收起位移与错峰延迟，数值取自 MeloX（进度条 180 /
+/// 播放键 165 / 功能键 148）。越靠上的层滑得越远，收起时像依次沉下去。
+private enum ImmersiveChromeLayer {
+    case progress
+    case transport
+    case secondary
+
+    var hiddenOffset: CGFloat {
+        switch self {
+        case .progress: 180
+        case .transport: 165
+        case .secondary: 148
+        }
+    }
+
+    var showDelay: Double {
+        switch self {
+        case .progress: 0.025
+        case .transport: 0.05
+        case .secondary: 0.075
+        }
+    }
+
+    var hideDelay: Double {
+        switch self {
+        case .progress: 0.075
+        case .transport: 0.05
+        case .secondary: 0.025
+        }
+    }
 }
 
 private enum ImmersiveArtworkFrame: Hashable {
@@ -2369,8 +2543,10 @@ private struct CompactSecondaryControls: View {
     @Binding var showsVolumeControl: Bool
     let showsLyrics: Bool
     let showsQueue: Bool
+    let canOpenComments: Bool
     let onToggleLyrics: () -> Void
     let onToggleQueue: () -> Void
+    let onOpenComments: () -> Void
     let onOpenSoundEffects: () -> Void
 
     var body: some View {
@@ -2391,18 +2567,14 @@ private struct CompactSecondaryControls: View {
             )
             .frame(maxWidth: .infinity)
 
+            // 音量入口不再占底部这一格，换成评论区（音量面板与按钮
+            // 代码保留在 `volumeButton` 里，需要时换回来即可）。
             secondaryButton(
-                icon: volumeIcon,
-                label: showsVolumeControl ? "关闭音量控制" : "显示音量控制",
-                isActive: showsVolumeControl
-            ) {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                    showsVolumeControl.toggle()
-                }
-            }
-            // The panel itself is drawn by the page (`volumeLayer`), above
-            // everything else, from this button's frame.
-            .anchorPreference(key: CompactVolumeButtonAnchorKey.self, value: .bounds) { $0 }
+                icon: "text.bubble",
+                label: "查看评论"
+            ) { onOpenComments() }
+            .disabled(!canOpenComments)
+            .opacity(canOpenComments ? 1 : 0.35)
 
             secondaryButton(
                 icon: "list.bullet",
@@ -2410,6 +2582,22 @@ private struct CompactSecondaryControls: View {
                 isActive: showsQueue
             ) { onToggleQueue() }
         }
+    }
+
+    /// 原来的音量入口，暂时不上屏。
+    private var volumeButton: some View {
+        secondaryButton(
+            icon: volumeIcon,
+            label: showsVolumeControl ? "关闭音量控制" : "显示音量控制",
+            isActive: showsVolumeControl
+        ) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                showsVolumeControl.toggle()
+            }
+        }
+        // The panel itself is drawn by the page (`volumeLayer`), above
+        // everything else, from this button's frame.
+        .anchorPreference(key: CompactVolumeButtonAnchorKey.self, value: .bounds) { $0 }
     }
 
     private var volumeIcon: String {

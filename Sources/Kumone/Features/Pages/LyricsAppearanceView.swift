@@ -108,17 +108,11 @@ struct LyricsAppearanceView: View {
                     .font(.caption)
             }
 
-            Section {
-                Toggle("隐藏翻页指示点", isOn: $settings.hidesLyricsPageIndicator)
-                Text("歌词页底部那两个小圆点（歌词 / 评论翻页）。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
             if settings.nowPlayingMode == .immersive {
                 Section {
                     Toggle("控制栏自动隐藏", isOn: $settings.autoHideImmersiveControls)
-                    Text("歌词页 5 秒无操作自动收起底部控制栏；上滑唤出。点歌词只跳转，不唤醒控制栏。只作用于沉浸模式竖屏。")
+                    Toggle("底部唤醒提示", isOn: $settings.showsChromeWakeHint)
+                    Text("控制栏收起后，歌词底部会浮出 3 秒「轻点此处显示控制栏」呼吸提示；关掉只隐藏提示，那块区域始终可以点击唤出控制栏。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

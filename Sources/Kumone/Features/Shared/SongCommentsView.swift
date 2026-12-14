@@ -24,8 +24,8 @@ struct SongCommentsMenuButton: View {
 #if os(iOS)
 /// A song's comments, presented as a sheet on the now-playing screen and from
 /// track menus. Backed by `SongCommentsViewController` — the same controller
-/// the now-playing pager embeds — so sorting, paging, floors and the share
-/// card are identical in both places.
+/// the regular layout's column embeds — so sorting, paging and floors are
+/// identical in both places.
 struct SongCommentsView: View {
     let track: Track
 
