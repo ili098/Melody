@@ -409,6 +409,19 @@ final class MelismaLyricsModel: ObservableObject {
         heartbeat = nil
     }
 
+    /// 面板重新变得可见时补一次排版和绘制。
+    ///
+    /// 渲染器发现自己在 alpha≈0 的祖先里会停掉帧循环（省电）。歌词是异步
+    /// 匹配的，面板恰好在那段时间里是隐藏的；词到了、alpha 回到 1，帧循环
+    /// 却不会自己醒来。不重装文档（那会重放入场动画），只让它按当前时钟
+    /// 重新排版并画一帧。
+    func forceRedraw() {
+        guard lyricsView.document?.groups.isEmpty == false else { return }
+        lyricsView.setNeedsLayout()
+        lyricsView.layoutIfNeeded()
+        lyricsView.refreshLayout()
+    }
+
     /// 换歌前的硬重置：把渲染器里的旧图层、旧位图缓存全部丢掉。
     /// `clear` 只拆图层，烘焙缓存还在；同一块区域复用缓存时，上一首的
     /// 高亮残影会跟着新歌词一起浮上来——也就是换歌时那一下「鬼影」。
@@ -775,7 +788,14 @@ struct MelismaLyricsSurface: View {
             }
             .onChange(of: active) { value in
                 model.lyricsView.automaticDisplayUpdates = value
-                if value { model.lyricsView.setNeedsLayout() }
+                if value { model.forceRedraw() }
+            }
+            // 词是异步匹配出来的：面板先以 alpha 0 存在（hasLyrics 为假），
+            // 渲染器会因此停掉帧循环；等词到了、面板重新可见时，如果没人
+            // 主动补一帧，屏幕会一直空到下一次页面重建——也就是「切歌后
+            // 整首没有歌词，退出播放页再进来才有」。
+            .onChange(of: hasLyrics) { shown in
+                if shown { model.forceRedraw() }
             }
             .onReceive(player.$lyricTTML) { ttml in
                 // 后台升级完成：同一首歌内二次装载。所有权、时间轴都走

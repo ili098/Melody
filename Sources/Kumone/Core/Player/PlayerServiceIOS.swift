@@ -1969,14 +1969,22 @@ final class PlayerService: ObservableObject {
         lyricPreloadTask?.cancel()
         guard !usesOfflineQueue else { return }
         lyricPreloadTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(7))
+            // 2 秒就够让当前这首自己的歌词先落地了；再晚，用户在第 3–6 秒
+            // 切歌时预加载还没开始，新歌就得现场匹配（几秒空白）。
+            try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled, let self, self.isPlaying,
                   let current = self.currentTrack else { return }
             let next: Track?
-            if let first = self.playNextList.first {
+            if self.isFMMode {
+                next = self.fmUpcoming.first
+            } else if let first = self.playNextList.first {
                 next = first
             } else if self.activeQueue.indices.contains(self.currentIndex + 1) {
                 next = self.activeQueue[self.currentIndex + 1]
+            } else if self.repeatMode == .all, let first = self.activeQueue.first,
+                      first.id != current.id {
+                // 列表循环：最后一首的下一首是第一首，预加载要跟播放器一致。
+                next = first
             } else {
                 next = nil
             }

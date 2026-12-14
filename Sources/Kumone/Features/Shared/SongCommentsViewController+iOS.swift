@@ -1035,8 +1035,21 @@ private final class MaskedBodyView: UIView {
 extension UIImage {
     /// SF Symbol at a size and weight, for drawing outside SwiftUI.
     static func symbol(_ name: String, pointSize: CGFloat, weight: UIFont.Weight) -> UIImage? {
-        UIImage(systemName: name,
-                withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight))
+        let symbolWeight: UIImage.SymbolWeight
+        switch weight {
+        case .ultraLight: symbolWeight = .ultraLight
+        case .thin: symbolWeight = .thin
+        case .light: symbolWeight = .light
+        case .medium: symbolWeight = .medium
+        case .semibold: symbolWeight = .semibold
+        case .bold: symbolWeight = .bold
+        case .heavy: symbolWeight = .heavy
+        case .black: symbolWeight = .black
+        default: symbolWeight = .regular
+        }
+        return UIImage(systemName: name,
+                       withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize,
+                                                                      weight: symbolWeight))
     }
 }
 
