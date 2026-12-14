@@ -1977,7 +1977,11 @@ private struct IOSImmersiveLyricsColumn: View {
                         .padding(.top, 4)
                         .padding(.trailing, 6)
                 }
-                .opacity(hasLyrics ? 1 : 0)
+                // 不要把可见性绑在 `hasLyrics` 上。词是异步匹配出来的，切歌
+                // 瞬间为 nil；这一层的 body 在分页容器里不一定跟着刷新，
+                // 透明度会永久停在 0——渲染器据此判定「祖先不可见」，停掉
+                // 帧循环、手势也不响应，表现就是整首空白、滑不动，直到页面
+                // 被重建。没有词时下面的空态会盖在上面，歌词层保持可见即可。
                 .allowsHitTesting(hasLyrics)
                 // 和 MeloX 一样整层走 plusLighter：歌词是「发光」叠在
                 // 背景上，逐字扫过时亮度和背景的流动光影互相叠加，才有

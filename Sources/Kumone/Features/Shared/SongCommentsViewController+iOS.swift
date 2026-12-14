@@ -228,7 +228,9 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
         let paged = content.sort == .hot ? content.hot : content.latest
         list.apply(.init(phase: content.phase, sections: sections, isLoadingMore: content.isLoadingMore,
                          loadMoreError: content.loadMoreError, showsEnd: !content.hasMore && !paged.isEmpty,
-                         pending: content.pendingLikes, canLike: account.authenticatedAccountID != nil))
+                         pending: content.pendingLikes, canLike: account.authenticatedAccountID != nil,
+                         // 推荐流不带楼层：上游在这一档只给评论列表，点不进回复。
+                         showsReplyLinks: content.sort != .recommended))
     }
 
     // MARK: Actions
