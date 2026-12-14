@@ -804,6 +804,11 @@ struct MelismaLyricsSurface: View {
             }
     }
 
+    /// 播放器手上有没有这首歌的词（行级或 TTML 任一份）。
+    private var hasLyrics: Bool {
+        player.lyrics?.isEmpty == false || player.lyricTTML != nil
+    }
+
 }
 
 /// 只放行纵向拖动的 pan；横向的交还给外层 TabView（歌词 ↔ 评论）。
