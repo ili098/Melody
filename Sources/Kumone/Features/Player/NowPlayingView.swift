@@ -803,7 +803,10 @@ struct NowPlayingView: View {
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.size.height
                     } action: { height in
-                        immersiveChromeHeight = height
+                        // 控制栏本体只有两百多点高。测量偶尔会把整块内容
+                        // 的高度带进来（歌词渐隐区被撑到半屏、提示跟着跑到
+                        // 歌词中间就是它干的），这里夹住上限。
+                        immersiveChromeHeight = min(height, 260)
                     }
                     .allowsHitTesting(
                         showsImmersiveControls || !immersiveAutoHidesChrome)
@@ -1162,15 +1165,17 @@ struct NowPlayingView: View {
             )
     }
 
-    /// 控制栏收起后的底部唤醒区：铺满控制栏原本的高度，整块可点；
-    /// 前 3 秒在中间浮一条呼吸提示。
+    /// 控制栏收起后的底部唤醒区：固定一条贴着屏幕底部的窄带，只覆盖
+    /// 歌词已经淡出、看不见的那段区域。以前这里用控制栏的测量高度，
+    /// 那个值会被整块内容撑大，提示被顶到歌词中间、可点区域也跟着
+    /// 铺了半屏；这里改成固定高度，提示钉在窄带中间，不再跟着乱跑。
     private var chromeWakeCatcher: some View {
         Color.clear
             .frame(maxWidth: .infinity)
-            .frame(height: max(immersiveChromeHeight, 120))
+            .frame(height: 180)
             .contentShape(Rectangle())
             .onTapGesture { revealImmersiveControls() }
-            .overlay(alignment: .top) {
+            .overlay {
                 if settings.showsChromeWakeHint, showsChromeWakeHint {
                     Text("轻点此处显示控制栏")
                         .font(.system(size: 12, weight: .medium))
@@ -1180,7 +1185,6 @@ struct NowPlayingView: View {
                         .background(
                             .white.opacity(0.12),
                             in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        .padding(.top, 8)
                         .transition(.opacity)
                         .opacity(chromeWakeHintBreathing ? 0.45 : 1)
                         .animation(
@@ -2040,6 +2044,7 @@ struct LyricMainText: View {
 #if os(iOS)
 private struct IOSImmersiveLyricsColumn: View {
     @EnvironmentObject private var player: PlayerService
+    @EnvironmentObject private var settings: SettingsManager
     // MelismaKit 的原生逐字歌词：解析、排版、弹簧滚动、模糊与扫光都由它负责，
     // 这里只把 kumone 已解析好的歌词映射过去（见 MelismaLyricsSurface.swift）。
     @StateObject private var melisma: MelismaLyricsModel
@@ -2094,6 +2099,13 @@ private struct IOSImmersiveLyricsColumn: View {
         return (clear * 0.84, clear)
     }
 
+    /// 无歌词 / 加载中占位也要落在「播放歌词位置」上，和真正唱的
+    /// 那一行同一个高度，不居中浮在屏幕中间。
+    private func emptyStateOffset(_ viewportHeight: CGFloat?) -> CGFloat {
+        guard let height = viewportHeight, height > 1 else { return 0 }
+        return height * settings.lyricsFocusPosition - height / 2
+    }
+
     private func column(viewportHeight: CGFloat?) -> some View {
         let fade = bottomFade(for: viewportHeight)
         return ZStack {
@@ -2136,6 +2148,7 @@ private struct IOSImmersiveLyricsColumn: View {
                             .foregroundStyle(.white.opacity(0.6))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .offset(y: emptyStateOffset(viewportHeight))
                 } else if player.lyricsPhase == .empty {
                     VStack(spacing: 14) {
                         Image(systemName: "text.quote")
@@ -2157,11 +2170,13 @@ private struct IOSImmersiveLyricsColumn: View {
                         .buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .offset(y: emptyStateOffset(viewportHeight))
                 } else {
                     ProgressView()
                         .controlSize(.small)
                         .tint(.white)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .offset(y: emptyStateOffset(viewportHeight))
                 }
             }
         }

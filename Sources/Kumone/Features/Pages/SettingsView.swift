@@ -263,7 +263,7 @@ struct SettingsView: View {
                             value: $settings.portraitLyricsOffset,
                             in: SettingsManager.portraitLyricsOffsetRange
                         )
-                        Text("竖屏歌词页整体上下微调；控制栏收起后按同一位置排版，不会再跳一下")
+                        Text("竖屏歌词页整体上下微调（负值上移、正值下移）；控制栏收起后按同一位置排版，不会再跳一下")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

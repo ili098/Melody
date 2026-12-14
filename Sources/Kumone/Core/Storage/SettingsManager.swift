@@ -817,7 +817,7 @@ final class SettingsManager: ObservableObject {
             defaults.object(forKey: Keys.autoHideImmersiveControls) as? Bool ?? true
         showsChromeWakeHint =
             defaults.object(forKey: Keys.showsChromeWakeHint) as? Bool ?? true
-        lyricsFocusPosition = defaults.object(forKey: Keys.lyricsFocusPosition) as? Double ?? 0.40
+        lyricsFocusPosition = defaults.object(forKey: Keys.lyricsFocusPosition) as? Double ?? 0.25
         animatedArtwork =
             defaults.object(forKey: Keys.animatedArtwork) as? Bool ?? false
         autoCheckLxUpdates =
