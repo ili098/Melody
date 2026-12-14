@@ -47,11 +47,12 @@ final class PlaybackClockDiagnostics: ObservableObject {
         let track = player.currentTrack
         let duration = player.duration
         let lines = player.lyrics?.lines ?? []
+        let f = Self.fmt
 
         func lineText(_ index: Int) -> String {
             guard lines.indices.contains(index) else { return "—" }
             let line = lines[index]
-            return "\(index) \"\(line.text)\" \(fmt(line.time))–\(fmt(line.end))"
+            return "\(index) \"\(line.text)\" \(f(line.time))–\(f(line.end))"
         }
         func expectedIndex(at time: TimeInterval) -> Int {
             var result = -1
@@ -66,17 +67,17 @@ final class PlaybackClockDiagnostics: ObservableObject {
         rows.append("track=\(track.map { "\($0.id) \($0.name) — \($0.artistNames)" } ?? "nil")")
         rows.append("quality=\(player.servedQuality ?? "-") duet=\(lines.isEmpty ? "-" : "\(lines.count)行")")
         if let raw {
-            rows.append("automix=on engine=\(raw.isFile ? "file" : "stream") deck=\(raw.deck) raw=\(fmt(raw.raw)) lead=\(fmt(raw.lead))")
+            rows.append("automix=on engine=\(raw.isFile ? "file" : "stream") deck=\(raw.deck) raw=\(f(raw.raw)) lead=\(f(raw.lead))")
         } else {
             rows.append("automix=off")
         }
-        rows.append("live=\(fmt(live)) progress=\(fmt(player.progress)) duration=\(fmt(duration))")
+        rows.append("live=\(f(live)) progress=\(f(player.progress)) duration=\(f(duration))")
         rows.append("playing=\(player.isPlaying) buffering=\(player.isBuffering) phase=\(player.lyricsPhase) lyricsTrack=\(player.lyricsTrackID.map(String.init) ?? "nil")")
-        rows.append("lyrics fed=\(fmt(sample.fed)) renderer=\(fmt(sample.renderer)) shift=\(fmt(sample.shift)) following=\(sample.following)")
+        rows.append("lyrics fed=\(f(sample.fed)) renderer=\(f(sample.renderer)) shift=\(f(sample.shift)) following=\(sample.following)")
         rows.append("lyrics focus=\(sample.focus)/\(sample.groups) playing=\(sample.playing) highlighted=\(sample.highlighted)")
         rows.append("displayedLine: \(lineText(sample.focus))")
         rows.append("expectedLine@live: \(lineText(expectedIndex(at: live + sample.shift)))")
-        rows.append("delta(renderer-live)=\(fmt(sample.renderer - live - sample.shift))")
+        rows.append("delta(renderer-live)=\(f(sample.renderer - live - sample.shift))")
         return rows.joined(separator: "\n")
     }
 
