@@ -165,9 +165,9 @@ final class SettingsManager: ObservableObject {
         static let loudnessCompensation = "settings.loudnessCompensation"
         static let autoMixLead = "settings.autoMixLeadSeconds"
         static let autoMixAlways = "settings.autoMixAlways"
+        static let audioCacheLimit = "settings.audioCacheLimit"
         #if os(macOS)
         static let menuBarPlayer = "settings.showMenuBarPlayer"
-        static let audioCacheLimit = "settings.audioCacheLimit"
         static let outputDevice = "settings.outputDeviceUID"
         #endif
         static let desktopLyricsCentered = "settings.desktopLyricsCentered"
