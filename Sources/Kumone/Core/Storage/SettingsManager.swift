@@ -120,6 +120,7 @@ final class SettingsManager: ObservableObject {
     enum Keys {
         static let quality = "settings.audioQuality"
         static let downloadQuality = "settings.downloadQuality"
+        static let playbackClockHUD = "settings.playbackClockHUD"
         static let appearance = "settings.appearance"
         static let playerBackgroundStyle = "settings.playerBackgroundStyle"
         static let showBeatVignette = "settings.showBeatVignette"
@@ -199,6 +200,13 @@ final class SettingsManager: ObservableObject {
 
     /// 下载实际使用的档位。
     var effectiveDownloadQuality: AudioQuality { downloadQuality ?? audioQuality }
+
+    /// 播放时钟诊断悬浮窗（引擎位置 / 发布进度 / 歌词时间）。
+    @Published var showsClockDiagnostics: Bool {
+        didSet {
+            UserDefaults.standard.set(showsClockDiagnostics, forKey: Keys.playbackClockHUD)
+        }
+    }
 
     static let audioCacheSizeRangeMB = 100...10_000
     static let audioCacheSizeStepMB = 100
@@ -744,6 +752,7 @@ final class SettingsManager: ObservableObject {
         audioQuality = defaults.string(forKey: Keys.quality).flatMap(AudioQuality.init) ?? .exhigh
         // 没有存过（或存的是空）就跟随播放音质。
         downloadQuality = defaults.string(forKey: Keys.downloadQuality).flatMap(AudioQuality.init)
+        showsClockDiagnostics = defaults.bool(forKey: Keys.playbackClockHUD)
         // 音频文件缓存默认关闭。
         //
         // 它会整段保存播放过的音频，出过的问题都很难查：半截文件被当成

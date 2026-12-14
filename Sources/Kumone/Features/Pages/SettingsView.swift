@@ -139,6 +139,7 @@ struct SettingsView: View {
                 #if os(iOS)
                 Toggle("预加载下一首", isOn: $settings.preloadsNextTrack)
                 Toggle("启动时自动播放", isOn: $settings.autoPlayOnLaunch)
+                Toggle("播放时钟诊断", isOn: $settings.showsClockDiagnostics)
                 NavigationLink(value: SettingsPage.soundEffects) {
                     HStack {
                         Text("音效")

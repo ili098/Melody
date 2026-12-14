@@ -248,6 +248,14 @@ final class PlayerService: ObservableObject {
     /// 混音引擎的位置要从音频队列同步取，心跳里每拍读它会卡主线程。
     var isAutoMixEngaged: Bool { usesAutoMixEngine }
 
+    /// 时钟诊断用：引擎原始位置、呈现延迟、当前是文件还是流、哪一路 deck。
+    var autoMixDebugSnapshot: (raw: TimeInterval, lead: TimeInterval, isFile: Bool, deck: String)? {
+        guard usesAutoMixEngine, let backend = autoMixBackend, let raw = backend.position else {
+            return nil
+        }
+        return (raw, backend.audibleLead, backend.hasLocalFile, String(describing: backend.activeDeck))
+    }
+
     /// 真的在出声，而不只是「用户按了播放」。
     ///
     /// `isPlaying` 是意图：点播放就置 true，哪怕音频流还卡在

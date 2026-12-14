@@ -310,6 +310,16 @@ final class MelismaLyricsModel: ObservableObject {
         // 真的停住由 stalled 兜底（位置 0.5 秒没前进）。
         let stalled = player.isPlaying && (now - lastAdvanceAt) > .milliseconds(500)
         let playing = player.isPlaying && !stalled
+        // 时钟诊断：把喂进去的时间、渲染器自己的时间、当前焦点行一起记下来。
+        PlaybackClockDiagnostics.shared.note(
+            fed: time,
+            renderer: lyricsView.currentMediaTime,
+            shift: installedTTMLShift,
+            focus: lyricsView.lastFrame?.timeline.focus ?? -1,
+            playing: lyricsView.lastFrame?.timeline.playing ?? [],
+            highlighted: lyricsView.lastFrame?.timeline.highlighted ?? [],
+            groups: lyricsView.document?.groups.count ?? 0,
+            following: lyricsView.isFollowing)
 
         // 渲染器内部时钟一旦被某次暂停/缓冲采样锚在旧位置，只靠
         // synchronize 的「差值 > 0.5 秒才当 seek」判断不一定能拉回来：
