@@ -20,15 +20,13 @@ enum ExportTagger {
     static func tag(_ url: URL, track: Track, scope: String) async -> URL {
         var metadata = Metadata(title: track.name, artist: track.artistNames,
                                 album: track.album.name, artwork: nil, lyrics: nil)
-        // 歌词要和「播放时听到的那一份」一致：下载时保存的侧车可能是
-        // 另一个平台/另一个版本，时间轴和人声差几秒，导出后就成了
-        // 「歌词和唱的对不上」。所以先用播放器同一套匹配器现解析，
-        // 拿不到再用侧车兜底。
-        if let resolved = await resolveForExport(track),
-           let text = enhancedLRC(from: resolved.lyrics) {
-            metadata.lyrics = text
-        } else if let response = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope) {
+        // 侧车在下载完成时就按「播放同一套匹配器」存好了，直接内嵌即可。
+        // 只有侧车缺失（旧下载）才现解析一次兜底。
+        if let response = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope) {
             metadata.lyrics = lyricsText(response)
+        } else if let resolved = await resolveForExport(track),
+                  let text = enhancedLRC(from: resolved.lyrics) {
+            metadata.lyrics = text
         }
         if let picture = track.album.picUrl.flatMap(URL.init(string:)) {
             metadata.artwork = await OfflineMetadataStore.shared.artwork(url: picture, scope: scope)

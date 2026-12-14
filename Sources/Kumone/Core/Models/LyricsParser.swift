@@ -480,6 +480,25 @@ enum LyricsParser {
         }.joined(separator: "\n")
     }
 
+    /// 带逐字时间的行还原成 `yrc` 文本（毫秒）：
+    /// `[行起,行时长](词起,词时长,0)词…`。解析器读回来是同一份逐字，
+    /// 离线侧车和导出都用它。
+    static func yrcText(from lines: [LyricLine]) -> String {
+        lines.compactMap { line -> String? in
+            guard let words = line.words, words.count > 1 else { return nil }
+            let start = Int((line.time * 1000).rounded())
+            let duration = max(0, Int(((line.end - line.time) * 1000).rounded()))
+            var body = ""
+            for word in words where !word.text.isEmpty {
+                let wordStart = Int((word.start * 1000).rounded())
+                let wordDuration = max(0, Int(((word.end - word.start) * 1000).rounded()))
+                body += "(\(wordStart),\(wordDuration),0)\(word.text)"
+            }
+            guard !body.isEmpty else { return nil }
+            return "[\(start),\(duration)]\(body)"
+        }.joined(separator: "\n")
+    }
+
     /// LRC 头部的 `[offset:毫秒]`。正数让歌词提前，负数延后。
     private static func lrcOffset(in text: String) -> TimeInterval {
         let tag = #/\[offset:\s*([+-]?\d+)\s*\]/#
