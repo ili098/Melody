@@ -31,8 +31,8 @@ final class MelismaLyricsModel: ObservableObject {
     /// 控制栏可见时歌词视图的高度，用于收起后的聚焦位补偿。
     private var visibleAlignHeight: CGFloat = 0
     private var chromeIsHidden = false
-    /// 最近一次对账重装的时间：屏幕上还空着时的重试间隔。
-    private var lastReconcileAt = ContinuousClock.now
+    /// 最近一次 reload 的输入，自愈重装时原样重放。
+    private var lastReloadInputs: (lyrics: ParsedLyrics?, ttml: TTMLPresentation?, duration: TimeInterval)?
     private var installedDuration: TimeInterval = -1
     private var installedVerbatim = true
     private var installedTranslation = true
@@ -276,47 +276,19 @@ final class MelismaLyricsModel: ObservableObject {
     /// 另外再看一眼播放位置：超过 0.5 秒没前进就当作停住，把 playing 置 false。
     /// AVPlayer 的 `timeControlStatus` 有时已经报 .playing，声音却还没出来
     /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
-    /// 渲染器里必须就是播放器此刻认定的「这首歌 + 这份词」。
-    ///
-    /// 切歌是一条跨异步的交接链：`currentTrack` 先换，歌词归属晚一拍才到，
-    /// TTML 再在后台升级。链上任何一次装载只要被归属校验挡掉、或者被
-    /// TabView 的转场跳过，屏幕就会一直空着（或停在上一首），而且之后
-    /// 没有任何事件会再触发一次重装——表现出来就是「切歌后整首没有歌词，
-    /// 切到评论页再回来才有」。
-    ///
-    /// 所以不押某一条通知：每拍心跳把播放器的输入和渲染器手里的文档对一次
-    /// 账，不一致就按播放器现在的输入整份重装。`reload` 自己判重，正常播放
-    /// 时这里什么都不会发生。
-    private func reconcile(with player: PlayerService) {
-        // 只有播放器认定「这份词属于当前这首歌」才允许计数，和 `reload`
-        // 的所有权校验同一个口径。
-        guard player.lyricsTrackID == player.currentTrack?.id else { return }
-        let hasSomething = player.lyrics?.isEmpty == false
-            || player.lyricTTML?.document.groups.isEmpty == false
-        guard hasSomething else { return }
-
-        let inputsChanged = player.lyrics != installedLyrics
-            || player.lyricTTML != installedTTML
-        if inputsChanged {
-            lastReconcileAt = .now
-            reload(player.lyrics, ttml: player.lyricTTML,
-                   duration: player.duration, force: true)
+    private func push(_ player: PlayerService) {
+        // 自愈：词已发布、归属也对，但渲染器里没有文档——说明任何一条
+        // 装载路径都没走到。0.2 秒一拍的心跳里原样重放最近一次输入。
+        if player.lyrics?.isEmpty == false,
+           player.lyricsTrackID == player.currentTrack?.id,
+           lyricsView.document?.groups.isEmpty != false,
+           let last = lastReloadInputs {
+            installedLyrics = nil
+            installedTTML = nil
+            installedTrackKey = nil
+            reload(last.lyrics, ttml: last.ttml, duration: last.duration, force: true)
             return
         }
-        // 输入一致但屏幕上还是没有内容：装载那次撞在视图还没进窗口 /
-        // 还没有尺寸的时候。视图在窗口里才补，一秒最多补一次。
-        let blank = lyricsView.document?.groups.isEmpty != false
-            || lyricsView.lastFrame == nil
-        guard blank, lyricsView.window != nil,
-              lyricsView.bounds.width > 0, lyricsView.bounds.height > 0,
-              lastReconcileAt.duration(to: .now) > .seconds(1) else { return }
-        lastReconcileAt = .now
-        reload(player.lyrics, ttml: player.lyricTTML,
-               duration: player.duration, force: true)
-    }
-
-    private func push(_ player: PlayerService) {
-        reconcile(with: player)
         // 控制栏可见期间持续记录视图高度；隐藏后冻结在最后值。
         // 渲染器拿它当焦点参考高度，视口变高焦点也钉在原像素上。
         if !chromeIsHidden {
@@ -425,6 +397,7 @@ final class MelismaLyricsModel: ObservableObject {
         duration: TimeInterval,
         force: Bool = false
     ) {
+        lastReloadInputs = (lyrics, ttml, duration)
         // 所有权校验：只有播放器认定「这份歌词属于当前这首歌」才允许装载。
         //
         // 切歌是一个多字段、跨异步的交接：currentTrack 先换，lyrics 要等
@@ -736,12 +709,6 @@ struct MelismaLyricsSurface: View {
                 // `player.lyricTTML` 还是上一份。发布新词时播放器紧接着
                 // 会把 TTML 清掉并单独发一次，由下面的订阅接手。
                 model.reload(lyrics, ttml: nil, duration: player.duration)
-            }
-            .onReceive(player.$lyricsTrackID) { _ in
-                // 归属比歌词晚一拍到（切歌的 willSet 顺序）：那次 reload
-                // 会被归属校验挡掉，这里用已经落地的歌词补装一次。
-                model.reload(player.lyrics, ttml: player.lyricTTML,
-                             duration: player.duration)
             }
             .onChange(of: chromeHidden) { hidden in
                 model.setChromeHidden(hidden)
