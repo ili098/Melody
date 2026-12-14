@@ -349,7 +349,7 @@ struct PlaybackInfoView: View {
             return report.fallbackReason == nil ? "官方音源" : "官方音源 · 兜底"
         case .cloud: return "云盘 · 官方地址"
         case .lx: return report.scriptName ?? "未知脚本"
-        case .cache: return "本地缓存"
+        case .cache: return "缓存播放"
         case .download: return "已下载到本机"
         }
     }

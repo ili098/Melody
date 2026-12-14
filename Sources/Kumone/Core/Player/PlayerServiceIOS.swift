@@ -973,6 +973,7 @@ final class PlayerService: ObservableObject {
         // 新歌而被判成「没换歌」，位置就错着不动了——也就是「人声已经
         // 唱到第五句，逐字还停在前一句」。
         currentTrack = track
+        PlaybackCacheCatalog.shared.note(track)
         isPlaying = true
         scheduleLyricPreload()
         // 不做「30 秒无声自动切歌」。音频卡住时留在原地：真正取到地址但
@@ -1049,6 +1050,20 @@ final class PlayerService: ObservableObject {
                 trackID: track.id, route: .download, quality: quality, size: nil
             )
             await playOfflineFile(lease, for: track, generation: generation, resumeAt: resumeAt)
+            return
+        }
+        guard generation == resolveGeneration else { return }
+
+        // 播放缓存：上一次播放（流式镜像 / 智能混音预取）已经把整首落到
+        // 本地，直接用它，不再重新取链。坏文件由「不读本地副本」的重试兜住。
+        if !skipsLocalCopies,
+           let cached = await EngineAudioCache.shared.cachedFile(trackID: track.id) {
+            guard generation == resolveGeneration else { return }
+            PlaybackDiagnostics.shared.localFile(
+                trackID: track.id, route: .cache,
+                quality: cached.level, size: Int(cached.size))
+            await playCachedFile(cached.url, quality: cached.level,
+                                 for: track, generation: generation, resumeAt: resumeAt)
             return
         }
         guard generation == resolveGeneration else { return }
@@ -2392,6 +2407,16 @@ final class PlayerService: ObservableObject {
         return lease
     }
 
+    /// 直接播本机缓存下来的整首文件。文件由 `EngineAudioCache` 管理，
+    /// 没有下载租约；查找时已按 LRU 触碰过，正常播放不会在途中被淘汰。
+    private func playCachedFile(_ url: URL, quality: String?, for track: Track,
+                                generation: Int, resumeAt: TimeInterval = 0) async {
+        servedQuality = quality
+        _ = await installResolvedAsset(
+            Self.makeAsset(url: url, quality: quality), for: track,
+            generation: generation, durationMS: nil, resumeAt: resumeAt)
+    }
+
     private func playOfflineFile(_ lease: OfflinePlaybackLease, for track: Track, generation: Int,
                                  resumeAt: TimeInterval = 0) async {
         servedQuality = lease.descriptor.identity.quality
@@ -2989,6 +3014,7 @@ extension PlayerService: AutoMixPlaybackHost {
 
         lyricsTrackID = nil
         currentTrack = next
+        PlaybackCacheCatalog.shared.note(next)
         playbackAccountID = AccountStore.shared.profile?.userId
         servedQuality = prepared.level
         unblockSource = prepared.unblockSource

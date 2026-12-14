@@ -753,13 +753,25 @@ final class SettingsManager: ObservableObject {
         // 没有存过（或存的是空）就跟随播放音质。
         downloadQuality = defaults.string(forKey: Keys.downloadQuality).flatMap(AudioQuality.init)
         showsLyricsRenderDiagnostics = defaults.bool(forKey: Keys.lyricsRenderHUD)
-        // 音频文件缓存默认关闭。
+        // 音频文件缓存的默认值按平台分开。
         //
-        // 它会整段保存播放过的音频，出过的问题都很难查：半截文件被当成
-        // 完整副本、清理任务长期占住 AudioCache 这个 actor、损坏条目让
-        // 播放停在「解析中」。lx-y-music 只缓存播放地址（id_音质 → URL），
-        // 不碰音频本体，所以这里对齐它。离线仍然可用——用户手动下载的
-        // 歌走 DownloadManager，和这个缓存无关。
+        // iOS 的播放缓存现在是 `EngineAudioCache`（流式镜像、智能混音预取、
+        // 精确拖动都建立在它上面），默认开启；旧的 `AudioCache` 仍然不参与
+        // 播放（见 `PlayerServiceIOS.cacheEnabled`）。macOS 沿用原来的判断：
+        // 旧缓存出过半截文件、坏条目、清理任务长期占住 actor 的问题，默认关。
+        #if os(iOS)
+        // iOS 的播放缓存由 `EngineAudioCache` 负责（流式镜像、智能混音预取、
+        // 精确拖动都建立在它上面），默认开启；旧的 `AudioCache` 仍然不参与
+        // 播放（见 `PlayerServiceIOS.cacheEnabled`）。
+        let playbackCacheEnabledByDefault = "settings.playbackCache.enabledByDefault.v1"
+        if defaults.bool(forKey: playbackCacheEnabledByDefault) {
+            enableAudioCache = defaults.object(forKey: Keys.enableAudioCache) as? Bool ?? true
+        } else {
+            enableAudioCache = true
+            defaults.set(true, forKey: Keys.enableAudioCache)
+            defaults.set(true, forKey: playbackCacheEnabledByDefault)
+        }
+        #else
         let audioCacheDisabled = "settings.audioCache.disabledByDefault.v1"
         if defaults.bool(forKey: audioCacheDisabled) {
             enableAudioCache = defaults.object(forKey: Keys.enableAudioCache) as? Bool ?? false
@@ -768,6 +780,7 @@ final class SettingsManager: ObservableObject {
             defaults.set(false, forKey: Keys.enableAudioCache)
             defaults.set(true, forKey: audioCacheDisabled)
         }
+        #endif
         preloadsNextTrack = defaults.object(forKey: Keys.preloadsNextTrack) as? Bool ?? true
         // A size somebody chose stays chosen; the untouched default becomes automatic.
         audioCacheAutomatic = defaults.object(forKey: Keys.audioCacheAutomatic) as? Bool

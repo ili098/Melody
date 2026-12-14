@@ -78,6 +78,19 @@ struct StorageSpaceView: View {
             }
 
             Section {
+                NavigationLink {
+                    CachedMusicView()
+                } label: {
+                    Label("缓存管理", systemImage: "internaldrive")
+                }
+            } footer: {
+                Text("智能混音与流式播放自动留下的整首音频；再次播放会直接命中，不再请求音源。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Section {
                 Button(action: onManageDownloads) {
                     HStack {
                         Label("已下载", systemImage: "arrow.down.circle")

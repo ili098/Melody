@@ -138,6 +138,7 @@ struct SettingsView: View {
                 }
                 #if os(iOS)
                 Toggle("预加载下一首", isOn: $settings.preloadsNextTrack)
+                Toggle("播放缓存", isOn: $settings.enableAudioCache)
                 Toggle("启动时自动播放", isOn: $settings.autoPlayOnLaunch)
                 Toggle("歌词渲染诊断", isOn: $settings.showsLyricsRenderDiagnostics)
                 NavigationLink(value: SettingsPage.soundEffects) {

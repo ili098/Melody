@@ -184,6 +184,81 @@ actor EngineAudioCache {
             || VocalStemCache.isSidecar(url)
     }
 
+    // MARK: - 缓存管理
+
+    /// 一首缓存的完整音频。文件名里带着 `trackID-档位-来源.扩展名`，
+    /// 「缓存管理」页据此分组；歌名/歌手另由 `PlaybackCacheCatalog` 记。
+    struct CachedFile: Identifiable, Hashable, Sendable {
+        let url: URL
+        let trackID: Int
+        let level: String
+        let source: String
+        let fileExtension: String
+        let size: Int64
+        let modified: Date
+
+        var id: String { url.path }
+    }
+
+    /// 所有可复用的整首音频（不含 `.part`、歌词与音轨侧车）。
+    func cachedFiles() -> [CachedFile] {
+        lookupDirectories
+            .flatMap { files(in: $0) }
+            .compactMap { entry in
+                guard !Self.isAuxiliary(entry.url) else { return nil }
+                return Self.cachedFile(entry)
+            }
+    }
+
+    /// 某首歌最新的一份缓存文件。
+    func cachedFile(trackID: Int) -> CachedFile? {
+        lookupDirectories
+            .flatMap { files(in: $0) }
+            .filter { !Self.isAuxiliary($0.url) && Self.trackID(of: $0.url) == trackID }
+            .max { $0.modified < $1.modified }
+            .flatMap(Self.cachedFile)
+    }
+
+    /// 删掉某首歌的全部缓存（所有档位/来源），连同紧随音频的 `.lrc`。
+    /// 正在写的 `.part` 不动：那是当前播放的流镜像。
+    @discardableResult
+    func removeCachedFiles(trackID: Int) -> Int {
+        var removed = 0
+        for entry in lookupDirectories.flatMap({ files(in: $0) })
+        where Self.trackID(of: entry.url) == trackID {
+            guard !entry.url.lastPathComponent.hasSuffix(Self.partSuffix) else { continue }
+            do {
+                try FileManager.default.removeItem(at: entry.url)
+                removed += 1
+            } catch {
+                continue
+            }
+            let lyrics = entry.url.deletingPathExtension()
+                .appendingPathExtension(Self.lyricsExtension)
+            try? FileManager.default.removeItem(at: lyrics)
+        }
+        return removed
+    }
+
+    /// 文件名前半段就是 trackID，第 2 段是档位，其余是来源。
+    private static func trackID(of url: URL) -> Int? {
+        Int(url.lastPathComponent.prefix { $0 != "-" })
+    }
+
+    private static func cachedFile(_ entry: Entry) -> CachedFile? {
+        let stem = (entry.url.lastPathComponent as NSString).deletingPathExtension
+        let parts = stem.split(separator: "-")
+        guard parts.count >= 3, let id = Int(parts[0]) else { return nil }
+        return CachedFile(
+            url: entry.url,
+            trackID: id,
+            level: String(parts[1]),
+            source: parts.dropFirst(2).joined(separator: "-"),
+            fileExtension: entry.url.pathExtension,
+            size: entry.size,
+            modified: entry.modified)
+    }
+
     /// Stable temporary path for progressive writes of the same key, in the
     /// directory the setting currently selects. Pure path math (directory
     /// creation is idempotent), so not isolated.
