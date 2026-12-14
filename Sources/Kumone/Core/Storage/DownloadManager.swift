@@ -569,7 +569,9 @@ final class DownloadManager: ObservableObject {
                 .replacingOccurrences(of: ":", with: "_")
             let target = directory.appendingPathComponent("\(base).\(ext)")
             if (try? FileManager.default.copyItem(at: lease.url, to: target)) != nil {
-                urls.append(target)
+                // 导出的是「能直接给别的播放器用」的文件：歌名、歌手、专辑、
+                // 封面和已匹配的歌词（逐字优先）都写进标签。
+                urls.append(await ExportTagger.tag(target, track: track, scope: scope))
             }
             try? await OfflineStore.shared.release(lease)
         }
