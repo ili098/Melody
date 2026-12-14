@@ -223,8 +223,8 @@ final class QueuePrefetcher {
         guard let scope else { return }
         // 下载完成时已经按播放同一套匹配器存过侧车，别用平台原始返回把它
         // 覆盖掉——那份可能是另一版歌词，导出内嵌后会和人声对不上。
-        let existing = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope)
-        let lyrics = existing ?? (try? await MusicAPI.lyric(id: track.id))
+        var lyrics = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope)
+        if lyrics == nil { lyrics = try? await MusicAPI.lyric(id: track.id) }
         guard !Task.isCancelled else { return }
         await OfflineMetadataStore.shared.keepPlaybackData(track: track, lyrics: lyrics, scope: scope)
     }
