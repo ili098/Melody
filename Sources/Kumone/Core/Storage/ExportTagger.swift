@@ -117,7 +117,11 @@ enum ExportTagger {
                 let next = after.firstIndex(of: "(") ?? after.endIndex
                 let word = after[..<next]
                 if let stamp, !word.isEmpty {
-                    text += "<\(timestamp(stamp))>\(word)"
+                    // YRC 的时间单位是毫秒，增强 LRC 的 `<mm:ss.xx>` 是秒。
+                    // 以前直接把毫秒塞进 timestamp，整首歌的歌词都写成了
+                    // 两三百分钟以后：本地播放器点歌词就 seek 到曲尾之外，
+                    // 表现成「点一下歌词直接切下一首」。
+                    text += "<\(timestamp(stamp / 1000))>\(word)"
                 } else {
                     text += word
                 }
@@ -128,7 +132,7 @@ enum ExportTagger {
                 text = line[line.index(after: close)...].replacingOccurrences(of: #"\(\d+,\d+,\d+\)"#,
                                                                              with: "", options: .regularExpression)
             }
-            lines.append("[\(timestamp(start))]\(text)")
+            lines.append("[\(timestamp(start / 1000))]\(text)")
         }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
