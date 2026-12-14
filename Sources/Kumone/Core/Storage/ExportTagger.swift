@@ -3,10 +3,10 @@ import Foundation
 
 /// 导出已下载歌曲时写进文件的元数据：歌名、歌手、专辑、封面、歌词。
 ///
-/// 歌词优先用逐字歌词（YRC）转成带时间戳的增强 LRC，没有逐字就用普通
-/// LRC；写进的是播放器通用的歌词标签。格式按容器分三种：
-/// MP3 写 ID3v2.4、FLAC 写 Vorbis comment + PICTURE、m4a 走 AVFoundation
-/// 的元数据通道。任何一步失败都保留原文件，不让导出失败。
+/// 歌词跟播放器当前用的那份一致：平台给逐字就写逐字增强 LRC，平台给
+/// 逐行就写逐行 LRC，不跨平台重新匹配、也不凭空生成词时间。格式按容器
+/// 分三种：MP3 写 ID3v2.4、FLAC 写 Vorbis comment + PICTURE、m4a 走
+/// AVFoundation 的元数据通道。任何一步失败都保留原文件，不让导出失败。
 enum ExportTagger {
     struct Metadata {
         var title: String
@@ -20,9 +20,12 @@ enum ExportTagger {
     static func tag(_ url: URL, track: Track, scope: String) async -> URL {
         var metadata = Metadata(title: track.name, artist: track.artistNames,
                                 album: track.album.name, artwork: nil, lyrics: nil)
-        // 侧车在下载完成时就按「播放同一套匹配器」存好了，直接内嵌即可。
-        // 只有侧车缺失（旧下载）才现解析一次兜底。
-        if let response = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope) {
+        // 歌词跟着「这首歌现在用的那份」走：正在播放就是播放器里的同一份，
+        // 否则用下载时按同一套匹配器存下的侧车。不在导出时重新匹配，
+        // 避免换到另一个平台、时间轴对不上。
+        if let playing = await MainActor.run(body: { playingLyrics(trackID: track.id) }) {
+            metadata.lyrics = enhancedLRC(from: playing)
+        } else if let response = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope) {
             metadata.lyrics = lyricsText(response)
         } else if let resolved = await resolveForExport(track),
                   let text = enhancedLRC(from: resolved.lyrics) {
@@ -46,13 +49,30 @@ enum ExportTagger {
         }
     }
 
+    /// 播放器当前展示的歌词，只有确实是这首歌的才返回。
+    @MainActor
+    private static func playingLyrics(trackID: Int) -> ParsedLyrics? {
+        let player = PlayerService.shared
+        guard player.currentTrack?.id == trackID,
+              player.lyricsTrackID == trackID,
+              let lyrics = player.lyrics, !lyrics.isEmpty else { return nil }
+        return lyrics
+    }
+
     // MARK: - 歌词
 
-    /// 逐字优先：YRC 的 `[start,dur](start,dur,0)字…` 转成增强 LRC 的
-    /// `[mm:ss.xx]<mm:ss.xx>字…`，不支持逐字的播放器仍能按行显示。
+    /// 逐字优先，但只在这份歌词「真的是逐字」时才写词级时间；平台给的
+    /// 是逐行 LRC 就原样保留逐行，不凭空补词时间。
     static func lyricsText(_ response: LyricResponse) -> String? {
-        if let yrc = response.yrc?.lyric, !yrc.isEmpty, let converted = enhancedLRC(fromYRC: yrc) {
-            return converted
+        if let yrc = response.yrc?.lyric, !yrc.isEmpty {
+            let parsed = LyricsParser.parse(format: .yrc, content: yrc)
+            if parsed.hasWordTiming, let converted = enhancedLRC(from: parsed) {
+                return converted
+            }
+            // 逐行歌词：优先保留平台原始 LRC 文本；没有就用 YRC 还原出的
+            // 纯行文本（不带任何 `<...>` 词时间）。
+            if let lrc = response.lrc?.lyric, !lrc.isEmpty { return lrc }
+            if let lineOnly = enhancedLRC(from: parsed) { return lineOnly }
         }
         if let lrc = response.lrc?.lyric, !lrc.isEmpty { return lrc }
         return nil
@@ -78,14 +98,15 @@ enum ExportTagger {
         }
     }
 
-    /// 已解析歌词 → 增强 LRC：有逐字就写词级 `<mm:ss.xx>`，没有就整行；
-    /// 两种都保留 `[mm:ss.xx]` 行头，不认逐字的播放器仍能按行滚动。
+    /// 已解析歌词 → 增强 LRC：平台给的是逐字才写词级 `<mm:ss.xx>`，
+    /// 平台给的是逐行就保持原样的一行一个 `[mm:ss.xx]`，不凭空造词时间。
     static func enhancedLRC(from parsed: ParsedLyrics) -> String? {
+        let wordTimed = parsed.hasWordTiming
         var rows: [String] = []
         rows.reserveCapacity(parsed.lines.count)
         for line in parsed.lines {
             let text: String
-            if let words = line.words, words.count > 1 {
+            if wordTimed, let words = line.words, words.count > 1 {
                 var buffer = ""
                 for word in words where !word.text.isEmpty {
                     buffer += "<\(timestamp(word.start))>\(word.text)"
@@ -98,43 +119,6 @@ enum ExportTagger {
             rows.append("[\(timestamp(line.time))]\(text)")
         }
         return rows.isEmpty ? nil : rows.joined(separator: "\n")
-    }
-
-    static func enhancedLRC(fromYRC yrc: String) -> String? {
-        var lines: [String] = []
-        for raw in yrc.split(separator: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            guard line.hasPrefix("["), let close = line.firstIndex(of: "]") else { continue }
-            let head = line[line.index(after: line.startIndex)..<close]
-            let parts = head.split(separator: ",")
-            guard let start = parts.first.flatMap({ Double($0) }) else { continue }
-            var text = ""
-            var rest = line[line.index(after: close)...]
-            while let open = rest.firstIndex(of: "("), let end = rest[open...].firstIndex(of: ")") {
-                let inner = rest[rest.index(after: open)..<end]
-                let stamp = inner.split(separator: ",").first.flatMap { Double($0) }
-                let after = rest[rest.index(after: end)...]
-                let next = after.firstIndex(of: "(") ?? after.endIndex
-                let word = after[..<next]
-                if let stamp, !word.isEmpty {
-                    // YRC 的时间单位是毫秒，增强 LRC 的 `<mm:ss.xx>` 是秒。
-                    // 以前直接把毫秒塞进 timestamp，整首歌的歌词都写成了
-                    // 两三百分钟以后：本地播放器点歌词就 seek 到曲尾之外，
-                    // 表现成「点一下歌词直接切下一首」。
-                    text += "<\(timestamp(stamp / 1000))>\(word)"
-                } else {
-                    text += word
-                }
-                rest = after[next...]
-            }
-            // 没有逐字片段时退回整行文本（YRC 里偶尔只有行时间）。
-            if text.isEmpty {
-                text = line[line.index(after: close)...].replacingOccurrences(of: #"\(\d+,\d+,\d+\)"#,
-                                                                             with: "", options: .regularExpression)
-            }
-            lines.append("[\(timestamp(start / 1000))]\(text)")
-        }
-        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     private static func timestamp(_ seconds: Double) -> String {
