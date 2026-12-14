@@ -779,6 +779,7 @@ struct NowPlayingView: View {
                         // 歌词视口不再随控制栏收起/展开改变高度：控制栏
                         // 改成浮层，底部渐隐区由 `bottomInset` 计算。尺寸
                         // 恒定，渲染器就不会逐帧重排上百行歌词。
+                        .offset(y: CGFloat(settings.portraitLyricsOffset))
                         .opacity(showLyricsOnMobile ? 1 : 0)
                         // 封面缩小是 0.42s 的 frame 动画，歌词如果同一帧淡入，
                         // 两套重活叠在一起会明显卡、还会互相透出重影。等封面
@@ -1169,7 +1170,7 @@ struct NowPlayingView: View {
             .frame(height: max(immersiveChromeHeight, 120))
             .contentShape(Rectangle())
             .onTapGesture { revealImmersiveControls() }
-            .overlay {
+            .overlay(alignment: .top) {
                 if settings.showsChromeWakeHint, showsChromeWakeHint {
                     Text("轻点此处显示控制栏")
                         .font(.system(size: 12, weight: .medium))
@@ -1179,6 +1180,7 @@ struct NowPlayingView: View {
                         .background(
                             .white.opacity(0.12),
                             in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .padding(.top, 8)
                         .transition(.opacity)
                         .opacity(chromeWakeHintBreathing ? 0.45 : 1)
                         .animation(

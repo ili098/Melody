@@ -29,6 +29,8 @@ struct TrackRow: View {
     var removableFromPlaylistID: Int?
     var onRemoved: (() -> Void)?
     var onRecommendationReplaced: ((Track) -> Void)?
+    /// 已下载页的长按菜单：把这首的文件交给系统分享面板。
+    var onExport: (() -> Void)?
     let onPlay: () -> Void
 
     @EnvironmentObject private var player: PlayerService
@@ -51,7 +53,8 @@ struct TrackRow: View {
 
     init(track: Track, index: Int, style: TrackRowStyle = .full, playability: TrackPlayability = .playable,
          trailingText: String? = nil, removableFromPlaylistID: Int? = nil, onRemoved: (() -> Void)? = nil,
-         onRecommendationReplaced: ((Track) -> Void)? = nil, onPlay: @escaping () -> Void) {
+         onRecommendationReplaced: ((Track) -> Void)? = nil, onExport: (() -> Void)? = nil,
+         onPlay: @escaping () -> Void) {
         self.track = track
         self.index = index
         self.style = style
@@ -60,6 +63,7 @@ struct TrackRow: View {
         self.removableFromPlaylistID = removableFromPlaylistID
         self.onRemoved = onRemoved
         self.onRecommendationReplaced = onRecommendationReplaced
+        self.onExport = onExport
         self.onPlay = onPlay
         _downloadState = ObservedObject(wrappedValue: DownloadManager.shared.trackState(for: track.id))
     }
@@ -348,6 +352,9 @@ struct TrackRow: View {
     private var contextMenuItems: some View {
         Button("播放") { onPlay() }
         TrackDownloadActions(track: track)
+        if let onExport {
+            Button("导出") { onExport() }
+        }
         Button("下一首播放") {
             player.addToPlayNext(track)
         }
@@ -620,6 +627,8 @@ struct TrackListView: View {
     var onRemoved: ((Track) -> Void)?
     var recommendationContext: RecommendationContext?
     var onRecommendationReplaced: ((Track, Track) -> Void)?
+    /// 长按菜单里的「导出」：只有已下载页传，其它列表不显示。
+    var onExport: ((Track) -> Void)?
     var selection: Binding<Set<Int>>?
     var layout: Layout = .stack
     /// What a row tap plays, starting at that row; defaults to `tracks`. A
@@ -663,7 +672,8 @@ struct TrackListView: View {
             onRemoved: { onRemoved?(track) },
             onRecommendationReplaced: recommendationContext == nil || recommendationHandler == nil
                 ? nil
-                : { replacement in recommendationHandler?(track, replacement) }
+                : { replacement in recommendationHandler?(track, replacement) },
+            onExport: onExport.map { handler in { handler(track) } }
         ) {
             player.play(tracks: playableTracks, source: source, startAt: track,
                         context: context)

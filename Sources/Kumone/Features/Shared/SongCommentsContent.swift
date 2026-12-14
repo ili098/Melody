@@ -100,11 +100,28 @@ final class SongCommentsContent: ObservableObject {
         loadMoreError = nil
         do {
             switch sort {
-            case .recommended, .latest:
+            case .recommended:
+                // 热评走 v2 接口：只有它每一条都带 replyCount，楼层入口
+                // 才显示得出「N 条回复」。最新仍旧用旧的列表接口分页。
+                async let latestTask = MusicAPI.comments(threadID: threadID, limit: pageSize,
+                                                        offset: 0, using: client)
+                async let hotTask = MusicAPI.hotComments(threadID: threadID, page: 1,
+                                                         pageSize: pageSize, using: client)
+                let page = try await latestTask
+                let hotPage = try? await hotTask
+                guard requestGeneration == generation else { return }
+                hotIDs = []
+                hot = (hotPage?.comments ?? page.hot).filter { hotIDs.insert($0.id).inserted }
+                latestIDs = []
+                latest = page.latest.filter { latestIDs.insert($0.id).inserted }
+                total = page.total
+                nextOffset = pageSize
+                hasMore = page.more && !page.latest.isEmpty
+            case .latest:
                 let page = try await MusicAPI.comments(threadID: threadID, limit: pageSize, offset: 0, using: client)
                 guard requestGeneration == generation else { return }
                 hotIDs = []
-                hot = sort == .recommended ? page.hot.filter { hotIDs.insert($0.id).inserted } : []
+                hot = []
                 latestIDs = []
                 latest = page.latest.filter { latestIDs.insert($0.id).inserted }
                 total = page.total

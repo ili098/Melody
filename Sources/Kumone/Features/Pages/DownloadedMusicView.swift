@@ -43,7 +43,9 @@ struct DownloadedMusicView: View {
                 }
             }
         } rows: { layout in
-            TrackListView(tracks: visible, source: .none, selection: isSelecting ? $selectedIDs : nil,
+            TrackListView(tracks: visible, source: .none,
+                          onExport: { track in exportTrack(track) },
+                          selection: isSelecting ? $selectedIDs : nil,
                           layout: layout)
                 .disabled(isRemoving)
                 .padding(.horizontal, Theme.Layout.contentInset - 10)
@@ -96,6 +98,21 @@ struct DownloadedMusicView: View {
         isExporting = true
         Task {
             let urls = await downloads.exportFiles(trackIDs: ids)
+            isExporting = false
+            guard !urls.isEmpty else {
+                ToastCenter.shared.show(String(localized: "没有可导出的文件"))
+                return
+            }
+            exportURLs = urls
+            showsExport = true
+        }
+    }
+
+    private func exportTrack(_ track: Track) {
+        guard !isExporting else { return }
+        isExporting = true
+        Task {
+            let urls = await downloads.exportFiles(trackIDs: [track.id])
             isExporting = false
             guard !urls.isEmpty else {
                 ToastCenter.shared.show(String(localized: "没有可导出的文件"))

@@ -151,6 +151,7 @@ final class SettingsManager: ObservableObject {
         static let duetRightInset = "settings.lyricsDuetRightInset"
         static let immersiveControlsOffset = "settings.immersiveControlsOffset"
         static let immersiveArtworkOffset = "settings.immersiveArtworkOffset"
+        static let portraitLyricsOffset = "settings.portraitLyricsOffset"
         static let autoPlayOnLaunch = "settings.autoPlayOnLaunch"
         static let showsVipBadge = "settings.showsVipBadge"
         static let volume = "settings.volume"
@@ -423,6 +424,9 @@ final class SettingsManager: ObservableObject {
     /// 沉浸页大封面的上下位置，单位 pt。负值往上、正值往下。
     /// 只移动封面本身，歌词小窗和底部控制栏不跟着动。
     static let immersiveArtworkOffsetRange: ClosedRange<Double> = -120...120
+    /// 竖屏歌词页整体上下微调，单位 pt。负值往上、正值往下。
+    /// 幅度刻意收小：只是让歌词在视口里挪一点，不移出屏幕。
+    static let portraitLyricsOffsetRange: ClosedRange<Double> = -36...36
     /// 控制栏的默认位置：比贴底再往下 18pt，按钮不再悬在半空。
     static let immersiveControlsDefaultOffset: Double = 12
 
@@ -542,6 +546,22 @@ final class SettingsManager: ObservableObject {
                 return
             }
             UserDefaults.standard.set(clamped, forKey: Keys.immersiveArtworkOffset)
+        }
+    }
+
+    /// 竖屏歌词页的上下位置。控制栏收起/展开都按同一个值排版，
+    /// 不会因为控制栏显隐再跳一次。
+    @Published var portraitLyricsOffset: Double {
+        didSet {
+            let clamped = min(
+                max(portraitLyricsOffset, Self.portraitLyricsOffsetRange.lowerBound),
+                Self.portraitLyricsOffsetRange.upperBound
+            )
+            guard clamped == portraitLyricsOffset else {
+                portraitLyricsOffset = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Keys.portraitLyricsOffset)
         }
     }
 
@@ -838,6 +858,10 @@ final class SettingsManager: ObservableObject {
         immersiveArtworkOffset = min(
             max(savedArtworkOffset, Self.immersiveArtworkOffsetRange.lowerBound),
             Self.immersiveArtworkOffsetRange.upperBound)
+        let savedLyricsOffset = defaults.object(forKey: Keys.portraitLyricsOffset) as? Double ?? 0
+        portraitLyricsOffset = min(
+            max(savedLyricsOffset, Self.portraitLyricsOffsetRange.lowerBound),
+            Self.portraitLyricsOffsetRange.upperBound)
         autoPlayOnLaunch = defaults.object(forKey: Keys.autoPlayOnLaunch) as? Bool ?? false
         // 旧的「高度倍率」已废除，清掉遗留值，免得下次误读。
         defaults.removeObject(forKey: "settings.immersiveControlsHeight")
