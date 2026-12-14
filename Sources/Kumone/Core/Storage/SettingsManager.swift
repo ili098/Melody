@@ -631,16 +631,16 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    #if os(macOS)
-
-    /// Audio cache LRU limit in bytes; 0 = unlimited. AudioCache reads the
-    /// same defaults key at startup and receives changes from here.
+    /// 播放缓存（`EngineAudioCache`）的 LRU 上限，单位字节；0 = 不限。
+    /// 平台共用：iOS 在「缓存管理」页选，macOS 在设置页选。
     @Published var audioCacheLimit: Int64 {
         didSet {
             UserDefaults.standard.set(audioCacheLimit, forKey: Keys.audioCacheLimit)
             Task { await EngineAudioCache.shared.setLimitBytes(audioCacheLimit) }
         }
     }
+
+    #if os(macOS)
 
     /// CoreAudio UID of the chosen output device; "" follows the system
     /// default. UID rather than the numeric AudioDeviceID, which is not
@@ -658,11 +658,9 @@ final class SettingsManager: ObservableObject {
 
     static let mainWindowAmbientBackgroundIntensityRange = 0.5...1.5
 
-    #if os(macOS)
     /// Default song-cache ceiling, shared with `AudioCache` so the two cannot
     /// disagree about what "unset" means.
     nonisolated static let defaultAudioCacheLimit: Int64 = 2_147_483_648  // 2 GB
-    #endif
 
     /// Artwork-tinted overlay on the main app interface.
     @Published var showMainWindowAmbientBackground: Bool {
@@ -864,9 +862,9 @@ final class SettingsManager: ObservableObject {
         autoMixLeadSeconds =
             defaults.object(forKey: Keys.autoMixLead) as? Double ?? 0
         autoMixAlways = defaults.object(forKey: Keys.autoMixAlways) as? Bool ?? false
-        #if os(macOS)
         audioCacheLimit = (defaults.object(forKey: Keys.audioCacheLimit) as? Int64)
             ?? Self.defaultAudioCacheLimit
+        #if os(macOS)
         outputDeviceUID = defaults.string(forKey: Keys.outputDevice) ?? ""
         #endif
         desktopLyricsCentered = defaults.object(forKey: Keys.desktopLyricsCentered) as? Bool ?? false

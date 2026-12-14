@@ -6,9 +6,14 @@ import SwiftUI
 /// 直接命中（`PlayerServiceIOS.resolveAndLoad` 先查这里），不再重新取链。
 struct CachedMusicView: View {
     @ObservedObject private var player = PlayerService.shared
+    @ObservedObject private var settings = SettingsManager.shared
     @State private var rows: [Row] = []
     @State private var isLoading = true
     @State private var confirmClear = false
+
+    /// 可选上限，单位 GB。默认 2 GB。
+    private static let limitOptionsGB = [2, 4, 6, 8]
+    private static let bytesPerGB: Int64 = 1_073_741_824
 
     struct Row: Identifiable {
         let trackID: Int
@@ -23,6 +28,19 @@ struct CachedMusicView: View {
 
     var body: some View {
         List {
+            Section {
+                Picker("缓存上限", selection: limitBinding) {
+                    ForEach(limitOptions, id: \.self) { gb in
+                        Text("\(gb) GB").tag(gb)
+                    }
+                }
+                .pickerStyle(.menu)
+            } header: {
+                Text("上限")
+            } footer: {
+                Text("当前占用 \(size(totalBytes))。超过上限时按最久未播放自动清理。")
+            }
+
             if isLoading {
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 200)
@@ -78,6 +96,28 @@ struct CachedMusicView: View {
     }
 
     private var totalBytes: Int64 { rows.reduce(0) { $0 + $1.bytes } }
+
+    private var limitGB: Int {
+        let value = Int((Double(settings.audioCacheLimit) / Double(Self.bytesPerGB)).rounded())
+        return max(1, value)
+    }
+
+    /// 选项固定 2/4/6/8；如果存着一个别的值（旧版本写的），也列出来，
+    /// 免得选中的档位在菜单里找不到。
+    private var limitOptions: [Int] {
+        var options = Self.limitOptionsGB
+        if !options.contains(limitGB) {
+            options.append(limitGB)
+            options.sort()
+        }
+        return options
+    }
+
+    private var limitBinding: Binding<Int> {
+        Binding(
+            get: { limitGB },
+            set: { settings.audioCacheLimit = Int64($0) * Self.bytesPerGB })
+    }
 
     private func rowLabel(_ row: Row) -> some View {
         HStack(spacing: 12) {
