@@ -120,7 +120,6 @@ final class SettingsManager: ObservableObject {
     enum Keys {
         static let quality = "settings.audioQuality"
         static let downloadQuality = "settings.downloadQuality"
-        static let lyricsRenderHUD = "settings.lyricsRenderHUD"
         static let appearance = "settings.appearance"
         static let playerBackgroundStyle = "settings.playerBackgroundStyle"
         static let showBeatVignette = "settings.showBeatVignette"
@@ -200,13 +199,6 @@ final class SettingsManager: ObservableObject {
 
     /// 下载实际使用的档位。
     var effectiveDownloadQuality: AudioQuality { downloadQuality ?? audioQuality }
-
-    /// 歌词渲染诊断悬浮窗：文档组数 / 最后一帧年龄 / 窗口与刷新状态。
-    @Published var showsLyricsRenderDiagnostics: Bool {
-        didSet {
-            UserDefaults.standard.set(showsLyricsRenderDiagnostics, forKey: Keys.lyricsRenderHUD)
-        }
-    }
 
     static let audioCacheSizeRangeMB = 100...10_000
     static let audioCacheSizeStepMB = 100
@@ -763,7 +755,6 @@ final class SettingsManager: ObservableObject {
         audioQuality = defaults.string(forKey: Keys.quality).flatMap(AudioQuality.init) ?? .exhigh
         // 没有存过（或存的是空）就跟随播放音质。
         downloadQuality = defaults.string(forKey: Keys.downloadQuality).flatMap(AudioQuality.init)
-        showsLyricsRenderDiagnostics = defaults.bool(forKey: Keys.lyricsRenderHUD)
         // 音频文件缓存的默认值按平台分开。
         //
         // iOS 的播放缓存现在是 `EngineAudioCache`（流式镜像、智能混音预取、

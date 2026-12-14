@@ -46,15 +46,6 @@ final class MelismaLyricsModel: ObservableObject {
     /// 两次都走 reload 会让同一份文档装两遍，旧图层叠在新图层下面就是鬼影。
     private var installedTrackKey: String?
 
-    // MARK: 渲染诊断（只读，不影响渲染）
-
-    /// 最近一次 reload 做了什么：install / skip:same / clear:notOwned / clear:empty。
-    private var lastReloadNote = "-"
-    private var lastReloadAt = Date()
-    /// 最后一帧的时间轴上时间，用来算「多久没出新帧」。
-    private var lastFrameSeen: TimeInterval = -1
-    private var lastFrameChangedAt = Date()
-
     /// 心跳。渲染器的时钟是「收到 playing:true 就自己按宿主时间外推」，
     /// 只在状态变化时喂采样还不够——AVPlayer 卡在缓冲、或者地址根本放不出来
     /// 的时候，没有任何事件会再触发一次同步，歌词就自顾自逐字往下跑。
@@ -285,59 +276,6 @@ final class MelismaLyricsModel: ObservableObject {
     /// 另外再看一眼播放位置：超过 0.5 秒没前进就当作停住，把 playing 置 false。
     /// AVPlayer 的 `timeControlStatus` 有时已经报 .playing，声音却还没出来
     /// （音频会话切换、输出设备重建、直链被 CDN 拒），这段时间歌词不该跑。
-    /// 把这一拍看到的渲染器状态交给诊断面板。只读，不改变任何状态。
-    private func reportRenderState(fed: TimeInterval) {
-        let frameTime = lyricsView.lastFrame?.timeline.time ?? -1
-        if frameTime != lastFrameSeen {
-            lastFrameSeen = frameTime
-            lastFrameChangedAt = Date()
-        }
-        let hidden = Self.hiddenAncestor(lyricsView)
-        LyricsRenderDiagnostics.shared.note(.init(
-            source: ObjectIdentifier(self).hashValue & 0xFFFF,
-            compact: compact,
-            groups: lyricsView.document?.groups.count ?? 0,
-            frameTime: frameTime,
-            frameAge: frameTime < 0 ? -1 : Date().timeIntervalSince(lastFrameChangedAt),
-            fed: fed,
-            renderer: lyricsView.currentMediaTime,
-            following: lyricsView.isFollowing,
-            installedLyrics: installedLyrics != nil,
-            installedTTML: installedTTML != nil,
-            installedTrackKey: installedTrackKey ?? "",
-            lastAction: lastReloadNote,
-            lastActionAge: Date().timeIntervalSince(lastReloadAt),
-            windowAttached: lyricsView.window != nil,
-            bounds: lyricsView.bounds.size,
-            alpha: lyricsView.alpha,
-            hiddenAncestor: hidden.hidden,
-            hiddenAncestorDetail: hidden.detail,
-            autoUpdates: lyricsView.automaticDisplayUpdates,
-            linkRunning: lyricsView.isDisplayUpdateRunning,
-            updatedAt: Date()))
-    }
-
-    /// 祖先里第一个 alpha≈0 / isHidden 的视图，带类名和层数：报告能直接
-    /// 指出是哪一层把歌词面板判成了不可见。
-    private static func hiddenAncestor(_ view: UIView) -> (hidden: Bool, detail: String) {
-        var current = view.superview
-        var depth = 0
-        while let ancestor = current, depth < 16 {
-            if ancestor.isHidden || ancestor.alpha <= 0.001 {
-                let name = String(describing: type(of: ancestor))
-                return (true, "\(name) alpha=\(String(format: "%.3f", ancestor.alpha)) hidden=\(ancestor.isHidden ? 1 : 0) depth=\(depth)")
-            }
-            current = ancestor.superview
-            depth += 1
-        }
-        return (false, "")
-    }
-
-    private func noteReload(_ note: String) {
-        lastReloadNote = note
-        lastReloadAt = Date()
-    }
-
     private func push(_ player: PlayerService) {
         // 自愈：词已发布、归属也对，但渲染器里没有文档——说明任何一条
         // 装载路径都没走到。0.2 秒一拍的心跳里原样重放最近一次输入。
@@ -372,9 +310,6 @@ final class MelismaLyricsModel: ObservableObject {
         // 真的停住由 stalled 兜底（位置 0.5 秒没前进）。
         let stalled = player.isPlaying && (now - lastAdvanceAt) > .milliseconds(500)
         let playing = player.isPlaying && !stalled
-        // 歌词渲染诊断：只记录，不参与任何渲染决策。compact 也记一笔——
-        // 它不应该和全屏面板同时存在，报告里出现两个 src 就是线索。
-        reportRenderState(fed: time)
 
         // 渲染器内部时钟一旦被某次暂停/缓冲采样锚在旧位置，只靠
         // synchronize 的「差值 > 0.5 秒才当 seek」判断不一定能拉回来：
@@ -435,7 +370,6 @@ final class MelismaLyricsModel: ObservableObject {
     }
 
     func hardReset() {
-        noteReload("hardReset")
         installedLyrics = nil
         installedTTML = nil
         installedTTMLShift = 0
@@ -473,7 +407,6 @@ final class MelismaLyricsModel: ObservableObject {
         let currentID = PlayerService.shared.currentTrack?.id
         let owned = PlayerService.shared.lyricsTrackID == currentID
         guard owned else {
-            noteReload("clear:notOwned")
             installedLyrics = nil
             installedTTML = nil
             installedTTMLShift = 0
@@ -501,7 +434,6 @@ final class MelismaLyricsModel: ObservableObject {
             || verbatim != installedVerbatim
             || translation != installedTranslation
         else {
-            noteReload("skip:same")
             return
         }
 
@@ -532,7 +464,6 @@ final class MelismaLyricsModel: ObservableObject {
         let playing = fresh ? false : PlayerService.shared.isAudiblyPlaying
 
         guard ttml != nil || (lyrics?.isEmpty == false) else {
-            noteReload("clear:empty")
             lyricsView.clear(time: time, playing: playing)
             // clear 只把文档置空，不会立即重绘。不排一次版，上一首的歌词
             // 会一直挂在屏幕上，直到新歌词装进来。
@@ -568,7 +499,6 @@ final class MelismaLyricsModel: ObservableObject {
                 translation: translation
             )
         } else {
-            noteReload("clear:nilDocument")
             lyricsView.clear(time: time, playing: playing)
             lyricsView.setNeedsLayout()
             lyricsView.layoutIfNeeded()
@@ -580,7 +510,6 @@ final class MelismaLyricsModel: ObservableObject {
             time: time,
             playing: playing
         )
-        noteReload("install")
         if documentChanged {
             // 渲染器常驻后，install 不会自动触发布局：切歌时新歌词装进去了，
             // 但没排一次版就画不出来——表现为「切歌没有歌词，切到评论页再
