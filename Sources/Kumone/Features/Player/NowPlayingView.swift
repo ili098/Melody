@@ -312,9 +312,7 @@ struct NowPlayingView: View {
                 #if os(iOS)
                 // 底下永远垫一层不透明封面渐变：Metal 视图首帧 / 切歌
                 // 交叉淡入时自身是透明的，没有这层就会直接透出下面的
-                // 发现页。上面的压暗渐变和「流动光影」保持一致——歌词
-                // 整层走 plusLighter，需要暗底才不会把高亮扫光吃成纯白，
-                // 逐字扫过时才会像流动光影那样带出背景色。
+                // 发现页。色纱和压暗都放在 SwiftUI 这一侧，原因见下面。
                 ZStack {
                     artworkGradientFallback
                     if let cgImage = artworkImage?.cgImage {
@@ -323,16 +321,22 @@ struct NowPlayingView: View {
                             isPlaying: player.isPlaying
                         )
                     }
-                    // 中段加重压暗：歌词整层走 plusLighter，高饱和的流体
-                    // 如果直接垫在下面，半透明白墨会被加色成背景色（红底
-                    // 上的未唱词发粉）。把焦点行所在的中间带压到足够暗，
-                    // 未唱词就回到灰色，逐字扫光仍会带出一点背景色。
+                    // 流体本身是 Metal 图层，歌词那层 plusLighter 采样不到
+                    // 它的像素——只有流动光影、封面渐变这种 SwiftUI 画的
+                    // 背景才会真正和歌词加色。这里在 Metal 上再铺一层同色系
+                    // 的 SwiftUI 色纱，给歌词提供可混的颜色；流体仍然从
+                    // 色纱下面透出来，逐字扫光就有和另外两个背景一样的
+                    // 背景色融合。
                     LinearGradient(
-                        stops: [
-                            .init(color: .black.opacity(0.16), location: 0),
-                            .init(color: .black.opacity(0.58), location: 0.42),
-                            .init(color: .black.opacity(0.5), location: 1)
+                        colors: [
+                            colors.primary.opacity(0.38),
+                            colors.secondary.opacity(0.38)
                         ],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                    .blur(radius: 28)
+                    LinearGradient(
+                        colors: [.black.opacity(0.10), .black.opacity(0.30)],
                         startPoint: .top, endPoint: .bottom
                     )
                 }
