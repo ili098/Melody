@@ -312,7 +312,7 @@ struct NowPlayingView: View {
                 #if os(iOS)
                 // 底下永远垫一层不透明封面渐变：Metal 视图首帧 / 切歌
                 // 交叉淡入时自身是透明的，没有这层就会直接透出下面的
-                // 发现页。色纱和压暗都放在 SwiftUI 这一侧，原因见下面。
+                // 发现页。
                 ZStack {
                     artworkGradientFallback
                     if let cgImage = artworkImage?.cgImage {
@@ -320,21 +320,11 @@ struct NowPlayingView: View {
                             artwork: cgImage,
                             isPlaying: player.isPlaying
                         )
+                        // 不要把流体盖满：留出三成给底下的封面渐变，
+                        // 歌词的半透明白墨叠上来才会带上渐变的颜色，
+                        // 看起来就是和背景混色；流体本身也还在动。
+                        .opacity(0.72)
                     }
-                    // 流体本身是 Metal 图层，歌词那层 plusLighter 采样不到
-                    // 它的像素——只有流动光影、封面渐变这种 SwiftUI 画的
-                    // 背景才会真正和歌词加色。这里在 Metal 上再铺一层同色系
-                    // 的 SwiftUI 色纱，给歌词提供可混的颜色；流体仍然从
-                    // 色纱下面透出来，逐字扫光就有和另外两个背景一样的
-                    // 背景色融合。
-                    LinearGradient(
-                        colors: [
-                            colors.primary.opacity(0.38),
-                            colors.secondary.opacity(0.38)
-                        ],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    )
-                    .blur(radius: 28)
                     LinearGradient(
                         colors: [.black.opacity(0.10), .black.opacity(0.30)],
                         startPoint: .top, endPoint: .bottom
@@ -2188,9 +2178,14 @@ private struct IOSImmersiveLyricsColumn: View {
                 .allowsHitTesting(hasLyrics)
                 // 和 MeloX 一样整层走 plusLighter：歌词是「发光」叠在
                 // 背景上，逐字扫过时亮度和背景的流动光影互相叠加，才有
-                // 那种比纯白更亮、又带着背景色的融合感。流体背景靠加重的
-                // 中段压暗把底压下来，未唱词才是灰的，同时保留混色。
-                .blendMode(.plusLighter)
+                // 那种比纯白更亮、又带着背景色的融合感。
+                // 流体背景是 Metal 图层，SwiftUI 的 plusLighter 采样不到
+                // 它；那里的混色靠半透明流体露出底层封面渐变，所以这层
+                // 用 normal，避免叠色结果不可控。
+                .blendMode(
+                    settings.playerBackgroundStyle == .fluidArtwork
+                        ? .normal : .plusLighter
+                )
 
             if !hasLyrics {
                 if player.lyrics?.isInstrumental == true {
@@ -2495,12 +2490,11 @@ private struct CompactTransportControls: View {
                             metrics: ControlMetrics(
                                 hitSize: 72,
                                 // 上游箭头的字形只占舞台的一半左右，暂停
-                                // 占九成，两者不能直接填同一个数：暂停用
-                                // 44（视觉约 40pt，和原来一致），切歌用
-                                // 72（视觉约 36pt，比原来的 50 大一档，
-                                // 但仍比暂停小一圈）。
-                                playSymbolSize: 44,
-                                skipSymbolSize: 72,
+                                // 占九成，两者不能直接填同一个数。这轮再
+                                // 收小一档：暂停 38（视觉约 34pt），切歌
+                                // 58（视觉约 29pt）。
+                                playSymbolSize: 38,
+                                skipSymbolSize: 58,
                                 spacing: spacing
                             ),
                             style: ControlStyle(
