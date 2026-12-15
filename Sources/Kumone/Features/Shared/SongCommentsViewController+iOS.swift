@@ -259,7 +259,7 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
             // 楼层列表自己滚动，不靠上滑把弹窗顶到全屏。
             sheet.prefersScrollingExpandsWhenScrolledToEdge = false
         }
-        SongCommentsPresenter.presenter(for: view)?.present(floor, animated: true)
+        SongCommentsPresenter.presenter(for: self)?.present(floor, animated: true)
     }
 
     // MARK: Toasts (#182)
