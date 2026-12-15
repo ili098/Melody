@@ -121,9 +121,13 @@ final class MelismaLyricsModel: ObservableObject {
         config.palette.lineTimingSubInactive = LyricsColor(1, 1, 1, alpha: 0.3)
         config.motion.blurRadius = 1.0
         config.motion.maximumBlurRadius = 2.0
-        // 补扫时长保持上游默认（0.12–0.28 秒），和 MeloX 一致。
-        // 之前压到 0.02–0.06 秒，这一句最后一个字还没唱完、下一句又还
-        // 没开始时，光标几十毫秒就扫到行尾，看起来就是「瞬间一扫」。
+        // 换句时渲染器会把刚被换下的那一行「补扫」到行尾。以前压到
+        // 0.02–0.06 秒是为了避免退行时闪白，但这一句最后一个字还没唱完、
+        // 下一句又还没开始时，光标会在几十毫秒内直接扫到行尾，看起来
+        // 就是「瞬间一扫」。放回 0.15–1.5 秒，让补扫按剩余时间自然走完；
+        // 高亮亮度在补扫期间会从 1 降到 0.55，不是整行保持纯白。
+        config.motion.catchUpMinimum = 0.15
+        config.motion.catchUpMaximum = 1.5
         // 模糊行是烘焙位图，iOS 上每帧只烘一行。半径如果按 0.2 秒渐变，
         // 换句时几行会连续重烘、旧位图又以 0.2 秒淡出——两层叠在一起就是
         // 偶发的鬼影。直接跳到目标半径，每行一次烘完，不留中间态。

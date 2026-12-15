@@ -32,7 +32,6 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
     private let subtitleLabel = UILabel()
     private let body = MaskedBodyView()
     private let fade = CAGradientLayer()
-    private var floor: CommentFloorViewController?
 
     init(track: Track, style: Style = .sheet, content: SongCommentsContent? = nil) {
         self.track = track
@@ -250,42 +249,17 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
     }
 
     private func openReplies(_ comment: SongComment) {
-        guard floor == nil else { return }
-        let floor = CommentFloorViewController(track: track, threadID: content.threadID, parent: comment,
-                                               embedded: style == .embedded)
-        floor.onClose = { [weak self] in self?.closeReplies() }
-        self.floor = floor
-        addChild(floor)
-        floor.view.frame = body.frame
-        floor.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(floor.view)
-        floor.didMove(toParent: self)
-        slide(floor.view, in: true)
-    }
-
-    private func closeReplies() {
-        guard let floor else { return }
-        self.floor = nil
-        floor.willMove(toParent: nil)
-        slide(floor.view, in: false) {
-            floor.view.removeFromSuperview()
-            floor.removeFromParent()
+        guard presentedViewController == nil else { return }
+        let floor = CommentFloorViewController(track: track, threadID: content.threadID, parent: comment)
+        floor.modalPresentationStyle = .pageSheet
+        if let sheet = floor.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.selectedDetentIdentifier = .medium
+            sheet.prefersGrabberVisible = true
+            // 楼层列表自己滚动，不靠上滑把弹窗顶到全屏。
+            sheet.prefersScrollingExpandsWhenScrolledToEdge = false
         }
-    }
-
-    private func slide(_ panel: UIView, in entering: Bool, completion: (() -> Void)? = nil) {
-        let offset = CGAffineTransform(translationX: view.bounds.width, y: 0)
-        guard view.window != nil, !UIAccessibility.isReduceMotionEnabled else {
-            completion?()
-            return
-        }
-        panel.transform = entering ? offset : .identity
-        let animator = UIViewPropertyAnimator(duration: 0.35, dampingRatio: 1) {
-            panel.transform = entering ? .identity : offset
-            self.body.alpha = entering ? 0 : 1
-        }
-        animator.addCompletion { _ in completion?() }
-        animator.startAnimation()
+        SongCommentsPresenter.presenter(for: view)?.present(floor, animated: true)
     }
 
     // MARK: Toasts (#182)
@@ -308,7 +282,8 @@ enum SongCommentsPresenter {
             sheet.detents = isPad ? [.large()] : [.medium(), .large()]
             sheet.selectedDetentIdentifier = isPad ? .large : .medium
             sheet.prefersGrabberVisible = true
-            sheet.prefersScrollingExpandsWhenScrolledToEdge = true
+            // 列表自己滚动，不靠上滑把弹窗顶到全屏；只有拖把手才升降。
+            sheet.prefersScrollingExpandsWhenScrolledToEdge = false
             sheet.delegate = controller
         }
         presenter(for: source)?.present(controller, animated: true)
@@ -325,22 +300,18 @@ enum SongCommentsPresenter {
 
 // MARK: - Replies (楼层)
 
-/// One comment's replies over the comments list: a back bar, the comment
-/// itself, then its replies oldest first.
+/// One comment's replies in their own sheet: the comment itself, then its
+/// replies oldest first.
 final class CommentFloorViewController: UIViewController {
-    var onClose: (() -> Void)?
-
     private let track: Track
     private let content: CommentFloorContent
-    private let embedded: Bool
     private let list = CommentListController()
     private let titleLabel = UILabel()
     private let account = AccountStore.shared
     private var bag = CancellableBag()
 
-    init(track: Track, threadID: String, parent: SongComment, embedded: Bool) {
+    init(track: Track, threadID: String, parent: SongComment) {
         self.track = track
-        self.embedded = embedded
         content = CommentFloorContent(threadID: threadID, parent: parent)
         super.init(nibName: nil, bundle: nil)
     }
@@ -350,39 +321,48 @@ final class CommentFloorViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = embedded ? .clear : .systemBackground
+        view.backgroundColor = .systemBackground
         view.accessibilityIdentifier = "commentFloor"
 
-        var back = UIButton.Configuration.plain()
-        back.image = UIImage(systemName: "chevron.left",
-                             withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))
-        back.title = String(localized: "评论")
-        back.imagePadding = 4
-        back.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 8)
-        let backButton = UIButton(configuration: back)
-        backButton.tintColor = embedded ? .white : NativeTheme.accent
-        backButton.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside)
-        backButton.accessibilityIdentifier = "commentFloorBack"
+        // 楼层是独立的系统底部弹窗：不再放左上角返回，改成右上角
+        // 「完成」。iOS 26 用原生液态玻璃按钮，低于 26 退回普通按钮。
+        let done = UIButton(type: .system)
+        if #available(iOS 26.0, *) {
+            var configuration = UIButton.Configuration.glass()
+            configuration.title = String(localized: "完成")
+            done.configuration = configuration
+        } else {
+            var configuration = UIButton.Configuration.plain()
+            configuration.title = String(localized: "完成")
+            configuration.baseForegroundColor = NativeTheme.accent
+            done.configuration = configuration
+        }
+        done.addAction(UIAction { [weak self] _ in
+            self?.dismiss(animated: true)
+        }, for: .touchUpInside)
+        done.accessibilityIdentifier = "commentFloorDone"
         titleLabel.font = .preferredFont(forTextStyle: .headline)
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.textAlignment = .center
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        backButton.translatesAutoresizingMaskIntoConstraints = false
+        done.translatesAutoresizingMaskIntoConstraints = false
         let bar = UIView()
         bar.translatesAutoresizingMaskIntoConstraints = false
-        bar.addSubview(backButton)
+        bar.addSubview(done)
         bar.addSubview(titleLabel)
         view.addSubview(bar)
         NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: view.topAnchor),
+            // 让出把手的高度，标题和「完成」不会被抓手盖住。
+            bar.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
             bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             bar.heightAnchor.constraint(equalToConstant: 44),
-            backButton.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 12),
-            backButton.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            done.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12),
+            done.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
             titleLabel.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
             titleLabel.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: backButton.trailingAnchor, constant: 8),
+            titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: bar.leadingAnchor, constant: 12),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: done.leadingAnchor, constant: -8),
         ])
 
         addChild(list)
@@ -395,7 +375,7 @@ final class CommentFloorViewController: UIViewController {
             list.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         list.didMove(toParent: self)
-        list.embedded = embedded
+        list.embedded = false
         list.quoteHiddenForReplyTo = content.parent.id
         list.onLoadMore = { [weak self] in Task { await self?.content.loadMore() } }
         list.onRetry = { [weak self] in Task { await self?.content.retry() } }

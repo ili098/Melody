@@ -2270,6 +2270,11 @@ final class PlayerService: ObservableObject {
     }
 
     private func updatePrefetch() {
+        // 插播 / 队列 / 下一首变了，AutoMix 要重新评估预配的那一首：
+        // 用户点「下一首播放」之后，旧目标即使已经准备好也要丢掉，
+        // 换成新的下一首重新解析、下载和打点。`schedulePrefetch` 幂等，
+        // 目标没变时不会重装。
+        autoMixBackend?.schedulePrefetch()
         // 预加载只做两件事：提前解析下一首直链、提前解析歌词。
         // 不再后台下载音频文件——下载会占带宽、拖慢正在播放的这首，切歌
         // 收益反而不如一次 URL 解析；离线缓存仍由播放时的缓存代理按需写入。

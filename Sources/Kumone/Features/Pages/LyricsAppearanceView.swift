@@ -124,7 +124,7 @@ struct LyricsAppearanceView: View {
                     settings.lyricsFontWeight = 0.8
                     settings.duetLeftInset = 5
                     settings.duetRightInset = 5
-                    settings.lyricsFocusPosition = 0.25
+                    settings.lyricsFocusPosition = 0.27
                 }
             }
         }

@@ -310,20 +310,16 @@ struct NowPlayingView: View {
                 .animation(.easeInOut(duration: 0.8), value: colors)
             case .fluidArtwork:
                 #if os(iOS)
-                // 底下永远垫一层不透明封面渐变：Metal 视图首帧 / 切歌
-                // 交叉淡入时自身是透明的，没有这层就会直接透出下面的
-                // 发现页。
+                // 只垫一层纯黑，不再叠封面渐变：底下的渐变色会让流体
+                // 看起来发灰，也不参与歌词混色。纯黑只负责挡住 Metal
+                // 首帧和切歌交叉淡入时的透明，不改变流体的颜色。
                 ZStack {
-                    artworkGradientFallback
+                    Color.black
                     if let cgImage = artworkImage?.cgImage {
                         MelismaBackdropView(
                             artwork: cgImage,
                             isPlaying: player.isPlaying
                         )
-                        // 不要把流体盖满：留出三成给底下的封面渐变，
-                        // 歌词的半透明白墨叠上来才会带上渐变的颜色，
-                        // 看起来就是和背景混色；流体本身也还在动。
-                        .opacity(0.72)
                     }
                     LinearGradient(
                         colors: [.black.opacity(0.10), .black.opacity(0.30)],
@@ -2481,9 +2477,10 @@ private struct CompactTransportControls: View {
                 legacyBody
             } else {
                 GeometryReader { proxy in
-                    // 三个 72pt 热区铺满整行：按钮中心落在 1/6、1/2、5/6，
-                    // 和旧的 Spacer 布局位置一致，视觉大小不变。
-                    let spacing = max(0, (proxy.size.width - 72 * 3) / 2)
+                    // 和移植前的 Spacer 布局对齐：四个等宽空隙里，切歌键
+                    // 只占中间两个，所以间距是 (width-216)/4，按钮会更靠
+                    // 近暂停，而不是被推到屏幕两侧。
+                    let spacing = max(0, (proxy.size.width - 72 * 3) / 4)
                     TransportControls(
                         isPlaying: player.isPlaying,
                         configuration: ControlConfiguration(
