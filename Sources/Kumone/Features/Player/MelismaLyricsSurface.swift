@@ -109,10 +109,11 @@ final class MelismaLyricsModel: ObservableObject {
         config.palette.mainActive = .white
         config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
         config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.45)
-        // 不要把「刚唱完、还在前景缓冲段里」的行继续按全亮渲染：
-        // 那会让夹在两句之间的短句（只有几个字）也整行发白，看起来像
-        // 非当前行被选中。当前行之外一律走暗色。
-        config.preserveCompletedHighlight = false
+        // 唱完一句、下一句还没开始的空档里保持这一句高亮，直到下一句
+        // 接管。上游 / MeloX 就是这个行为；之前关掉它是为了让夹在两句
+        // 之间的短句不整行发白，结果空档期整页没有任何选中行，看起来
+        // 像歌词断了一拍。短句发白另按行处理，不再靠关这个开关。
+        config.preserveCompletedHighlight = true
         // 翻译沿用正文的墨色（mainActive，纯白），不再是偏蓝的灰调；
         // 亮度由渲染器按所在行算并封顶 0.3——当前行还是原来的 0.3，
         // 未播放行跟着原文一起压暗，不会反过来比原文更亮。

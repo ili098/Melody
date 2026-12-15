@@ -677,7 +677,12 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             heights.append(group.layout.collapsedHeight+(group.layout.expandedHeight-group.layout.collapsedHeight)*reveal)
         }
         var offsets = [0.0]; for height in heights { offsets.append(offsets.last!+height) }
-        let gap = snapshot.interlude
+        // 手指拖动期间焦点和间奏槽位必须一起冻结。
+        // 只冻焦点、间奏仍用实时值的话，间奏在拖动过程中结束（或换了
+        // 一个 gap）时槽位会从堆栈里抽走，冻结的焦点却还指向旧行，
+        // 滚动边界跟着算错，整列歌词会被推出视口——表现就是间奏三个
+        // 点还在、上下滑一下歌词全没了。
+        let gap = interaction.suspended ? interaction.frozenInterlude : snapshot.interlude
         let introInterlude = gap?.anchor == -1
         let focusIndex = min(max(0,focus),groups.count)
         // An interlude is a real slot in the vertical stack. For a normal
