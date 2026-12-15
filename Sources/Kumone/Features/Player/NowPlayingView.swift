@@ -2477,21 +2477,20 @@ private struct CompactTransportControls: View {
                 legacyBody
             } else {
                 GeometryReader { proxy in
-                    // 和移植前的 Spacer 布局对齐：四个等宽空隙里，切歌键
-                    // 只占中间两个，所以间距是 (width-216)/4，按钮会更靠
-                    // 近暂停，而不是被推到屏幕两侧。
-                    let spacing = max(0, (proxy.size.width - 72 * 3) / 4)
+                    // 比旧的四个等宽空隙再往外放一点点，切歌键不会被
+                    // 放大的箭头视觉上贴住暂停；3.5 是折中值。
+                    let spacing = max(0, (proxy.size.width - 72 * 3) / 3.5)
                     TransportControls(
                         isPlaying: player.isPlaying,
                         configuration: ControlConfiguration(
                             metrics: ControlMetrics(
                                 hitSize: 72,
                                 // 上游箭头的字形只占舞台的一半左右，暂停
-                                // 占九成，两者不能直接填同一个数。这轮再
-                                // 收小一档：暂停 38（视觉约 34pt），切歌
-                                // 58（视觉约 29pt）。
+                                // 占九成，两者不能直接填同一个数。切歌再
+                                // 大一档：58 调到 64，视觉约 32pt，仍比
+                                // 暂停的 34pt 小一点。
                                 playSymbolSize: 38,
-                                skipSymbolSize: 58,
+                                skipSymbolSize: 64,
                                 spacing: spacing
                             ),
                             style: ControlStyle(

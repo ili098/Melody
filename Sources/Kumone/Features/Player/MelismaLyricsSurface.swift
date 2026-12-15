@@ -109,11 +109,14 @@ final class MelismaLyricsModel: ObservableObject {
         config.palette.mainActive = .white
         config.palette.mainInactive = LyricsColor(1, 1, 1, alpha: 0.45)
         config.palette.lineTimingInactive = LyricsColor(1, 1, 1, alpha: 0.45)
-        // 唱完一句、下一句还没开始的空档里保持这一句高亮，直到下一句
-        // 接管。上游 / MeloX 就是这个行为；之前关掉它是为了让夹在两句
-        // 之间的短句不整行发白，结果空档期整页没有任何选中行，看起来
-        // 像歌词断了一拍。短句发白另按行处理，不再靠关这个开关。
-        config.preserveCompletedHighlight = true
+        // 不要把「刚唱完、还在前景缓冲段里」的行继续按全亮渲染：
+        // 那会让夹在两句之间的短句（只有几个字）也整行发白，看起来像
+        // 非当前行被选中。当前行之外一律走暗色。
+        //
+        // 更不能开「唱完继续保留」：渲染器对仍在前景段里的旧行会跳过
+        // 退行补扫，等下一句接管、旧行被移出前景段时才开始补扫，结果
+        // 就是新的一句已经在逐字，上一句还在上面继续扫。
+        config.preserveCompletedHighlight = false
         // 翻译沿用正文的墨色（mainActive，纯白），不再是偏蓝的灰调；
         // 亮度由渲染器按所在行算并封顶 0.3——当前行还是原来的 0.3，
         // 未播放行跟着原文一起压暗，不会反过来比原文更亮。
@@ -121,13 +124,12 @@ final class MelismaLyricsModel: ObservableObject {
         config.palette.lineTimingSubInactive = LyricsColor(1, 1, 1, alpha: 0.3)
         config.motion.blurRadius = 1.0
         config.motion.maximumBlurRadius = 2.0
-        // 换句时渲染器会把刚被换下的那一行「补扫」到行尾。以前压到
-        // 0.02–0.06 秒是为了避免退行时闪白，但这一句最后一个字还没唱完、
-        // 下一句又还没开始时，光标会在几十毫秒内直接扫到行尾，看起来
-        // 就是「瞬间一扫」。放回 0.15–1.5 秒，让补扫按剩余时间自然走完；
-        // 高亮亮度在补扫期间会从 1 降到 0.55，不是整行保持纯白。
-        config.motion.catchUpMinimum = 0.15
-        config.motion.catchUpMaximum = 1.5
+        // 换句时渲染器会把刚被换下的那一行「补扫」到行尾，补扫期间它仍按
+        // 全亮渲染——听感上就是这一句被换掉后突然亮一下。把补扫窗口压到
+        // 一帧量级，让它直接淡出，不再闪白，也不会拖到下一句开始之后
+        // 还在上面逐字。
+        config.motion.catchUpMinimum = 0.02
+        config.motion.catchUpMaximum = 0.06
         // 模糊行是烘焙位图，iOS 上每帧只烘一行。半径如果按 0.2 秒渐变，
         // 换句时几行会连续重烘、旧位图又以 0.2 秒淡出——两层叠在一起就是
         // 偶发的鬼影。直接跳到目标半径，每行一次烘完，不留中间态。
