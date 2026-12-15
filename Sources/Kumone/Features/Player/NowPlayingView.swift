@@ -303,13 +303,23 @@ struct NowPlayingView: View {
                 .animation(.easeInOut(duration: 0.8), value: colors)
             case .fluidArtwork:
                 #if os(iOS)
-                if let cgImage = artworkImage?.cgImage {
-                    MelismaBackdropView(
-                        artwork: cgImage,
-                        isPlaying: player.isPlaying
-                    )
-                } else {
+                // 底下永远垫一层不透明封面渐变：Metal 视图首帧 / 切歌
+                // 交叉淡入时自身是透明的，没有这层就会直接透出下面的
+                // 发现页。上面的压暗渐变和「流动光影」保持一致——歌词
+                // 整层走 plusLighter，需要暗底才不会把高亮扫光吃成纯白，
+                // 逐字扫过时才会像流动光影那样带出背景色。
+                ZStack {
                     artworkGradientFallback
+                    if let cgImage = artworkImage?.cgImage {
+                        MelismaBackdropView(
+                            artwork: cgImage,
+                            isPlaying: player.isPlaying
+                        )
+                    }
+                    LinearGradient(
+                        colors: [.black.opacity(0.16), .black.opacity(0.5)],
+                        startPoint: .top, endPoint: .bottom
+                    )
                 }
                 #else
                 artworkGradientFallback
@@ -804,7 +814,8 @@ struct NowPlayingView: View {
                         // 歌词视口不再随控制栏收起/展开改变高度：控制栏
                         // 改成浮层，底部渐隐区由 `bottomInset` 计算。尺寸
                         // 恒定，渲染器就不会逐帧重排上百行歌词。
-                        .offset(y: CGFloat(settings.portraitLyricsOffset))
+                        // 歌词位置统一由「歌词页调整 → 播放歌词位置」控制
+                        // （alignPosition）；这里不再叠加第二层整体偏移。
                         .opacity(showLyricsOnMobile ? 1 : 0)
                         // 封面缩小是 0.42s 的 frame 动画，歌词如果同一帧淡入，
                         // 两套重活叠在一起会明显卡、还会互相透出重影。等封面
@@ -2464,12 +2475,16 @@ private struct CompactTransportControls: View {
                             metrics: ControlMetrics(
                                 hitSize: 72,
                                 playSymbolSize: 44,
-                                skipSymbolSize: 50,
+                                // 上游的切歌箭头画在 134 的舞台里，箭头本体
+                                // 只占约 1/3；50 实机上只有 16pt 高，比旧版
+                                // 30pt 的 SF Symbol 小一圈。88 让箭头约 29pt，
+                                // 比暂停略小，位置和热区不变。
+                                skipSymbolSize: 88,
                                 spacing: spacing
                             ),
                             style: ControlStyle(
                                 tintColor: .srgb(red: 1, green: 1, blue: 1),
-                                hapticFeedback: .automatic
+                                hapticFeedback: .none
                             ),
                             accessibilityLabels: ControlAccessibilityLabels(
                                 play: "播放",

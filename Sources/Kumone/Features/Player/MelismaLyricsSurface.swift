@@ -69,7 +69,7 @@ final class MelismaLyricsModel: ObservableObject {
     var onSeek: ((TimeInterval) -> Void)? {
         didSet {
             lyricsView.onSeek = { [weak self] time in
-                guard let self else { return }
+                guard let self, time.isFinite else { return }
                 // 点击是「跳句」，不是拖进度条：紧跟其后的时钟跳变交给
                 // `.cascade`（MelismaKit 文档里点击行的指定动效），
                 // 让新旧两段歌词按阅读方向级联跟进。

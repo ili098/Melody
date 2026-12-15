@@ -253,22 +253,6 @@ struct SettingsView: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("歌词位置")
-                            Spacer(minLength: 0)
-                            Text(Self.artworkOffsetLabel(settings.portraitLyricsOffset))
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                        Slider(
-                            value: $settings.portraitLyricsOffset,
-                            in: SettingsManager.portraitLyricsOffsetRange
-                        )
-                        Text("竖屏歌词页整体上下微调（负值上移、正值下移）；控制栏收起后按同一位置排版，不会再跳一下")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
                             Text("底部按钮位置")
                             Spacer(minLength: 0)
                             Text(Self.controlsOffsetLabel(settings.immersiveControlsOffset))

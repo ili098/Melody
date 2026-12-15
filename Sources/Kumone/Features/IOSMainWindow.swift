@@ -630,12 +630,14 @@ struct IOSMiniPlayerBar: View {
                     metrics: ControlMetrics(
                         hitSize: 44,
                         playSymbolSize: 15,
-                        skipSymbolSize: 26,
+                        // 同样按 1/3 箭头比例换算：34 的舞台约 11pt 高，
+                        // 比播放/暂停略小，和旧版 14pt 的切歌图标接近。
+                        skipSymbolSize: 34,
                         spacing: 0
                     ),
                     style: ControlStyle(
                         tintColor: .primary,
-                        hapticFeedback: .automatic
+                        hapticFeedback: .none
                     ),
                     accessibilityLabels: ControlAccessibilityLabels(
                         play: "播放",
