@@ -2170,7 +2170,13 @@ private struct IOSImmersiveLyricsColumn: View {
                 // 和 MeloX 一样整层走 plusLighter：歌词是「发光」叠在
                 // 背景上，逐字扫过时亮度和背景的流动光影互相叠加，才有
                 // 那种比纯白更亮、又带着背景色的融合感。
-                .blendMode(.plusLighter)
+                // 流体背景例外：它是一整块彩色画面，加色会把未唱词和高亮
+                // 全染成背景色（红底变粉），所以改用 normal 正常叠色，
+                // 配合上面灰阶墨色保持白/灰层次。
+                .blendMode(
+                    settings.playerBackgroundStyle == .fluidArtwork
+                        ? .normal : .plusLighter
+                )
 
             if !hasLyrics {
                 if player.lyrics?.isInstrumental == true {
@@ -2474,12 +2480,11 @@ private struct CompactTransportControls: View {
                         configuration: ControlConfiguration(
                             metrics: ControlMetrics(
                                 hitSize: 72,
-                                playSymbolSize: 44,
-                                // 上游的切歌箭头画在 134 的舞台里，箭头本体
-                                // 只占约 1/3；50 实机上只有 16pt 高，比旧版
-                                // 30pt 的 SF Symbol 小一圈。88 让箭头约 29pt，
-                                // 比暂停略小，位置和热区不变。
-                                skipSymbolSize: 88,
+                                // 用户按实机视觉定的大小：切歌舞台 57、
+                                // 播放/暂停 56。上游箭头只占舞台约 1/3，
+                                // 所以切歌看起来仍比暂停小一圈。
+                                playSymbolSize: 56,
+                                skipSymbolSize: 57,
                                 spacing: spacing
                             ),
                             style: ControlStyle(
