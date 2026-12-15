@@ -93,6 +93,13 @@ struct NowPlayingView: View {
             // stretch the ZStack and push the corner overlays off-screen.
             .frame(width: geo.size.width)
             #if os(iOS)
+            // 不透明黑底：播放页做交互式返回、或者流体背景的 Metal
+            // 图层在转场里被提前移除时，plusLighter 的歌词不能直接
+            // 叠到后面的发现页上——那会让歌词颜色在滑动过程中变一次、
+            // 回来又变一次。黑底保证转场全程歌词的混色对象不变。
+            .background(Color.black)
+            #endif
+            #if os(iOS)
             .overlayPreferenceValue(CompactVolumeButtonAnchorKey.self) { anchor in
                 volumeLayer(buttonAnchor: anchor)
             }
