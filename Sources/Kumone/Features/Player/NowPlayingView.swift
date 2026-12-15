@@ -878,7 +878,10 @@ struct NowPlayingView: View {
         .task(id: immersiveActivity) {
             guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
             // 先等歌词真的上屏，才开始算 5 秒；没词的时候控制栏不动。
-            while player.lyrics?.isEmpty != false {
+            // 不能只看 `player.lyrics`：Apple Music 这类只有 TTML 的歌曲，
+            // 基准 LRC 可能是空的，歌词由 `lyricTTML` 单独送进渲染器，
+            // 只盯着 `lyrics` 会永远卡在等待里，控制栏就再也不收起了。
+            while (player.lyrics?.isEmpty ?? true) && player.lyricTTML == nil {
                 try? await Task.sleep(for: .milliseconds(400))
                 guard !Task.isCancelled, immersiveAutoHidesChrome else { return }
             }
@@ -1187,6 +1190,10 @@ struct NowPlayingView: View {
         .padding(.bottom, 16)
         // 控制栏先拿高度：歌词那层再怎么长也不能把它挤出屏幕。
         .layoutPriority(1)
+        // 整块控制栏都要吃触摸，包括层与层之间的空隙、进度条两侧的
+        // 空白。以前只有实际控件参与命中测试，点在空白处会穿透到后面
+        // 的歌词上，直接把歌跳走。
+        .contentShape(Rectangle())
         .simultaneousGesture(immersiveInteractionGestures())
         .accessibilityIdentifier("immersiveControls")
     }
