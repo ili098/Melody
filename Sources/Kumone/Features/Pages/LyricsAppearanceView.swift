@@ -70,22 +70,6 @@ struct LyricsAppearanceView: View {
 
             Section {
                 slider(
-                    value: $settings.lyricsFocusPosition,
-                    range: SettingsManager.lyricsFocusPositionRange,
-                    step: 0.01,
-                    leading: "arrow.up",
-                    trailing: "arrow.down",
-                    readout: "距顶部 \(Int(settings.lyricsFocusPosition * 100))%"
-                )
-            } header: {
-                Text("播放歌词位置")
-            } footer: {
-                Text("正在唱的那一行落在屏幕多高；控制栏收起时会自动补偿，保持同一高度。")
-                    .font(.caption)
-            }
-
-            Section {
-                slider(
                     value: $settings.duetLeftInset,
                     range: SettingsManager.duetInsetRange,
                     step: 1,
@@ -124,7 +108,6 @@ struct LyricsAppearanceView: View {
                     settings.lyricsFontWeight = 0.8
                     settings.duetLeftInset = 5
                     settings.duetRightInset = 5
-                    settings.lyricsFocusPosition = 0.40
                 }
             }
         }

@@ -5,6 +5,9 @@ import SwiftUI
 enum PlayerBackgroundStyle: String, CaseIterable, Identifiable {
     case artworkGradient
     case flowingLight
+    /// 上游 MelismaKit 1.0 的 Metal 流体背景：封面取色进流体网格，
+    /// 切歌交叉淡入，暂停自动停渲染。
+    case fluidArtwork
 
     var id: String { rawValue }
 
@@ -12,6 +15,7 @@ enum PlayerBackgroundStyle: String, CaseIterable, Identifiable {
         switch self {
         case .artworkGradient: return String(localized: "封面渐变")
         case .flowingLight: return String(localized: "流动光影")
+        case .fluidArtwork: return String(localized: "封面流体")
         }
     }
 }

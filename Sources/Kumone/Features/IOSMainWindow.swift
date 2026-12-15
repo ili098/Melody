@@ -1,6 +1,8 @@
 import SwiftUI
 
 #if os(iOS)
+import MelismaControls
+
 public struct IOSMainWindow: View {
     @StateObject private var player = PlayerService.shared
     @StateObject private var account = AccountStore.shared
@@ -618,49 +620,34 @@ struct IOSMiniPlayerBar: View {
             .accessibilityHint("打开正在播放")
             .accessibilityIdentifier("mini-player-now-playing")
 
-            if !presentation.isInline {
-                Button(action: player.previous) {
-                    Image(systemName: "backward.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-                .disabled(player.isFMMode)
-                .opacity(player.isFMMode ? 0.35 : 1)
-                .accessibilityLabel("上一首")
-            }
-
-            Button(action: player.togglePlayPause) {
-                // 与沉浸页 CompactTransportControls 同款：两个图标叠着，
-                // 切换只改透明度。SF Symbol 直接换名（pause.fill ↔ play.fill）
-                // 交替的那一帧两套字形同时在场，会叠出一层灰影。
-                ZStack {
-                    Image(systemName: "pause.fill")
-                        .opacity(player.isPlaying ? 1 : 0)
-                    Image(systemName: "play.fill")
-                        .opacity(player.isPlaying ? 0 : 1)
-                }
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-                .animation(nil, value: player.isPlaying)
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
-
-            // 收起后的迷你播放器也要保留「下一首」：只有「上一首」随收起隐藏。
-            Button(action: player.next) {
-                Image(systemName: "forward.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: presentation.isInline ? 34 : 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel("下一首")
+            // 上游 1.0 的物理弹簧控件：按压回弹、播放/暂停形变、
+            // 上一首/下一首三箭头接力全部在 Core Animation 渲染服务器
+            // 执行。热区 44pt、图标大小和旧版一致（播放 15、切歌 14）。
+            TransportControls(
+                isPlaying: player.isPlaying,
+                canSkipPrevious: !player.isFMMode,
+                configuration: ControlConfiguration(
+                    metrics: ControlMetrics(
+                        hitSize: 44,
+                        playSymbolSize: 15,
+                        skipSymbolSize: 26,
+                        spacing: 0
+                    ),
+                    style: ControlStyle(
+                        tintColor: .primary,
+                        hapticFeedback: .automatic
+                    ),
+                    accessibilityLabels: ControlAccessibilityLabels(
+                        play: "播放",
+                        pause: "暂停",
+                        previous: "上一首",
+                        next: "下一首"
+                    )
+                ),
+                onPrevious: { player.previous() },
+                onPlayPause: { player.togglePlayPause() },
+                onNext: { player.next() }
+            )
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)

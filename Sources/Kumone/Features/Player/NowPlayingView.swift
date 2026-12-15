@@ -1,6 +1,11 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+#if os(iOS)
+import MelismaBackground
+import MelismaControls
+#endif
+
 /// Immersive full-window now-playing page: artwork-tinted gradient backdrop,
 /// large artwork on the left, big synced lyrics on the right.
 struct NowPlayingView: View {
@@ -296,23 +301,43 @@ struct NowPlayingView: View {
                     showsVignette: settings.showBeatVignette
                 )
                 .animation(.easeInOut(duration: 0.8), value: colors)
+            case .fluidArtwork:
+                #if os(iOS)
+                if let cgImage = artworkImage?.cgImage {
+                    MelismaBackdropView(
+                        artwork: cgImage,
+                        isPlaying: player.isPlaying
+                    )
+                } else {
+                    artworkGradientFallback
+                }
+                #else
+                artworkGradientFallback
+                #endif
             case .artworkGradient:
-                LinearGradient(
-                    colors: [colors.primary, colors.secondary],
-                    startPoint: .topLeading, endPoint: .bottomTrailing
-                )
-                RadialGradient(
-                    colors: [.white.opacity(0.12), .clear],
-                    center: .topLeading, startRadius: 0, endRadius: 700
-                )
-                LinearGradient(
-                    colors: [.clear, .black.opacity(0.35)],
-                    startPoint: .top, endPoint: .bottom
-                )
+                artworkGradientFallback
             }
         }
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.8), value: colors)
+    }
+
+    /// 取不到封面时的底：原来的封面渐变。
+    private var artworkGradientFallback: some View {
+        ZStack {
+            LinearGradient(
+                colors: [colors.primary, colors.secondary],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            RadialGradient(
+                colors: [.white.opacity(0.12), .clear],
+                center: .topLeading, startRadius: 0, endRadius: 700
+            )
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.35)],
+                startPoint: .top, endPoint: .bottom
+            )
+        }
     }
 
     #if os(iOS)
@@ -2424,6 +2449,51 @@ private struct CompactTransportControls: View {
     @EnvironmentObject private var player: PlayerService
 
     var body: some View {
+        Group {
+            if player.isFMMode {
+                // 私人 FM 的「上一首」是垃圾桶，上游控件只画箭头，退回旧实现。
+                legacyBody
+            } else {
+                GeometryReader { proxy in
+                    // 三个 72pt 热区铺满整行：按钮中心落在 1/6、1/2、5/6，
+                    // 和旧的 Spacer 布局位置一致，视觉大小不变。
+                    let spacing = max(0, (proxy.size.width - 72 * 3) / 2)
+                    TransportControls(
+                        isPlaying: player.isPlaying,
+                        configuration: ControlConfiguration(
+                            metrics: ControlMetrics(
+                                hitSize: 72,
+                                playSymbolSize: 44,
+                                skipSymbolSize: 50,
+                                spacing: spacing
+                            ),
+                            style: ControlStyle(
+                                tintColor: .srgb(red: 1, green: 1, blue: 1),
+                                hapticFeedback: .automatic
+                            ),
+                            accessibilityLabels: ControlAccessibilityLabels(
+                                play: "播放",
+                                pause: "暂停",
+                                previous: "上一首",
+                                next: "下一首"
+                            )
+                        ),
+                        onPrevious: { player.previous() },
+                        onPlayPause: { player.togglePlayPause() },
+                        onNext: { player.next() }
+                    )
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .center
+                    )
+                }
+            }
+        }
+        .frame(height: 84)
+    }
+
+    private var legacyBody: some View {
         HStack {
             Spacer()
             Button(action: player.isFMMode ? player.fmTrash : player.previous) {

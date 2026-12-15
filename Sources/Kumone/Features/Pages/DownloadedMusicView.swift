@@ -17,8 +17,6 @@ struct DownloadedMusicView: View {
     @State private var removalScope: String?
     @State private var isRemoving = false
     @State private var isExporting = false
-    @State private var exportURLs: [URL] = []
-    @State private var showsExport = false
 
     private var collection: DownloadCollection? { downloads.collections.first { $0.id == collectionID } }
     private var tracks: [Track] { downloads.downloadedSongs(in: collectionID) }
@@ -85,9 +83,6 @@ struct DownloadedMusicView: View {
             Button("移除下载", role: .destructive) { removeSelection() }
             Button("取消", role: .cancel) {}
         } message: { Text("歌曲仍会保留在歌单中。") }
-        .sheet(isPresented: $showsExport) {
-            DownloadExportSheet(urls: exportURLs)
-        }
     }
 
     /// 导出所选的已下载歌曲：复制到临时目录、按「歌手 - 歌名」命名，
@@ -103,8 +98,7 @@ struct DownloadedMusicView: View {
                 ToastCenter.shared.show(String(localized: "没有可导出的文件"))
                 return
             }
-            exportURLs = urls
-            showsExport = true
+            presentExport(urls)
         }
     }
 
@@ -118,9 +112,17 @@ struct DownloadedMusicView: View {
                 ToastCenter.shared.show(String(localized: "没有可导出的文件"))
                 return
             }
-            exportURLs = urls
-            showsExport = true
+            presentExport(urls)
         }
+    }
+
+    /// 系统分享面板必须由 UIKit 直接 present。
+    /// 以前把它塞进 SwiftUI `.sheet`，iOS 18 上 sheet 容器拿不到
+    /// UIActivityViewController 的首选尺寸，弹出来是一张空白页。
+    private func presentExport(_ urls: [URL]) {
+        #if os(iOS)
+        DownloadSharePresenter.present(urls: urls)
+        #endif
     }
 
     private func selectionHeader(tracks: [Track]) -> some View {
@@ -616,20 +618,35 @@ struct DownloadCollectionButton: View {
 }
 
 #if os(iOS)
-/// 系统分享面板：把导出的音频文件存到「文件」或发到别的 App。
-struct DownloadExportSheet: UIViewControllerRepresentable {
-    let urls: [URL]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: urls, applicationActivities: nil)
+/// 直接由 UIKit 弹系统分享面板。SwiftUI `.sheet` 承载
+/// UIActivityViewController 在 iOS 18 会出现空白页。
+@MainActor
+enum DownloadSharePresenter {
+    static func present(urls: [URL]) {
+        guard !urls.isEmpty,
+              let scene = UIApplication.shared.connectedScenes
+                  .compactMap({ $0 as? UIWindowScene })
+                  .first(where: { $0.activationState == .foregroundActive }),
+              let window = scene.keyWindow,
+              var top = window.rootViewController else { return }
+        while let presented = top.presentedViewController {
+            top = presented
+        }
+        let controller = UIActivityViewController(
+            activityItems: urls,
+            applicationActivities: nil
+        )
+        if let popover = controller.popoverPresentationController {
+            popover.sourceView = top.view
+            popover.sourceRect = CGRect(
+                x: top.view.bounds.midX,
+                y: top.view.bounds.midY,
+                width: 1,
+                height: 1
+            )
+            popover.permittedArrowDirections = []
+        }
+        top.present(controller, animated: true)
     }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-#else
-/// macOS 走「另存为」面板，这里不提供分享面板。
-struct DownloadExportSheet: View {
-    let urls: [URL]
-    var body: some View { EmptyView() }
 }
 #endif

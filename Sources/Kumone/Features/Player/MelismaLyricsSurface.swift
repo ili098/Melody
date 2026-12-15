@@ -18,6 +18,8 @@ final class MelismaLyricsModel: ObservableObject {
     /// 外观设置单独一组：`unbind`（离开页面）不该把外观订阅一起扔掉。
     private var appearanceCancellables = Set<AnyCancellable>()
     private let compact: Bool
+    /// 横屏布局。横屏不跟随设置里的「歌词位置」，固定回 0.44。
+    private let horizontal: Bool
     private var baseConfiguration = LyricsConfiguration()
     private var installedLyrics: ParsedLyrics?
     private var installedTTML: TTMLPresentation?
@@ -83,6 +85,7 @@ final class MelismaLyricsModel: ObservableObject {
 
     init(compact: Bool = false, horizontal: Bool = false) {
         self.compact = compact
+        self.horizontal = horizontal
         var config = LyricsConfiguration()
         // 与原来大封面下的三行歌词一致：当前行 17pt 粗体、其余 14pt。
         // MelismaKit 用统一字号 + 内部缩放，这里取 17，非焦点行由它自己缩。
@@ -188,7 +191,9 @@ final class MelismaLyricsModel: ObservableObject {
             config.duetLeftInset = settings.duetLeftInset
             config.duetRightInset = settings.duetRightInset
             // 正在唱的那一行落在屏幕多高；控制栏收起时会按高度比反算。
-            config.alignPosition = settings.lyricsFocusPosition
+            // 「歌词位置」只作用于竖屏；横屏保持基础配置里的 0.44，
+            // 不跟着滑杆走，否则整页会被压到偏上。
+            config.alignPosition = horizontal ? 0.44 : settings.lyricsFocusPosition
             config.showTranslation = settings.showLyricsTranslation
             // 这一页以前固定开着罗马音 / 注音，设置页的「日文歌词读音」
             // 在沉浸页不生效。TTML 会把 <transliteration> 和 ruby 一起带进来，
