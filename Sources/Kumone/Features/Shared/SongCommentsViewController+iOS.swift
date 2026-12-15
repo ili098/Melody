@@ -258,6 +258,9 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
         guard presentedViewController == nil else { return }
         let floor = CommentFloorViewController(track: track, threadID: content.threadID, parent: comment)
         floor.modalPresentationStyle = .pageSheet
+        // 楼层弹窗跟随当前弹窗的外观。评论弹窗在播放页是强制深色的，
+        // 楼层继承系统默认值会在展开后露出浅色底。
+        floor.overrideUserInterfaceStyle = traitCollection.userInterfaceStyle
         if let sheet = floor.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
             sheet.selectedDetentIdentifier = .medium

@@ -868,7 +868,8 @@ struct NowPlayingView: View {
         .padding(.horizontal, horizontalPadding)
         .sheet(isPresented: $showsImmersiveComments) {
             if let track = player.currentTrack {
-                SongCommentsView(track: track)
+                // 播放页固定深色，评论弹窗跟着深色，展开到 large 才不会白底。
+                SongCommentsView(track: track, scheme: .dark)
             }
         }
         // 空白处不再响应「点两下唤出控制栏」：那条手势会把歌词自己的
@@ -2469,7 +2470,7 @@ private struct CompactTrackHeader: View {
             PlaybackInfoView()
         }
         .sheet(item: $commentsTrack) { track in
-            SongCommentsView(track: track)
+            SongCommentsView(track: track, scheme: .dark)
         }
     }
 }
@@ -3340,7 +3341,7 @@ private struct MinimalTrackInfoRow: View {
             }
         }
         .sheet(item: $commentsTrack) { track in
-            SongCommentsView(track: track)
+            SongCommentsView(track: track, scheme: .dark)
         }
     }
 
