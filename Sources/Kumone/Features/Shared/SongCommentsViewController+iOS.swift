@@ -50,7 +50,13 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
         view.addPinnedSubview(stack)
         switch style {
         case .sheet:
-            view.backgroundColor = .systemBackground
+            // iOS 26 的 medium detent 自带原生液态玻璃底，内容层必须留空
+            // 才能透出来；以前铺不透明 systemBackground，整张弹窗就是一块白板。
+            if #available(iOS 26.0, *) {
+                view.backgroundColor = .clear
+            } else {
+                view.backgroundColor = .systemBackground
+            }
             view.accessibilityIdentifier = "songCommentsSheet"
             stack.addArrangedSubview(makeHeader())
             let divider = UIView()
@@ -321,7 +327,12 @@ final class CommentFloorViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        // iOS 26 原生玻璃底由 sheet 自己画；这里铺白会把玻璃盖住。
+        if #available(iOS 26.0, *) {
+            view.backgroundColor = .clear
+        } else {
+            view.backgroundColor = .systemBackground
+        }
         view.accessibilityIdentifier = "commentFloor"
 
         // 楼层是独立的系统底部弹窗：不再放左上角返回，改成右上角
@@ -384,6 +395,13 @@ final class CommentFloorViewController: UIViewController {
         coalescedChanges(of: content) { [weak self] in self?.render() }.store(in: &bag)
         render()
         Task { await content.loadFirstPage() }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // 再关一次：sheet 在展示过程中会重新同步一次滚动与 detent 的
+        // 关系，提前设好的值偶尔会被顶回去，表现就是「有概率」上滑变全屏。
+        sheetPresentationController?.prefersScrollingExpandsWhenScrolledToEdge = false
     }
 
     private func render() {
@@ -479,6 +497,11 @@ final class CommentListController: UIViewController, UICollectionViewDelegate {
         collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: UICollectionViewCompositionalLayout(section: section))
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .clear
+        // 评论很少时内容撑不满，scroll view 不能滚，向上拖会被 sheet 当成
+        // 拉伸手势直接顶到全屏。打开回弹后拖动始终由列表接收；配合
+        // `prefersScrollingExpandsWhenScrolledToEdge = false`，只有把手
+        // 才能把弹窗拉到 large。
+        collectionView.alwaysBounceVertical = true
         collectionView.delegate = self
         view.addSubview(collectionView)
         adoptContentScrollView(collectionView)
