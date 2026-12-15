@@ -24,6 +24,10 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
     var isActive = false {
         didSet { if isActive { loadIfNeeded() } }
     }
+    /// 「查看更多回复」交给外层 SwiftUI 用同一个弹窗壳去展示，
+    /// 保证楼层和评论区是同一套 detent / 把手 / 液态玻璃 / 配色。
+    /// 没设时（内嵌列）退回 UIKit 自己 present。
+    var onOpenReplies: ((CommentFloorTarget) -> Void)?
 
     private let account = AccountStore.shared
     private var bag = CancellableBag()
@@ -256,11 +260,16 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
 
     private func openReplies(_ comment: SongComment) {
         guard presentedViewController == nil else { return }
-        let floor = CommentFloorViewController(track: track, threadID: content.threadID, parent: comment)
+        let target = CommentFloorTarget(threadID: content.threadID, parent: comment)
+        // 评论区弹窗走 SwiftUI，楼层也交给它用同一套壳来开。
+        if let onOpenReplies {
+            onOpenReplies(target)
+            return
+        }
+        let floor = CommentFloorViewController(track: track, threadID: target.threadID, parent: target.parent)
         floor.modalPresentationStyle = .pageSheet
-        // 楼层弹窗跟随当前弹窗的外观。评论弹窗在播放页是强制深色的，
-        // 楼层继承系统默认值会在展开后露出浅色底。
-        floor.overrideUserInterfaceStyle = traitCollection.userInterfaceStyle
+        // 内嵌评论列本身固定深色，楼层跟着固定深色，不跟随系统浅色底。
+        floor.overrideUserInterfaceStyle = .dark
         if let sheet = floor.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
             sheet.selectedDetentIdentifier = .medium
@@ -308,6 +317,13 @@ enum SongCommentsPresenter {
 }
 
 // MARK: - Replies (楼层)
+
+/// 「查看 N 条回复」要打开的那一条楼。SwiftUI 侧拿它当 sheet(item:) 的标识。
+struct CommentFloorTarget: Identifiable, Hashable {
+    let threadID: String
+    let parent: SongComment
+    var id: Int { parent.id }
+}
 
 /// One comment's replies in their own sheet: the comment itself, then its
 /// replies oldest first.
