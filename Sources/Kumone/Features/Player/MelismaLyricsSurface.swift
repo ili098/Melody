@@ -200,18 +200,6 @@ final class MelismaLyricsModel: ObservableObject {
             // 再不按设置走，用户选了「关闭」也会凭空多一行。
             config.showRomanization = settings.lyricsAnnotation == .romaji
             config.showRuby = settings.lyricsAnnotation == .furigana
-            // 流体背景是一整块高饱和彩色画面，而歌词整层默认走
-            // plusLighter。半透明白墨叠在彩色底上会被加色成背景色
-            // （红底上的未唱词会变成粉色），高亮扫光也一样被吃掉。
-            // 这一背景改用不透明灰阶墨色，并让宿主把整层混合切回
-            // normal（见 IOSImmersiveLyricsColumn），歌词颜色就回到
-            // 白 + 灰的正确层次，不再跟着背景变色。
-            if settings.playerBackgroundStyle == .fluidArtwork {
-                config.palette.mainInactive = LyricsColor(0.62, 0.63, 0.66)
-                config.palette.lineTimingInactive = LyricsColor(0.62, 0.63, 0.66)
-                config.palette.translation = LyricsColor(0.50, 0.51, 0.55, alpha: 0.85)
-                config.palette.lineTimingSubInactive = LyricsColor(0.50, 0.51, 0.55, alpha: 0.85)
-            }
         }
         config.highlightMode = .smooth
         config.lineTimingOnly = lineTimingOnly

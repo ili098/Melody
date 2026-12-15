@@ -623,7 +623,11 @@ final class LineLayers {
         darkAlpha += (targetDark-darkAlpha)*(1-exp(-(targetDark>darkAlpha ? 50 : 7)*delta))
         let bright = smooth ? (active || preserveHighlight ? brightAlpha : darkAlpha+(1-darkAlpha)*highlightLifetime) : ((background ? 0.4 : 0.28)+(background ? 0.6 : 0.72)*highlightLifetime)
         let dark = smooth ? darkAlpha : bright
-        let target = playing && visualActive ? mask.anticipatedPosition(at:media,amount:config.motion.highlightAnticipation) : mask.position(at:media)
+        // 保持 0.4.0 的判定：预判光标只在「当前行」生效。上游 1.0 把这里
+        // 换成 visualActive 是为了配合它自己的 Outro/退行时序，移植到我们
+        // 这套时序上会让每句唱到末尾时提前把光标推到行尾，看起来就是
+        // 「最后瞬间扫一下」。这里按我们原来的版本保留 active。
+        let target = playing && active ? mask.anticipatedPosition(at:media,amount:config.motion.highlightAnticipation) : mask.position(at:media)
         let maskCursor = smooth
             ? cursor.sample(target:target,now:now,playing:playing && visualActive,reset:seek,fadeWidth:fade)
             : mask.position(at:media)

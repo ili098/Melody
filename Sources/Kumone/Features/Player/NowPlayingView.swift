@@ -323,8 +323,16 @@ struct NowPlayingView: View {
                             isPlaying: player.isPlaying
                         )
                     }
+                    // 中段加重压暗：歌词整层走 plusLighter，高饱和的流体
+                    // 如果直接垫在下面，半透明白墨会被加色成背景色（红底
+                    // 上的未唱词发粉）。把焦点行所在的中间带压到足够暗，
+                    // 未唱词就回到灰色，逐字扫光仍会带出一点背景色。
                     LinearGradient(
-                        colors: [.black.opacity(0.16), .black.opacity(0.5)],
+                        stops: [
+                            .init(color: .black.opacity(0.16), location: 0),
+                            .init(color: .black.opacity(0.58), location: 0.42),
+                            .init(color: .black.opacity(0.5), location: 1)
+                        ],
                         startPoint: .top, endPoint: .bottom
                     )
                 }
@@ -2176,14 +2184,9 @@ private struct IOSImmersiveLyricsColumn: View {
                 .allowsHitTesting(hasLyrics)
                 // 和 MeloX 一样整层走 plusLighter：歌词是「发光」叠在
                 // 背景上，逐字扫过时亮度和背景的流动光影互相叠加，才有
-                // 那种比纯白更亮、又带着背景色的融合感。
-                // 流体背景例外：它是一整块彩色画面，加色会把未唱词和高亮
-                // 全染成背景色（红底变粉），所以改用 normal 正常叠色，
-                // 配合上面灰阶墨色保持白/灰层次。
-                .blendMode(
-                    settings.playerBackgroundStyle == .fluidArtwork
-                        ? .normal : .plusLighter
-                )
+                // 那种比纯白更亮、又带着背景色的融合感。流体背景靠加重的
+                // 中段压暗把底压下来，未唱词才是灰的，同时保留混色。
+                .blendMode(.plusLighter)
 
             if !hasLyrics {
                 if player.lyrics?.isInstrumental == true {
@@ -2487,11 +2490,13 @@ private struct CompactTransportControls: View {
                         configuration: ControlConfiguration(
                             metrics: ControlMetrics(
                                 hitSize: 72,
-                                // 用户按实机视觉定的大小：切歌舞台 57、
-                                // 播放/暂停 56。上游箭头只占舞台约 1/3，
-                                // 所以切歌看起来仍比暂停小一圈。
-                                playSymbolSize: 56,
-                                skipSymbolSize: 57,
+                                // 上游箭头的字形只占舞台的一半左右，暂停
+                                // 占九成，两者不能直接填同一个数：暂停用
+                                // 44（视觉约 40pt，和原来一致），切歌用
+                                // 72（视觉约 36pt，比原来的 50 大一档，
+                                // 但仍比暂停小一圈）。
+                                playSymbolSize: 44,
+                                skipSymbolSize: 72,
                                 spacing: spacing
                             ),
                             style: ControlStyle(
