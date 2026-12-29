@@ -7,6 +7,38 @@
 `---` 分隔，随后是完整的**中文**部分（`### 新增` / `### 修复` / `### 改进`）。英文块与中文块
 的条目一一对应、顺序一致。（0.3.19 起采用此双语分块格式；更早的版本沿用旧的中英交替格式。）
 
+## Unreleased
+
+### Added
+
+- The lyrics component switch moved from the player page features to the main settings page, directly under player page mode, and now uses the same picker as audio quality.
+- 推荐, 精选, 漫游, 搜索 and 我的 use the system inline-large title style: the title sits higher, collapses together with the bar, and leaves room for a trailing settings button, which only 我的 has.
+- The iOS job builds with Xcode 27 against the iOS 27 SDK, so the system tab bar, navigation bars and sheets adopt the current Liquid Glass materials.
+
+### Fixed
+
+- The tab bar keeps its five plain tabs: the search role that split search into a separate button is reverted.
+
+### Improved
+
+- The vendored Metal lyrics component is updated from MelismaKit 1.2.0 to 1.3.0 (cleaning and repair fixes, privacy manifests, DocC catalogs, timing cleanup); the legacy component is untouched.
+
+---
+
+### 新增
+
+- 歌词组件开关从播放页功能移到设置主页面「播放页模式」正下方，改用和音质相同的 Picker。
+- 推荐、精选、漫游、搜索、我的改用系统 inline-large 大标题：标题位置更靠上、随导航栏收起，右侧留出设置按钮，且该按钮只在「我的」出现。
+- iOS 构建改用 Xcode 27 / iOS 27 SDK，系统底部栏、导航栏和弹窗自动采用最新的液态玻璃材质。
+
+### 修复
+
+- 底部栏保持五个普通标签，把搜索拆成独立按钮的 search role 已还原。
+
+### 改进
+
+- 内置的 Metal 歌词组件从 MelismaKit 1.2.0 升到 1.3.0（清理与修复规则、隐私清单、DocC、计时清理）；旧版组件未改动。
+
 ## 0.3.111 - 2026-12-07
 
 ### Fixed
