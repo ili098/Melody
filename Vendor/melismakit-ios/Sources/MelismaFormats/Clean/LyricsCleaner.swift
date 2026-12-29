@@ -3,19 +3,25 @@ import MelismaModel
 
 /// Configuration for semantic cleaning and heuristic role inference (`LyricsCleaner`).
 public struct LyricsCleanOptions: Equatable, Hashable, Sendable {
-    /// Fold paired same-timestamp bilingual lines into primary + translation layer.
+    /// Fold same-timestamp companion lines into the primary line: a translation, or a romanization
+    /// and a translation under a Chinese, Japanese, or Korean original.
     public var foldPairedBilingualLines: Bool
     /// Language tag assigned to folded bilingual translations (defaults to `""` to remain language-neutral).
     public var pairedBilingualTranslationLanguage: String
 
-    /// Strip producer/songwriter/copyright/watermark credit lines and intro `Title - Artist` lines.
+    /// Strip producer/songwriter/copyright/watermark credit lines, platform notices, and intro `Title - Artist` lines.
+    ///
+    /// Between lyric lines, vocal-part labels (such as `Chorus: ...` or Chinese `主唱：…`, `歌手甲：…`, `和声：…`)
+    /// are kept unless adjacent to other credits.
     public var stripCreditLines: Bool
+    /// Keywords and notices to add to or leave out of `stripCreditLines` (default `.standard`).
+    public var creditRules: LyricsCreditRules = .standard
     /// Optional external track title hint combined with `document.metadata[LyricsMetadataKey.title]`.
     public var trackTitleHint: String?
     /// Optional external track artist hint combined with `document.metadata[LyricsMetadataKey.artist]`.
     public var trackArtistHint: String?
 
-    /// Detect instrumental placeholder lyrics (e.g. "纯音乐，请欣赏") and set `report.isInstrumentalPlaceholder`.
+    /// Detect instrumental placeholder lyrics (e.g. `"Instrumental"` or `"纯音乐，请欣赏"`) and set `report.isInstrumentalPlaceholder`.
     public var detectInstrumentalPlaceholder: Bool
     /// When an instrumental placeholder is detected, clear `document.groups` (never throws).
     public var dropInstrumentalPlaceholder: Bool
@@ -30,7 +36,8 @@ public struct LyricsCleanOptions: Equatable, Hashable, Sendable {
 
     /// Heuristically infer duet parts from multi-speaker prefixes (requires >= 2 distinct non-credit speakers).
     public var inferSpeakerDuet: Bool
-    /// Heuristically split inline round-bracket clauses into `LyricGroup.background`.
+    /// Heuristically move round-bracket vocals into `LyricGroup.background`: inline clauses, and
+    /// clauses whose opening and closing brackets sit on two adjacent lines.
     public var inferBracketBackground: Bool
     /// Heuristically mark whole-line round-bracket lines as duet (`isDuet = true`).
     public var inferBracketDuet: Bool
@@ -115,7 +122,10 @@ public struct LyricsRemovedLineRecord: Equatable, Hashable, Codable, Sendable {
 /// Structured audit report of all mutations performed by `LyricsCleaner`.
 public struct LyricsCleanReport: Equatable, Hashable, Codable, Sendable {
     public var isInstrumentalPlaceholder: Bool
+    /// Translation lines folded into the line they translate.
     public var foldedBilingualLineCount: Int
+    /// Romanization lines folded into the line they transcribe.
+    public var foldedRomanizationLineCount: Int = 0
     public var removedLines: [LyricsRemovedLineRecord]
     public var truncatedInterludeLineCount: Int
     public var inferredDuetLineCount: Int
@@ -136,6 +146,18 @@ public struct LyricsCleanReport: Equatable, Hashable, Codable, Sendable {
         self.inferredDuetLineCount = inferredDuetLineCount
         self.inferredBackgroundLineCount = inferredBackgroundLineCount
     }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        isInstrumentalPlaceholder = try container.decode(Bool.self, forKey: .isInstrumentalPlaceholder)
+        foldedBilingualLineCount = try container.decode(Int.self, forKey: .foldedBilingualLineCount)
+        removedLines = try container.decode([LyricsRemovedLineRecord].self, forKey: .removedLines)
+        truncatedInterludeLineCount = try container.decode(Int.self, forKey: .truncatedInterludeLineCount)
+        inferredDuetLineCount = try container.decode(Int.self, forKey: .inferredDuetLineCount)
+        inferredBackgroundLineCount = try container.decode(Int.self, forKey: .inferredBackgroundLineCount)
+        // Absent from reports encoded by earlier versions.
+        foldedRomanizationLineCount = try container.decodeIfPresent(Int.self, forKey: .foldedRomanizationLineCount) ?? 0
+    }
 }
 
 /// Semantic cleaner and heuristic vocal role inference engine operating directly on `LyricsDocument`.
@@ -153,6 +175,7 @@ public struct LyricsCleaner: Sendable {
             truncateLongInterludes(&doc, threshold: options.interludeThreshold, report: &report)
         }
         cleanPhaseB(&doc, options: options, report: &report)
+        cleanPhaseC(&doc, options: options, report: &report)
         return (doc, report)
     }
 
@@ -170,7 +193,8 @@ public struct LyricsCleaner: Sendable {
                 translationLanguage: options.pairedBilingualTranslationLanguage
             )
             document.groups = folded.groups
-            report.foldedBilingualLineCount += folded.foldedCount
+            report.foldedBilingualLineCount += folded.translationCount
+            report.foldedRomanizationLineCount += folded.romanizationCount
         }
 
         if options.stripCreditLines {
@@ -178,7 +202,8 @@ public struct LyricsCleaner: Sendable {
                 from: document.groups,
                 metadata: document.metadata,
                 titleHint: options.trackTitleHint,
-                artistHint: options.trackArtistHint
+                artistHint: options.trackArtistHint,
+                rules: options.creditRules
             )
             document.groups = stripped.groups
             report.removedLines.append(contentsOf: stripped.removed)
@@ -239,15 +264,7 @@ public struct LyricsCleaner: Sendable {
             guard let nextStart else { continue }
 
             let rawDuration = nextStart - line.range.start
-            let trimmed = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let tokens = trimmed.split(whereSeparator: \.isWhitespace)
-            let syllableEstimate: Double
-            if tokens.count > 1 {
-                syllableEstimate = Double(tokens.count) * 0.45
-            } else {
-                syllableEstimate = Double(max(1, trimmed.count)) * 0.35
-            }
-            let estimatedSingingDuration = max(2.5, min(syllableEstimate + 1.2, 8.0))
+            let estimatedSingingDuration = LyricsDurationEstimate.line(line.text)
 
             if rawDuration > estimatedSingingDuration + safeThreshold {
                 let truncatedEnd = line.range.start + estimatedSingingDuration
@@ -276,6 +293,19 @@ public struct LyricsCleaner: Sendable {
         )
         document.groups = inferred.groups
         report.inferredDuetLineCount += inferred.inferredDuetCount
+        report.inferredBackgroundLineCount += inferred.inferredBackgroundCount
+    }
+
+    /// Phase C: joins round brackets split across two lines into one background line.
+    /// Runs after side tracks are merged, while each source line can still be matched by its own time.
+    internal func cleanPhaseC(
+        _ document: inout LyricsDocument,
+        options: LyricsCleanOptions,
+        report: inout LyricsCleanReport
+    ) {
+        guard options.inferBracketBackground else { return }
+        let inferred = RoleInference.applySplitBracketBackground(to: document.groups)
+        document.groups = inferred.groups
         report.inferredBackgroundLineCount += inferred.inferredBackgroundCount
     }
 }
