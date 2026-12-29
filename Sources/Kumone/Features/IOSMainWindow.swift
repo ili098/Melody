@@ -303,6 +303,8 @@ public struct IOSMainWindow: View {
             // 保留 iOS 26 的「下滑收起」：收起后就是用户要的
             // 左边头像、右边搜索两个圆钮 + 中间迷你播放器。
             .tabBarMinimizeBehavior(.onScrollDown)
+            // 底部边缘渐变模糊（开关在 设置 → 底部栏）
+            .modifier(BottomScrollEdgeBlurModifier(tabBar: tabBar, isPageEnabled: true))
             // Apply the accessory through a ViewModifier so the TabView keeps a
             // single identity across the hasCurrentTrack toggle. An if/else here
             // churns the TabView identity, which detaches the accessory's
@@ -320,26 +322,34 @@ public struct IOSMainWindow: View {
     private var iOS26TabView: some View {
         TabView(selection: $selectedTab) {
             if !tabBar.isHidden(.home) {
-                Tab("推荐", systemImage: "house", value: .home) {
+                Tab(value: IOSTab.home) {
                     tabStack(.home) { HomeView() }
+                } label: {
+                    tabBarLabel(.home)
                 }
             }
 
             if !tabBar.isHidden(.explore) {
-                Tab("精选", systemImage: "square.grid.2x2", value: .explore) {
+                Tab(value: IOSTab.explore) {
                     tabStack(.explore) { ExploreView() }
+                } label: {
+                    tabBarLabel(.explore)
                 }
             }
 
             if !tabBar.isHidden(.fm) {
-                Tab("漫游", systemImage: "wave.3.right.circle", value: .fm) {
+                Tab(value: IOSTab.fm) {
                     tabStack(.fm) { FMView() }
+                } label: {
+                    tabBarLabel(.fm)
                 }
             }
 
             if !tabBar.isHidden(.library) {
-                Tab("我的", systemImage: "person.crop.circle", value: .library) {
+                Tab(value: IOSTab.library) {
                     tabStack(.library) { IOSLibraryView(showLogin: $showLogin) }
+                } label: {
+                    tabBarLabel(.library)
                 }
             }
 
@@ -351,6 +361,23 @@ public struct IOSMainWindow: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .defaultAdaptableTabBarPlacement(.automatic)
+    }
+
+    /// 底部栏 Tab 标签：开关开启时显示「图标 + 文字」，关闭时只显示放大的图标
+    /// （尺寸与 cilicili 一致，图标取自自绘的模板位图，避免系统自动改 .fill）。
+    @ViewBuilder
+    private func tabBarLabel(_ tab: IOSTab) -> some View {
+        let icon = tab.tabBarIconImage(isSelected: selectedTab == tab, showsLabel: tabBar.showsTabBarLabels)
+        if tabBar.showsTabBarLabels {
+            Label {
+                Text(tab.title)
+            } icon: {
+                Image(uiImage: icon)
+            }
+        } else {
+            Image(uiImage: icon)
+                .accessibilityLabel(tab.title)
+        }
     }
 
     private var customTabInterface: some View {
@@ -419,6 +446,7 @@ public struct IOSMainWindow: View {
             content().appDestinations()
         }
         .publishesWindowHorizontalInsets()
+        .modifier(BottomScrollEdgeBlurModifier(tabBar: tabBar, isPageEnabled: true))
     }
 
     @ViewBuilder
@@ -938,3 +966,26 @@ struct IOSLibraryView: View {
     }
 }
 #endif
+
+
+// MARK: - 底部边缘渐变模糊
+
+/// 对应 cilicili 的 BottomScrollEdgeBlurPolicy / NativeBottomScrollEdgeBlurModifier：
+/// 开关打开时用系统 `.soft` 样式的底部滚动边缘效果，关闭时隐藏底部边缘效果。
+/// 仅在 iOS 26+ 有意义，更早的系统直接原样返回。
+private struct BottomScrollEdgeBlurModifier: ViewModifier {
+    @ObservedObject var tabBar: TabBarSettings
+    let isPageEnabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            let usesSoft = tabBar.bottomEdgeBlurEnabled && isPageEnabled
+            content
+                .scrollEdgeEffectStyle(usesSoft ? .soft : nil, for: .bottom)
+                .scrollEdgeEffectHidden(isPageEnabled && !tabBar.bottomEdgeBlurEnabled, for: .bottom)
+        } else {
+            content
+        }
+    }
+}
