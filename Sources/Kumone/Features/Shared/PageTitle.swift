@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 /// 页面大标题。
@@ -7,11 +6,14 @@ import SwiftUI
 /// （`toolbarTitleDisplayMode(.inlineLarge)`）：标题比传统大标题更靠上，
 /// 右侧还能直接放按钮（例如「我的」页的设置），向上滚动时随导航栏一起
 /// 收起，不需要自绘。老系统回退标准大标题，滚动收起的行为一致。
+///
+/// 这几个页面 macOS 也在用，桌面端保持原来的 `navigationTitle` 不变。
 struct PageLargeTitle: ViewModifier {
     let title: Text
 
     @ViewBuilder
     func body(content: Content) -> some View {
+        #if os(iOS)
         if #available(iOS 26.0, *) {
             content
                 .navigationTitle(title)
@@ -21,6 +23,9 @@ struct PageLargeTitle: ViewModifier {
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.large)
         }
+        #else
+        content.navigationTitle(title)
+        #endif
     }
 }
 
@@ -35,4 +40,3 @@ extension View {
         modifier(PageLargeTitle(title: Text(verbatim: title)))
     }
 }
-#endif
