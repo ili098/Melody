@@ -205,6 +205,14 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 #endif
+                NavigationLink(value: SettingsPage.lyricsAppearance) {
+                    HStack {
+                        Text("播放页功能")
+                        Spacer()
+                        Text("\(Int(settings.lyricsFontSize)) pt · 左右 \(Int(settings.duetLeftInset))")
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Picker("主题", selection: $settings.appearance) {
                     ForEach(AppAppearance.allCases) { appearance in
                         Text(appearance.displayName).tag(appearance)
@@ -223,6 +231,11 @@ struct SettingsView: View {
                     Text(NowPlayingMode.vinyl.displayName).tag(NowPlayingMode.vinyl)
                     Text(NowPlayingMode.classic.displayName).tag(NowPlayingMode.classic)
                 }
+                Picker("歌词组件", selection: $settings.lyricsEngine) {
+                    ForEach(LyricsEngine.allCases) { engine in
+                        Text(engine.displayName).tag(engine)
+                    }
+                }
                 #else
                 // iPhone 只保留两种真正不同的播放页：黑胶（封面为主）与
                 // 沉浸（歌词/大封面）。经典和简洁跟黑胶共用大部分版面，
@@ -234,40 +247,13 @@ struct SettingsView: View {
                     Text(NowPlayingMode.vinyl.displayName).tag(NowPlayingMode.vinyl)
                     Text(NowPlayingMode.immersive.displayName).tag(NowPlayingMode.immersive)
                 }
-                if settings.nowPlayingMode == .immersive {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("大封面位置")
-                            Spacer(minLength: 0)
-                            Text(Self.artworkOffsetLabel(settings.immersiveArtworkOffset))
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                        Slider(
-                            value: $settings.immersiveArtworkOffset,
-                            in: SettingsManager.immersiveArtworkOffsetRange
-                        )
-                        Text("只影响沉浸播放页的大封面，负值上移、正值下移")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("底部按钮位置")
-                            Spacer(minLength: 0)
-                            Text(Self.controlsOffsetLabel(settings.immersiveControlsOffset))
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                        Slider(
-                            value: $settings.immersiveControlsOffset,
-                            in: SettingsManager.immersiveControlsOffsetRange
-                        )
-                        Text("调整最下面那排功能按钮（歌词、隔空播放、音效、评论、队列）的上下位置，进度条和播放键不动")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                Picker("歌词组件", selection: $settings.lyricsEngine) {
+                    ForEach(LyricsEngine.allCases) { engine in
+                        Text(engine.displayName).tag(engine)
                     }
                 }
+                // 「大封面位置」与「底部按钮位置」两个滑杆已隐藏，
+                // 位置由默认值固定（大封面 16，底部按钮 12）。
                 Picker("横屏播放页样式", selection: $settings.landscapeNowPlayingStyle) {
                     ForEach(LandscapeNowPlayingStyle.allCases) { style in
                         Text(style.displayName).tag(style)
@@ -334,14 +320,6 @@ struct SettingsView: View {
                     }
                 }
                 #endif
-                NavigationLink(value: SettingsPage.lyricsAppearance) {
-                    HStack {
-                        Text("歌词页调整")
-                        Spacer()
-                        Text("\(Int(settings.lyricsFontSize)) pt · 左 \(Int(settings.duetLeftInset)) / 右 \(Int(settings.duetRightInset))")
-                            .foregroundStyle(.secondary)
-                    }
-                }
                 NavigationLink(value: SettingsPage.lyricMatching) {
                     HStack {
                         Text("歌词匹配")
@@ -451,7 +429,7 @@ struct SettingsView: View {
                     case .storage: Text("存储空间").font(.headline)
                     case .shortcuts: Text("快捷键").font(.headline)
                     case .lxSources: Text("LX 音源").font(.headline)
-                    case .lyricsAppearance: Text("歌词页调整").font(.headline)
+                    case .lyricsAppearance: Text("播放页功能").font(.headline)
                     case .lyricMatching: Text("歌词匹配").font(.headline)
                     }
                 }

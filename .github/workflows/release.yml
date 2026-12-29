@@ -184,13 +184,23 @@ jobs:
 
   ios:
     # Runs beside the macOS job instead of after it.
-    # xcode-27 是账户级大 runner，额度受限时会被计费直接拦下；iOS 构建改用
-    # 标准 macos-26 镜像。工程部署目标仍是 iOS 18，没有 iOS 27 专属 API。
-    runs-on: macos-26
+    # 和 macOS 一样用 xcode-27：链接 iOS 27 SDK 后，系统 TabView 底栏与导航栏
+    # 才会按 iOS 27 的液态玻璃绘制（用 26 的 SDK 构建，系统会当旧样式处理）。
+    # xcode-27 是账户级大 runner，额度不足时会被计费直接拦下。
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # full history: build number = commit count
+
+      - name: Select Xcode and ensure the Metal toolchain
+        run: |
+          xcodebuild -version
+          echo "iOS SDK $(xcrun --show-sdk-version --sdk iphoneos)"
+          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          xcrun metal --version
 
       - name: Derive version
         run: |
@@ -198,14 +208,17 @@ jobs:
           echo "BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
 
       # 只缓存 iOS 的 DerivedData：下一次构建直接复用已编译对象和 SwiftPM
-      # checkout，避免每次从零编译。key 跟依赖和工程文件走，变了就重新热一次。
+      # checkout。key 带 xcode27 前缀，不会和 Xcode 26 时代（ios-dd-macOS-*）
+      # 写出的条目混用；restore-keys 仍会先捞一次旧缓存，首次换 Xcode 也能
+      # 省掉依赖解析。
       - name: Restore iOS build cache
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ios-dd
-          key: ios-dd-${{ runner.os }}-${{ hashFiles('Package.resolved', 'Package.swift', 'ios/KumoneIOS.xcodeproj/project.pbxproj') }}
+          key: ios-dd-xcode27-${{ hashFiles('Package.resolved', 'Package.swift', 'ios/KumoneIOS.xcodeproj/project.pbxproj') }}
           restore-keys: |
-            ios-dd-${{ runner.os }}-
+            ios-dd-xcode27-
+            ios-dd-macOS-
 
       - name: Build unsigned iOS IPA
         run: |

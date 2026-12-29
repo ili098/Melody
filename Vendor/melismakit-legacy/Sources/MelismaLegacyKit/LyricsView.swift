@@ -141,6 +141,8 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     public var isDisplayUpdateRunning: Bool { displayLink != nil }
     /// Title of the built-in item that copies the pressed row.
     public var copyLyricsMenuTitle = "Copy lyrics"
+    /// Kumone: 关掉长按弹出的「复制歌词」菜单。
+    public var showsCopyMenu = true
     /// Host items appended to the long-press menu anywhere in the lyric
     /// column, including whitespace between rows. Called each time the menu
     /// opens.
@@ -1641,7 +1643,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     fileprivate func contextMenuElements(at point: CGPoint) -> [UIMenuElement] {
         guard lyricViewportContains(point) else { return [] }
         var elements: [UIMenuElement] = []
-        if let text = copyableText(at: point) {
+        if showsCopyMenu, let text = copyableText(at: point) {
             elements.append(UIAction(title: copyLyricsMenuTitle, image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = text })
         }
         let hostItems = contextMenuItems?() ?? []

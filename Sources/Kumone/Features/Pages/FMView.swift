@@ -24,7 +24,7 @@ struct FMView: View {
                 loginPrompt
             }
         }
-        .navigationTitle("漫游")
+        .pageLargeTitle("漫游")
         .compatHiddenToolbarBackground()
     }
 

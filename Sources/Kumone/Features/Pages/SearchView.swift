@@ -191,7 +191,7 @@ struct SearchView: View {
             }
         }
         #endif
-        .navigationTitle(searchText.isEmpty ? "搜索" : String(localized: "搜索：\(searchText)"))
+        .pageLargeTitle(verbatim: searchText.isEmpty ? "搜索" : String(localized: "搜索：\(searchText)"))
         .task(id: model.tab) {
             await model.load(tab: model.tab)
         }

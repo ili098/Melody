@@ -1,5 +1,6 @@
 import XCTest
-@testable import MelismaKit
+@testable import MelismaTTML
+import MelismaModel
 
 final class DecoderTests: XCTestCase {
     func testStandardParentRelativeTiming() throws {
@@ -9,22 +10,23 @@ final class DecoderTests: XCTestCase {
         XCTAssertEqual(document.groups[0].main.words[0].range,LyricRange(10,12))
     }
 
-    func testAMLLAbsoluteTimingIsTheDefaultAndDoesNotAddParentOrigins() throws {
+    func testAbsoluteTimingIsTheDefaultAndDoesNotAddParentOrigins() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div begin='10s' end='20s'><p begin='12s' end='16s'><span begin='12s' end='13s'>One</span><span begin='15.5' end='16'> two</span></p></div></body></tt>".utf8)
         let document = try TTMLDecoder().decode(data)
         let line = try XCTUnwrap(document.groups.first?.main)
         XCTAssertEqual(line.range, LyricRange(12, 16))
         XCTAssertEqual(line.words[0].range, LyricRange(12, 13))
         XCTAssertEqual(line.words[1].range, LyricRange(15.5, 16))
-        XCTAssertEqual(document.timingMode, .word)
+        XCTAssertNil(document.declaredTimingMode)
+        XCTAssertEqual(document.effectiveTimingMode, .word)
     }
 
-    func testBareSecondsAndNamespaceShadowAreAcceptedByAMLLProfile() throws {
+    func testBareSecondsAndNamespaceShadowAreAcceptedByAbsoluteProfile() throws {
         let xml = "<tt xmlns='http://www.w3.org/ns/ttml' xmlns:ttm='http://www.w3.org/ns/ttml#metadata'><body xmlns='' dur='12.5'><div xmlns='' begin='10' end='12.5'><p begin='10' end='12.5' ttm:role='x-bg'> (echo) </p></div></body></tt>"
         let document = try TTMLDecoder().decode(Data(xml.utf8))
         XCTAssertEqual(document.groups.first?.main.range, LyricRange(10, 12.5))
         XCTAssertEqual(document.groups.first?.main.text, "(echo)")
-        XCTAssertTrue(document.diagnostics.contains { $0.contains("namespace") })
+        XCTAssertTrue(document.diagnostics.contains { $0.message.contains("namespace") })
     }
 
     func testLineTimingIgnoresInnerWordClocks() throws {
@@ -39,7 +41,7 @@ final class DecoderTests: XCTestCase {
     func testSongPartAndAmllMetadataAreRetained() throws {
         let xml = "<tt xmlns='http://www.w3.org/ns/ttml' xmlns:amll='http://www.example.com/ns/amll' xmlns:itunes='http://itunes.apple.com/lyric-ttml-extensions'><head><metadata><amll:meta key='musicName' value='Song'/><amll:meta key='artists' value='Artist'/></metadata></head><body><div begin='1s' end='2s' itunes:song-part='Chorus'><p begin='1s' end='2s' itunes:key='L1'>Line</p></div></body></tt>"
         let document = try TTMLDecoder().decode(Data(xml.utf8))
-        XCTAssertEqual(document.title, "Song")
+        XCTAssertEqual(document.resolvedTitle, "Song")
         XCTAssertEqual(document.metadata["artists"], ["Artist"])
         XCTAssertEqual(document.groups[0].main.songPart, "Chorus")
         XCTAssertEqual(document.groups[0].main.blockIndex, 1)
@@ -77,11 +79,11 @@ final class DecoderTests: XCTestCase {
         XCTAssertEqual(line.romanizations[0].words[0].range, LyricRange(1.5, 2.5))
     }
 
-    func testSmallInvertedAMLLWordRangeIsCollapsedWithDiagnostic() throws {
+    func testSmallInvertedWordRangeIsCollapsedWithDiagnostic() throws {
         let xml = "<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='30s' end='31s'><span begin='30.349' end='30.331'>word</span></p></div></body></tt>"
         let document = try TTMLDecoder().decode(Data(xml.utf8))
         XCTAssertEqual(document.groups[0].main.words[0].range, LyricRange(30.349, 30.349))
-        XCTAssertTrue(document.diagnostics.contains { $0.contains("inverted AMLL timing") })
+        XCTAssertTrue(document.diagnostics.contains { $0.message.contains("inverted timing") })
     }
 
     func testCompactMinuteClockIsAccepted() throws {
@@ -106,7 +108,7 @@ final class DecoderTests: XCTestCase {
         XCTAssertEqual(line.text,"Hello world")
         XCTAssertEqual(line.words.map(\.text),["Hello"," ","world"])
     }
-    func testAcceptsLegacyNamespaceInAMLLProfile() throws {
+    func testAcceptsLegacyNamespaceInAbsoluteProfile() throws {
         let document = try TTMLDecoder().decode(Data("<tt><body><div><p begin='1s' end='3s'>hello</p></div></body></tt>".utf8))
         XCTAssertEqual(document.groups.first?.main.range, LyricRange(1, 3))
     }

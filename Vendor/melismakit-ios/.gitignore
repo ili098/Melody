@@ -1,0 +1,14 @@
+.build/
+.swiftpm/*
+!.swiftpm/xcode/
+.swiftpm/xcode/*
+!.swiftpm/xcode/xcshareddata/
+.swiftpm/xcode/xcshareddata/*
+!.swiftpm/xcode/xcshareddata/xcschemes/
+.local/
+dist/
+output/
+.codex/
+.DS_Store
+__pycache__/
+*.pyc

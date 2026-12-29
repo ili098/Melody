@@ -227,7 +227,7 @@ enum TTMLProvider {
             return LyricLine(
                 id: index,
                 time: line.range.start,
-                end: max(line.range.end, line.range.start + 0.25),
+                end: max(line.range.end ?? line.range.start, line.range.start + 0.25),
                 text: line.text,
                 translation: line.translations.first?.text,
                 romaji: line.romanizations.first?.text,

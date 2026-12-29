@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 「歌词页调整」：字号、字重，整窗实时预览。
+/// 「播放页功能」：字号、字重，整窗实时预览。
 ///
 /// 预览不是示意图：它和沉浸页用同一套排版数值（焦点行 40% 高度、
 /// 32pt 左右留白、真实 pt 字号），点一下还能全屏看，滑杆拖动时
@@ -91,20 +91,12 @@ struct LyricsAppearanceView: View {
                     step: 1,
                     leading: "text.alignleft",
                     trailing: "arrow.left",
-                    readout: "左侧 \(Int(settings.duetLeftInset)) pt"
-                )
-                slider(
-                    value: $settings.duetRightInset,
-                    range: SettingsManager.duetInsetRange,
-                    step: 1,
-                    leading: "arrow.right",
-                    trailing: "text.alignright",
-                    readout: "右侧 \(Int(settings.duetRightInset)) pt"
+                    readout: "左右 \(Int(settings.duetLeftInset)) pt"
                 )
             } header: {
                 Text("歌词左右位置")
             } footer: {
-                Text("左侧位置控制左对齐歌词的起点（普通歌词和对唱左列），右侧位置控制对唱右列的右边缘。默认 5pt。")
+                Text("控制歌词的左右内边距（普通歌词与对唱两列共用）。默认 5pt。")
                     .font(.caption)
             }
 
@@ -123,12 +115,11 @@ struct LyricsAppearanceView: View {
                     settings.lyricsFontSize = 32
                     settings.lyricsFontWeight = 0.8
                     settings.duetLeftInset = 5
-                    settings.duetRightInset = 5
                     settings.lyricsFocusPosition = 0.27
                 }
             }
         }
-        .navigationTitle("歌词页调整")
+        .navigationTitle("播放页功能")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(isPresented: $showFullPreview) {
@@ -295,7 +286,7 @@ private struct LyricsFullPreview: View {
     private var panel: some View {
         VStack(spacing: 14) {
             HStack {
-                Text("歌词页调整")
+                Text("播放页功能")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Button {
@@ -345,7 +336,7 @@ private struct LyricsFullPreview: View {
 
             VStack(spacing: 4) {
                 HStack {
-                    Text("左侧位置")
+                    Text("左右位置")
                     Spacer()
                     Text("\(Int(settings.duetLeftInset)) pt")
                         .foregroundStyle(.white.opacity(0.6))
@@ -354,23 +345,6 @@ private struct LyricsFullPreview: View {
                 .font(.caption)
                 Slider(
                     value: $settings.duetLeftInset,
-                    in: SettingsManager.duetInsetRange,
-                    step: 1
-                )
-                .tint(.white)
-            }
-
-            VStack(spacing: 4) {
-                HStack {
-                    Text("右侧位置")
-                    Spacer()
-                    Text("\(Int(settings.duetRightInset)) pt")
-                        .foregroundStyle(.white.opacity(0.6))
-                        .monospacedDigit()
-                }
-                .font(.caption)
-                Slider(
-                    value: $settings.duetRightInset,
                     in: SettingsManager.duetInsetRange,
                     step: 1
                 )

@@ -2,11 +2,11 @@ import Foundation
 
 /// 确定性合成 TTML 生成器。
 ///
-/// 测试用的合成语料，与 macOS 版 MelismaKit 的 Bench / Probe 使用同一份生成器，
-/// 输出完全一致。所有生成内容都是**确定性**的：没有时间戳、没有随机数，同一输入永远
+/// 本模块供 `MelismaKitBench` 与 `MelismaKitProbe` 共用，保证两个工具的测量口径
+/// 完全一致。所有生成内容都是**确定性**的：没有时间戳、没有随机数，同一输入永远
 /// 产出字节一致的结果 —— 这是 `Fixtures/SHA256SUMS.txt` 清单可复现的前提。
 ///
-/// 歌词文本全部为原创占位内容，遵循 `Documentation/LICENSING.md` 的资产政策
+/// 歌词文本全部为原创合成占位内容，用于确定性测试与性能基准
 /// （不引入任何受著作权保护的第三方歌词）。
 public enum SyntheticTTML {
 
@@ -24,7 +24,7 @@ public enum SyntheticTTML {
         case longWord = "longWord"
     }
 
-    /// 生成 N 行的规模测量文档（确定性，AMLL media-absolute profile）。
+    /// 生成 N 行的规模测量文档（确定性，media-absolute profile）。
     public static func scaled(lines: Int, mode: ScaleMode) -> String {
         precondition(lines >= 1, "规模文档至少需要 1 行")
         switch mode {
@@ -150,7 +150,7 @@ public enum SyntheticTTML {
 
     // MARK: - 规模文档生成
 
-    /// 逐词定时（§2.2「合成」）：每行 4.0s，行内按词数均分词时间段。
+    /// 逐词定时：每行 4.0s，行内按词数均分词时间段。
     private static func wordScaled(_ lines: Int) -> String {
         var rows: [String] = []
         for i in 0..<lines {
@@ -169,7 +169,7 @@ public enum SyntheticTTML {
         return document(title: "Synthetic Word-Timed", lang: "en", dur: totalDuration(lines), body: rows.joined(separator: "\n"))
     }
 
-    /// 逐行定时（§2.2「line-timed」）：p 内直接放整行文本，无时间化 span。
+    /// 逐行定时：p 内直接放整行文本，无时间化 span。
     private static func lineScaled(_ lines: Int) -> String {
         var rows: [String] = []
         for i in 0..<lines {
@@ -178,7 +178,7 @@ public enum SyntheticTTML {
         return document(title: "Synthetic Line-Timed", lang: "en", dur: totalDuration(lines), body: rows.joined(separator: "\n"))
     }
 
-    /// 日语 + Ruby（§2.2「ruby」）。
+    /// 日语 + Ruby 注音。
     private static func rubyScaled(_ lines: Int) -> String {
         var rows: [String] = []
         for i in 0..<lines {
@@ -206,7 +206,7 @@ public enum SyntheticTTML {
         return document(title: "Synthetic Ruby", lang: "ja", dur: totalDuration(lines), body: rows.joined(separator: "\n"))
     }
 
-    /// 长词压力（§2.2「长词压力」）：每行一个超长单词，长到在一行内多次回绕，
+    /// 长词压力：每行一个超长单词，长到在一行内多次回绕，
     /// 压测字形整形与遮罩的极端路径。
     private static func longWordScaled(_ lines: Int) -> String {
         var rows: [String] = []

@@ -123,7 +123,7 @@ struct ExploreView: View {
                 PlayerClearanceSpacer()
             }
         }
-        .navigationTitle("精选")
+        .pageLargeTitle("精选")
         .task {
             if model.playlists.isEmpty, model.toplists.isEmpty {
                 await model.loadMore()

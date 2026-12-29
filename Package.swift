@@ -75,11 +75,11 @@ let package = Package(
         // MelismaKit for iOS — 原生逐字歌词渲染引擎（AGPL-3.0，仅自用构建）。
         // macOS 用不到：KumoneCore 里只在 #if os(iOS) 分支引用。
         //
-        // 内置而非直接依赖上游：上游把翻译行的透明度写死（未播放行的翻译
-        // 恒为 0.3，行级歌词的翻译甚至是全白），翻译看起来像另一行歌词。
-        // 补丁见 Vendor/melismakit-ios/Sources/MelismaKit/LayerRenderer.swift
-        // 里 `subDark` / `subBright` 一段。
+        // 本地 vendor 与上游 v1.2.0 保持同一份源码，不再叠加自定义补丁；
+        // 外观差异全部由 Kumone 侧通过 LyricsConfiguration 配置。
         .package(path: "Vendor/melismakit-ios"),
+        // 旧版歌词组件（0.4.0，CoreAnimation 渲染），与新版并存，设置里实时切换。
+        .package(path: "Vendor/melismakit-legacy"),
     ],
     targets: [
         .target(
@@ -91,11 +91,11 @@ let package = Package(
                 "KumoneCrypto",
                 .product(name: "MelismaKit", package: "melismakit-ios",
                          condition: .when(platforms: [.iOS])),
-                .product(name: "MelismaKitSwiftUI", package: "melismakit-ios",
-                         condition: .when(platforms: [.iOS])),
                 .product(name: "MelismaBackground", package: "melismakit-ios",
                          condition: .when(platforms: [.iOS])),
                 .product(name: "MelismaControls", package: "melismakit-ios",
+                         condition: .when(platforms: [.iOS])),
+                .product(name: "MelismaLegacyKit", package: "melismakit-legacy",
                          condition: .when(platforms: [.iOS])),
             ],
             path: "Sources/Kumone",

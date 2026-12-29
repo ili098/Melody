@@ -1,5 +1,5 @@
 import UIKit
-import MelismaKit
+import MelismaLegacyKit
 import SwiftUI
 
 /// The smallest SwiftUI bridge for the native lyric surface.

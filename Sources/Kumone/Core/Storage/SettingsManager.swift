@@ -53,6 +53,21 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
+/// 歌词组件版本：新版 Metal 渲染 / 旧版 CoreAnimation 渲染。
+public enum LyricsEngine: String, CaseIterable, Identifiable {
+    case modern
+    case legacy
+
+    public var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .modern: return String(localized: "新版")
+        case .legacy: return String(localized: "旧版")
+        }
+    }
+}
+
 /// What to show above Japanese lyrics.
 enum LyricsAnnotation: String, CaseIterable, Identifiable {
     case off
@@ -147,7 +162,7 @@ final class SettingsManager: ObservableObject {
         static let animatedArtwork = "settings.animatedArtwork"
         static let autoCheckLxUpdates = "settings.autoCheckLxUpdates"
         static let duetLeftInset = "settings.lyricsDuetLeftInset"
-        static let duetRightInset = "settings.lyricsDuetRightInset"
+        static let lyricsEngine = "settings.lyricsEngine"
         static let immersiveControlsOffset = "settings.immersiveControlsOffset"
         static let immersiveArtworkOffset = "settings.immersiveArtworkOffset"
         static let portraitLyricsOffset = "settings.portraitLyricsOffset"
@@ -421,6 +436,8 @@ final class SettingsManager: ObservableObject {
     static let portraitLyricsOffsetRange: ClosedRange<Double> = -36...36
     /// 控制栏的默认位置：比贴底再往下 18pt，按钮不再悬在半空。
     static let immersiveControlsDefaultOffset: Double = 12
+    /// 沉浸页大封面的默认位置（正值下移）。
+    static let immersiveArtworkDefaultOffset: Double = 16
 
     /// 歌词页字号（pt）。只作用于整页歌词；大封面下的歌词窗固定 17pt。
     @Published var lyricsFontSize: Double {
@@ -468,7 +485,8 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 左侧歌词位置（pt）：所有左对齐行（普通歌词与对唱左列）的起点。
+    /// 歌词左右内边距（pt）：上游 v1.2 的 `horizontalPadding`，普通歌词与
+    /// 对唱两列共用。沿用旧键名，保留用户已存的偏好值。
     @Published var duetLeftInset: Double {
         didSet {
             let clamped = min(max(duetLeftInset, Self.duetInsetRange.lowerBound),
@@ -481,17 +499,9 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 右侧歌词位置（pt）：对唱右列的右边缘。默认 20，与顶部按钮对齐。
-    @Published var duetRightInset: Double {
-        didSet {
-            let clamped = min(max(duetRightInset, Self.duetInsetRange.lowerBound),
-                              Self.duetInsetRange.upperBound)
-            guard clamped == duetRightInset else {
-                duetRightInset = clamped
-                return
-            }
-            UserDefaults.standard.set(clamped, forKey: Keys.duetRightInset)
-        }
+    /// 歌词组件版本：新版（Metal）/ 旧版（CoreAnimation）。切换后立即生效。
+    @Published var lyricsEngine: LyricsEngine {
+        didSet { UserDefaults.standard.set(lyricsEngine.rawValue, forKey: Keys.lyricsEngine) }
     }
 
     /// 歌词字重，0 = 常规，1 = 最粗（映射到 CSS 权重 400…900）。
@@ -835,7 +845,7 @@ final class SettingsManager: ObservableObject {
         lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 32
         lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.8
         duetLeftInset = defaults.object(forKey: Keys.duetLeftInset) as? Double ?? 5
-        duetRightInset = defaults.object(forKey: Keys.duetRightInset) as? Double ?? 5
+        lyricsEngine = defaults.string(forKey: Keys.lyricsEngine).flatMap(LyricsEngine.init) ?? .modern
         let savedOffset = defaults.object(forKey: Keys.immersiveControlsOffset) as? Double
         // 旧版默认 0（贴底、按钮悬空）。没有存过、或仍是旧默认值的，
         // 一律挪到新的默认位置；手动调过的保持不动。
@@ -845,9 +855,14 @@ final class SettingsManager: ObservableObject {
         immersiveControlsOffset = min(
             max(controlsOffset, Self.immersiveControlsOffsetRange.lowerBound),
             Self.immersiveControlsOffsetRange.upperBound)
-        let savedArtworkOffset = defaults.object(forKey: Keys.immersiveArtworkOffset) as? Double ?? -16
+        // 大封面默认位置改为 16（原来 -16）；没存过、或仍是旧默认值的，
+        // 一律迁到新默认，手动调过的保持不动。
+        let savedArtworkOffset = defaults.object(forKey: Keys.immersiveArtworkOffset) as? Double
+        let artworkOffset = (savedArtworkOffset == nil || savedArtworkOffset == -16)
+            ? Self.immersiveArtworkDefaultOffset
+            : (savedArtworkOffset ?? Self.immersiveArtworkDefaultOffset)
         immersiveArtworkOffset = min(
-            max(savedArtworkOffset, Self.immersiveArtworkOffsetRange.lowerBound),
+            max(artworkOffset, Self.immersiveArtworkOffsetRange.lowerBound),
             Self.immersiveArtworkOffsetRange.upperBound)
         let savedLyricsOffset = defaults.object(forKey: Keys.portraitLyricsOffset) as? Double ?? 0
         portraitLyricsOffset = min(

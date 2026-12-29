@@ -896,7 +896,7 @@ struct IOSLibraryView: View {
                     .listRowBackground(Color.clear)
             }
         }
-        .navigationTitle("我的")
+        .pageLargeTitle("我的")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {

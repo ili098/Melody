@@ -41,9 +41,9 @@ enum AppleMusicLyrics {
                   !document.groups.isEmpty,
                   document.groups.allSatisfy({ group in
                       group.main.range.start.isFinite
-                          && group.main.range.end.isFinite
+                          && (group.main.range.end?.isFinite ?? true)
                           && group.main.words.allSatisfy {
-                              $0.range.start.isFinite && $0.range.end.isFinite
+                              $0.range.start.isFinite && ($0.range.end?.isFinite ?? true)
                           }
                   }) else { continue }
             if best == nil || (!best!.document.isWordTimed && document.isWordTimed) {
@@ -185,13 +185,13 @@ enum AppleMusicLyrics {
             guard !line.isBackground, !line.text.isEmpty else { return nil }
             let words: [LyricWord]? = line.isWordTimed
                 ? line.words.map {
-                    LyricWord(text: $0.text, start: $0.range.start, duration: $0.range.duration)
+                    LyricWord(text: $0.text, start: $0.range.start, duration: $0.range.duration ?? 0)
                 }
                 : nil
             return LyricLine(
                 id: index,
                 time: line.range.start,
-                end: max(line.range.end, line.range.start + 0.25),
+                end: max(line.range.end ?? line.range.start, line.range.start + 0.25),
                 text: line.text,
                 translation: line.translations.first?.text,
                 romaji: line.romanizations.first?.text,

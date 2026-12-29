@@ -2115,9 +2115,9 @@ final class PlayerService: ObservableObject {
             // 直接崩在歌词页。让它退回平台解析出来的那份。
             guard document.groups.allSatisfy({ group in
                 group.main.range.start.isFinite
-                    && group.main.range.end.isFinite
+                    && (group.main.range.end?.isFinite ?? true)
                     && group.main.words.allSatisfy {
-                        $0.range.start.isFinite && $0.range.end.isFinite
+                        $0.range.start.isFinite && ($0.range.end?.isFinite ?? true)
                     }
             }) else { return }
             guard !Task.isCancelled, let self else { return }

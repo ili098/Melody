@@ -819,7 +819,7 @@ struct NowPlayingView: View {
                         // 歌词视口不再随控制栏收起/展开改变高度：控制栏
                         // 改成浮层，底部渐隐区由 `bottomInset` 计算。尺寸
                         // 恒定，渲染器就不会逐帧重排上百行歌词。
-                        // 歌词位置统一由「歌词页调整 → 播放歌词位置」控制
+                        // 歌词位置统一由「播放页功能 → 播放歌词位置」控制
                         // （alignPosition）；这里不再叠加第二层整体偏移。
                         .opacity(showLyricsOnMobile ? 1 : 0)
                         // 封面缩小是 0.42s 的 frame 动画，歌词如果同一帧淡入，
@@ -856,7 +856,7 @@ struct NowPlayingView: View {
             }
             // 控制栏收起后，底部渐隐区整块就是唤醒区：点一下控制栏
             // 原地分层滑回来。刚收起的前 3 秒在这里浮一条呼吸提示，
-            // 提示可在「歌词页调整」里关掉，但点击唤醒始终有效。
+            // 提示可在「播放页功能」里关掉，但点击唤醒始终有效。
             .overlay(alignment: .bottom) {
                 if immersiveAutoHidesChrome, !showsImmersiveControls {
                     chromeWakeCatcher
@@ -2096,6 +2096,9 @@ private struct IOSImmersiveLyricsColumn: View {
     // MelismaKit 的原生逐字歌词：解析、排版、弹簧滚动、模糊与扫光都由它负责，
     // 这里只把 kumone 已解析好的歌词映射过去（见 MelismaLyricsSurface.swift）。
     @StateObject private var melisma: MelismaLyricsModel
+    /// 旧版歌词组件（设置里「歌词组件」切到旧版时用）。
+    @StateObject private var legacy: MelismaLegacyModel
+    private let horizontal: Bool
     var chromeHidden: Bool = false
     /// 这一列歌词是否在前台（切到封面/评论页时为 false）。
     var active: Bool = true
@@ -2116,10 +2119,14 @@ private struct IOSImmersiveLyricsColumn: View {
         self.bottomInset = bottomInset
         self.onUserScroll = onUserScroll
         self.onLyricTap = onLyricTap
+        self.horizontal = horizontal
         // LyricsView 是 UIKit 视图，必须在主线程构造；SwiftUI 的 View init
         // 本身没有隔离标注，这里显式声明。
         _melisma = StateObject(wrappedValue: MainActor.assumeIsolated {
             MelismaLyricsModel(horizontal: horizontal)
+        })
+        _legacy = StateObject(wrappedValue: MainActor.assumeIsolated {
+            MelismaLegacyModel(horizontal: horizontal)
         })
     }
 
@@ -2161,13 +2168,29 @@ private struct IOSImmersiveLyricsColumn: View {
             // 以前按 `if let lyrics` 装卸这个视图，新歌词到达那一刻视图才
             // 插入，`onAppear` 的 install 跑在布局完成之前，歌词装进去却
             // 看不见——退出播放页重进、布局就绪后才显示出来。
-            MelismaLyricsSurface(
-                model: melisma,
-                chromeHidden: chromeHidden,
-                bottomOpaque: fade.opaque,
-                bottomFadeEnd: fade.end,
-                onUserScroll: onUserScroll, onLyricTap: onLyricTap,
-                active: active)
+            //
+            // 组件版本由设置里的「歌词组件」决定：新版 Metal / 旧版 CoreAnimation。
+            // 两个模型都常驻（各自 @StateObject），切换只是换挂哪个视图，
+            // 切回来时歌词立刻在，不用重新解析。
+            Group {
+                if settings.lyricsEngine == .legacy {
+                    MelismaLegacySurface(
+                        model: legacy,
+                        chromeHidden: chromeHidden,
+                        bottomOpaque: fade.opaque,
+                        bottomFadeEnd: fade.end,
+                        onUserScroll: onUserScroll, onLyricTap: onLyricTap,
+                        active: active)
+                } else {
+                    MelismaLyricsSurface(
+                        model: melisma,
+                        chromeHidden: chromeHidden,
+                        bottomOpaque: fade.opaque,
+                        bottomFadeEnd: fade.end,
+                        onUserScroll: onUserScroll, onLyricTap: onLyricTap,
+                        active: active)
+                }
+            }
                 .accessibilityIdentifier("syncedLyricsScroll")
                 .overlay(alignment: .topTrailing) {
                     LyricSourceBadge()
