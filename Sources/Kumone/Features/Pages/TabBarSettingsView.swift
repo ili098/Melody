@@ -9,12 +9,25 @@ final class TabBarSettings: ObservableObject {
     static let shared = TabBarSettings()
 
     private static let key = "settings.tabBar.hidden"
+    private static let labelsKey = "settings.tabBar.showsLabels"
+    private static let blurKey = "settings.tabBar.bottomEdgeBlur"
 
     @Published private(set) var hidden: Set<IOSTab> = []
+    /// 底部栏是否显示标签文字，默认开启。
+    @Published var showsTabBarLabels: Bool {
+        didSet { UserDefaults.standard.set(showsTabBarLabels, forKey: Self.labelsKey) }
+    }
+    /// 底部滚动边缘渐变模糊，默认开启。
+    @Published var bottomEdgeBlurEnabled: Bool {
+        didSet { UserDefaults.standard.set(bottomEdgeBlurEnabled, forKey: Self.blurKey) }
+    }
 
     private init() {
-        let raw = UserDefaults.standard.stringArray(forKey: Self.key) ?? []
+        let defaults = UserDefaults.standard
+        let raw = defaults.stringArray(forKey: Self.key) ?? []
         hidden = Set(raw.compactMap(IOSTab.init(rawValue:)))
+        showsTabBarLabels = defaults.object(forKey: Self.labelsKey) as? Bool ?? true
+        bottomEdgeBlurEnabled = defaults.object(forKey: Self.blurKey) as? Bool ?? true
     }
 
     func isHidden(_ tab: IOSTab) -> Bool {
@@ -35,6 +48,8 @@ final class TabBarSettings: ObservableObject {
     func reset() {
         hidden.removeAll()
         UserDefaults.standard.removeObject(forKey: Self.key)
+        showsTabBarLabels = true
+        bottomEdgeBlurEnabled = true
     }
 
     var visibleTabs: [IOSTab] {
@@ -63,6 +78,17 @@ extension IOSTab {
         }
     }
 
+    /// 选中态的填充图标（用于自绘模板图像，避免系统把未选中描边图标换成 .fill）。
+    var selectedIcon: String {
+        switch self {
+        case .home: return "house.fill"
+        case .explore: return "square.grid.2x2.fill"
+        case .fm: return "wave.3.right.circle.fill"
+        case .search: return "magnifyingglass"
+        case .library: return "person.crop.circle.fill"
+        }
+    }
+
     var canHide: Bool { self != .library }
 }
 
@@ -72,6 +98,15 @@ struct TabBarSettingsView: View {
 
     var body: some View {
         Form {
+            Section {
+                Toggle("显示标签文字", isOn: $tabBar.showsTabBarLabels)
+                Toggle("底部边缘渐变模糊", isOn: $tabBar.bottomEdgeBlurEnabled)
+            } header: {
+                Text("外观")
+            } footer: {
+                Text("关闭标签文字后底部栏只显示图标，图标会换成无文字时的尺寸。底部边缘渐变模糊使用系统底部的柔化滚动边缘效果。")
+            }
+
             Section {
                 ForEach(IOSTab.allCases, id: \.self) { tab in
                     Toggle(isOn: Binding(
@@ -97,7 +132,7 @@ struct TabBarSettingsView: View {
                 Button("恢复默认") {
                     withAnimation(AppAnimation.standard) { tabBar.reset() }
                 }
-                .disabled(tabBar.hidden.isEmpty)
+                .disabled(tabBar.hidden.isEmpty && tabBar.showsTabBarLabels && tabBar.bottomEdgeBlurEnabled)
             } footer: {
                 Text("至少保留「我的」一个标签，其余三个都可以关。")
             }
