@@ -203,16 +203,18 @@ struct SettingsView: View {
                     Text("跟着重拍给流动光影加一层暗角脉冲，默认关闭。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                }
-                #endif
-                NavigationLink(value: SettingsPage.lyricsAppearance) {
-                    HStack {
-                        Text("播放页功能")
-                        Spacer()
-                        Text("\(Int(settings.lyricsFontSize)) pt · 左右 \(Int(settings.duetLeftInset))")
+                    if settings.showBeatVignette {
+                        Picker("暗角程度", selection: $settings.beatVignetteIntensity) {
+                            ForEach(BeatVignetteIntensity.allCases) { intensity in
+                                Text(intensity.displayName).tag(intensity)
+                            }
+                        }
+                        Text("弱 / 中 / 强只改变暗角底子与脉冲幅度，中档为原来的效果。")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
+                #endif
                 Picker("主题", selection: $settings.appearance) {
                     ForEach(AppAppearance.allCases) { appearance in
                         Text(appearance.displayName).tag(appearance)
@@ -231,7 +233,7 @@ struct SettingsView: View {
                     Text(NowPlayingMode.vinyl.displayName).tag(NowPlayingMode.vinyl)
                     Text(NowPlayingMode.classic.displayName).tag(NowPlayingMode.classic)
                 }
-                Picker("歌词组件", selection: $settings.lyricsEngine) {
+                Picker("歌词样式", selection: $settings.lyricsEngine) {
                     ForEach(LyricsEngine.allCases) { engine in
                         Text(engine.displayName).tag(engine)
                     }
@@ -247,7 +249,7 @@ struct SettingsView: View {
                     Text(NowPlayingMode.vinyl.displayName).tag(NowPlayingMode.vinyl)
                     Text(NowPlayingMode.immersive.displayName).tag(NowPlayingMode.immersive)
                 }
-                Picker("歌词组件", selection: $settings.lyricsEngine) {
+                Picker("歌词样式", selection: $settings.lyricsEngine) {
                     ForEach(LyricsEngine.allCases) { engine in
                         Text(engine.displayName).tag(engine)
                     }
@@ -266,10 +268,6 @@ struct SettingsView: View {
                 Toggle("点击封面打开专辑", isOn: $settings.openAlbumOnArtworkClick)
                 Toggle("显示 VIP 标识", isOn: $settings.showsVipBadge)
                 Toggle("显示歌词翻译", isOn: $settings.showLyricsTranslation)
-                Toggle("逐字歌词（卡拉OK）", isOn: $settings.verbatimLyrics)
-                Text("只对平台提供逐字时间轴的歌曲生效；普通 LRC 歌词整行高亮，不按字数摊时间。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 Picker("日文歌词读音", selection: $settings.lyricsAnnotation) {
                     ForEach(LyricsAnnotation.allCases) { annotation in
                         Text(annotation.displayName).tag(annotation)
@@ -325,6 +323,14 @@ struct SettingsView: View {
                         Text("歌词匹配")
                         Spacer()
                         Text(settings.smartLyricMatching ? "智能匹配" : "仅网易云")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                NavigationLink(value: SettingsPage.lyricsAppearance) {
+                    HStack {
+                        Text("播放页功能")
+                        Spacer()
+                        Text("\(Int(settings.lyricsFontSize)) pt · 左右 \(Int(settings.duetLeftInset))")
                             .foregroundStyle(.secondary)
                     }
                 }

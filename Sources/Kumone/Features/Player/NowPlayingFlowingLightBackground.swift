@@ -32,6 +32,8 @@ struct NowPlayingFlowingLightBackground: View {
     /// 播放器发布的播放位置，用来把墙钟映射回媒体时间。
     var progress: TimeInterval = 0
     var showsVignette: Bool = false
+    /// 暗角强度倍率：0.6 弱 / 1 中（原效果）/ 1.5 强。
+    var vignetteIntensity: Double = 1
 
     @State private var motionField = FlowingLightMotionField(songID: 0)
     /// 媒体时钟锚点：最近一次收到的 progress 与当时的墙钟。
@@ -74,7 +76,8 @@ struct NowPlayingFlowingLightBackground: View {
 
                     NowPlayingRhythmicVignette(
                         size: size,
-                        pulse: showsVignette ? Self.beatPulse(beatGrid, at: media) : 0
+                        pulse: showsVignette ? Self.beatPulse(beatGrid, at: media) : 0,
+                        intensity: vignetteIntensity
                     )
                 }
                 .frame(width: size.width, height: size.height)
@@ -280,24 +283,28 @@ private struct NowPlayingFlowingLightFields: View {
 private struct NowPlayingRhythmicVignette: View {
     let size: CGSize
     let pulse: Double
+    /// 底子与脉冲共用的倍率，1 为原来的中等强度。
+    var intensity: Double = 1
 
     var body: some View {
         let clampedPulse = min(max(pulse, 0), 1)
         let radius = hypot(max(size.width, 1), max(size.height, 1)) * 0.50
+        let amount = min(max(intensity, 0), 2)
+        func alpha(_ value: Double) -> Double { min(1, value * amount) }
 
         RadialGradient(
             stops: [
                 .init(color: .clear, location: 0),
                 .init(
-                    color: .black.opacity(0.02 + clampedPulse * 0.018),
+                    color: .black.opacity(alpha(0.02 + clampedPulse * 0.018)),
                     location: 0.52 - clampedPulse * 0.02
                 ),
                 .init(
-                    color: .black.opacity(0.12 + clampedPulse * 0.06),
+                    color: .black.opacity(alpha(0.12 + clampedPulse * 0.06)),
                     location: 0.78 - clampedPulse * 0.035
                 ),
                 .init(
-                    color: .black.opacity(0.27 + clampedPulse * 0.10),
+                    color: .black.opacity(alpha(0.27 + clampedPulse * 0.10)),
                     location: 1
                 ),
             ],

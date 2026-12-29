@@ -62,8 +62,34 @@ public enum LyricsEngine: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .modern: return String(localized: "新版")
-        case .legacy: return String(localized: "旧版")
+        case .modern: return String(localized: "Metal 新版")
+        case .legacy: return String(localized: "Metal 旧版本")
+        }
+    }
+}
+
+/// 流动光影背景上「重拍暗角」的程度。默认中档，对应加入档位之前的效果。
+public enum BeatVignetteIntensity: String, CaseIterable, Identifiable {
+    case low
+    case medium
+    case high
+
+    public var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .low: return String(localized: "弱")
+        case .medium: return String(localized: "中")
+        case .high: return String(localized: "强")
+        }
+    }
+
+    /// 暗角底子与脉冲幅度共用的倍率；中档为 1，保持原来的观感。
+    var scale: Double {
+        switch self {
+        case .low: return 0.6
+        case .medium: return 1.0
+        case .high: return 1.5
         }
     }
 }
@@ -138,6 +164,7 @@ final class SettingsManager: ObservableObject {
         static let appearance = "settings.appearance"
         static let playerBackgroundStyle = "settings.playerBackgroundStyle"
         static let showBeatVignette = "settings.showBeatVignette"
+        static let beatVignetteIntensity = "settings.beatVignetteIntensity"
         static let nowPlayingMode = "settings.nowPlayingMode"
         static let landscapeNowPlayingStyle = "settings.landscapeNowPlayingStyle"
         static let openAlbumOnArtworkClick = "settings.openAlbumOnArtworkClick"
@@ -276,6 +303,15 @@ final class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(showBeatVignette, forKey: Keys.showBeatVignette) }
     }
 
+    /// 「重拍暗角」的档位：弱 / 中 / 强，默认中档。
+    @Published var beatVignetteIntensity: BeatVignetteIntensity {
+        didSet {
+            UserDefaults.standard.set(
+                beatVignetteIntensity.rawValue, forKey: Keys.beatVignetteIntensity
+            )
+        }
+    }
+
     @Published var nowPlayingMode: NowPlayingMode {
         didSet { UserDefaults.standard.set(nowPlayingMode.rawValue, forKey: Keys.nowPlayingMode) }
     }
@@ -318,7 +354,15 @@ final class SettingsManager: ObservableObject {
     /// — spreading a line's duration across its characters is a guess and drifts
     /// away from the vocal.
     @Published var verbatimLyrics: Bool {
-        didSet { UserDefaults.standard.set(verbatimLyrics, forKey: Keys.verbatimLyrics) }
+        didSet {
+            // 设置项已移除，固定开启：任何来源（旧偏好、同步）写进来的
+            // false 都立刻纠正回 true。
+            guard !verbatimLyrics else {
+                UserDefaults.standard.set(true, forKey: Keys.verbatimLyrics)
+                return
+            }
+            verbatimLyrics = true
+        }
     }
 
     // MARK: - 跨平台歌词匹配
@@ -806,6 +850,8 @@ final class SettingsManager: ObservableObject {
         playerBackgroundStyle = defaults.string(forKey: Keys.playerBackgroundStyle)
             .flatMap(PlayerBackgroundStyle.init) ?? .artworkGradient
         showBeatVignette = defaults.object(forKey: Keys.showBeatVignette) as? Bool ?? false
+        beatVignetteIntensity = defaults.string(forKey: Keys.beatVignetteIntensity)
+            .flatMap(BeatVignetteIntensity.init) ?? .medium
         nowPlayingMode = defaults.string(forKey: Keys.nowPlayingMode).flatMap(NowPlayingMode.init) ?? .immersive
         landscapeNowPlayingStyle = defaults.string(forKey: Keys.landscapeNowPlayingStyle)
             .flatMap(LandscapeNowPlayingStyle.init) ?? .classic
@@ -814,7 +860,8 @@ final class SettingsManager: ObservableObject {
         // Carry over the old on/off romaji toggle for anyone who had it on.
         lyricsAnnotation = defaults.string(forKey: Keys.annotation).flatMap(LyricsAnnotation.init)
             ?? (defaults.bool(forKey: Keys.showRomaji) ? .romaji : .furigana)
-        verbatimLyrics = defaults.object(forKey: Keys.verbatimLyrics) as? Bool ?? true
+        // 逐字（卡拉OK）已锁死开启，不再读旧偏好里的开关值。
+        verbatimLyrics = true
         smartLyricMatching = defaults.object(forKey: Keys.smartLyricMatching) as? Bool ?? true
         onlineTTMLLyrics = defaults.object(forKey: Keys.onlineTTMLLyrics) as? Bool ?? true
         appleTTMLLyrics = defaults.object(forKey: Keys.appleTTMLLyrics) as? Bool ?? false

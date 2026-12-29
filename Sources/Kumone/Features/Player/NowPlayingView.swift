@@ -305,7 +305,8 @@ struct NowPlayingView: View {
                     isPlaying: player.isPlaying,
                     beatGrid: player.beatGrid,
                     progress: player.progress,
-                    showsVignette: settings.showBeatVignette
+                    showsVignette: settings.showBeatVignette,
+                    vignetteIntensity: settings.beatVignetteIntensity.scale
                 )
                 .animation(.easeInOut(duration: 0.8), value: colors)
             case .fluidArtwork:
