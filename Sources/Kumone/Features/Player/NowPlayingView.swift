@@ -317,9 +317,21 @@ struct NowPlayingView: View {
                 ZStack {
                     Color.black
                     if let cgImage = artworkImage?.cgImage {
+                        // 上游 MelismaBackground 的音频响应：逐帧从 AudioSpectrum
+                        // 拉四个频段（60-250 / 250-800 / 800-2.5k / 2.5k-8k），
+                        // 驱动背景呼吸缩放和色彩起伏；不放进 @State 避免每帧重建视图。
                         MelismaBackdropView(
                             artwork: cgImage,
-                            isPlaying: player.isPlaying
+                            isPlaying: player.isPlaying,
+                            audioEnergyProvider: {
+                                let spectrum = AudioSpectrum.shared
+                                return BackdropAudioEnergy(
+                                    bass: spectrum.level(at: 0),
+                                    lowMid: spectrum.level(at: 1),
+                                    midHigh: spectrum.level(at: 2),
+                                    presence: spectrum.level(at: 3)
+                                )
+                            }
                         )
                     }
                     LinearGradient(
