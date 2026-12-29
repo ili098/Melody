@@ -290,7 +290,7 @@ private struct NowPlayingRhythmicVignette: View {
         let clampedPulse = min(max(pulse, 0), 1)
         let radius = hypot(max(size.width, 1), max(size.height, 1)) * 0.50
         let amount = min(max(intensity, 0), 2)
-        func alpha(_ value: Double) -> Double { min(1, value * amount) }
+        let alpha: (Double) -> Double = { value in min(1, value * amount) }
 
         RadialGradient(
             stops: [
