@@ -78,17 +78,6 @@ extension IOSTab {
         }
     }
 
-    /// 选中态的填充图标（用于自绘模板图像，避免系统把未选中描边图标换成 .fill）。
-    var selectedIcon: String {
-        switch self {
-        case .home: return "house.fill"
-        case .explore: return "square.grid.2x2.fill"
-        case .fm: return "wave.3.right.circle.fill"
-        case .search: return "magnifyingglass"
-        case .library: return "person.crop.circle.fill"
-        }
-    }
-
     var canHide: Bool { self != .library }
 }
 
