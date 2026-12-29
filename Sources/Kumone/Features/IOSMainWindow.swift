@@ -345,7 +345,9 @@ public struct IOSMainWindow: View {
             }
 
             if !tabBar.isHidden(.search) {
-                Tab("搜索", systemImage: "magnifyingglass", value: .search) {
+                // role: .search 把搜索放进系统搜索位：平时固定在右端，
+                // 下滑收起后系统会画成「当前页 + 搜索」两个圆钮。
+                Tab("搜索", systemImage: "magnifyingglass", value: .search, role: .search) {
                     tabStack(.search) { SearchView(query: "") }
                 }
             }
