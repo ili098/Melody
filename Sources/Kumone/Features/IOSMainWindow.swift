@@ -314,7 +314,6 @@ public struct IOSMainWindow: View {
                 transitionNamespace: nowPlayingTransition,
                 colorScheme: resolvedColorScheme
             ))
-            .animation(AppAnimation.standard, value: player.hasCurrentTrack)
     }
 
     @available(iOS 26.0, *)
@@ -345,11 +344,13 @@ public struct IOSMainWindow: View {
             }
 
             if !tabBar.isHidden(.search) {
-                Tab("搜索", systemImage: "magnifyingglass", value: .search) {
+                Tab("搜索", systemImage: "magnifyingglass", value: .search, role: .search) {
                     tabStack(.search) { SearchView(query: "") }
                 }
             }
         }
+        .tabViewStyle(.sidebarAdaptable)
+        .defaultAdaptableTabBarPlacement(.automatic)
     }
 
     private var customTabInterface: some View {
@@ -515,7 +516,16 @@ private struct MiniPlayerAccessoryModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if isActive {
+        if #available(iOS 26.1, *) {
+            // iOS 26.1+：modifier 常驻，用 isEnabled 控制显隐，避免拆装
+            // modifier 导致的底栏重排与转场锚点丢失。
+            content.tabViewBottomAccessory(isEnabled: isActive) {
+                IOSMiniPlayerAccessory(transitionNamespace: transitionNamespace)
+                    // Pin the scheme so the search-active tab environment
+                    // doesn't flip the bar's text to white (#31).
+                    .environment(\.colorScheme, colorScheme)
+            }
+        } else if isActive {
             content.tabViewBottomAccessory {
                 IOSMiniPlayerAccessory(transitionNamespace: transitionNamespace)
                     // Pin the scheme so the search-active tab environment
