@@ -160,9 +160,7 @@ struct SearchView: View {
         // scroll, so the field stayed hidden on the iPhone Search tab.
         .searchable(
             text: $searchText,
-            // iPhone 的搜索 Tab（role: .search）用系统默认位置：选中后搜索栏
-            // 接管底部 Tab 栏，和 MeloX 一致；iPad/Mac 走侧栏进入，仍钉在标题下。
-            placement: UIDevice.current.userInterfaceIdiom == .phone ? .automatic : .navigationBarDrawer(displayMode: .always),
+            placement: .navigationBarDrawer(displayMode: .always),
             prompt: "搜索歌曲、歌手、专辑、歌单"
         )
         // 搜索范围用系统的 search scopes：iOS 26 上它本身就是一条液态
