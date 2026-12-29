@@ -363,19 +363,19 @@ public struct IOSMainWindow: View {
         .defaultAdaptableTabBarPlacement(.automatic)
     }
 
-    /// 底部栏 Tab 标签：开关开启时显示「图标 + 文字」，关闭时只显示放大的图标
-    /// （尺寸与 cilicili 一致，图标取自自绘的模板位图，避免系统自动改 .fill）。
+    /// 底部栏 Tab 标签：开关开启时显示「图标 + 文字」，关闭时只显示图标。
+    /// 无文字时图标用 25pt semibold（有文字时系统默认约 22pt），和 cilicili 的无文字图标一样大。
     @ViewBuilder
     private func tabBarLabel(_ tab: IOSTab) -> some View {
-        let icon = tab.tabBarIconImage(isSelected: selectedTab == tab, showsLabel: tabBar.showsTabBarLabels)
         if tabBar.showsTabBarLabels {
             Label {
                 Text(tab.title)
             } icon: {
-                Image(uiImage: icon)
+                Image(systemName: tab.icon)
             }
         } else {
-            Image(uiImage: icon)
+            Image(systemName: tab.icon)
+                .font(.system(size: 25, weight: .semibold))
                 .accessibilityLabel(tab.title)
         }
     }
