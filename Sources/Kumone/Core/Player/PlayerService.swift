@@ -1090,7 +1090,7 @@ final class PlayerService: ObservableObject {
             LxScriptStore.shared.load()
             guard LxPlaybackService.shared.hasEnabledScript else {
                 lastResolveFailure = String(
-                    localized: "没有启用的 LX 音源，请到「设置 → 播放 → LX 音源」导入")
+                    localized: "没有启用的 LX 音源，请到「设置 → 播放 → 自定义音源」导入")
                 PlaybackDiagnostics.shared.failed(
                     trackID: track.id, reason: lastResolveFailure ?? "")
                 return nil
