@@ -3,6 +3,20 @@ import SwiftUI
 import UIKit
 #endif
 
+/// 搜索来源：网易云音乐 / Apple Music 公开目录。
+enum SearchCatalogSource: String, CaseIterable, Identifiable {
+    case netease
+    case appleMusic
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .netease: return "网易云音乐"
+        case .appleMusic: return "Apple Music"
+        }
+    }
+}
+
 @MainActor
 final class SearchViewModel: ObservableObject {
     enum Tab: String, CaseIterable, Identifiable {
@@ -16,7 +30,10 @@ final class SearchViewModel: ObservableObject {
         var id: String { rawValue }
     }
 
+    private static let sourceKey = "settings.search.catalog"
     var query: String
+    /// 当前搜索来源。切到 Apple Music 时只有单曲 / 歌手 / 专辑三个页签。
+    @Published var source: SearchCatalogSource = .netease
     /// 进来先看单曲。分段控制里已经没有「综合」入口，`.all` 的聚合
     /// 加载分支保留着，只是没有任何 UI 能切过去。
     @Published var tab: Tab = .songs
@@ -38,6 +55,30 @@ final class SearchViewModel: ObservableObject {
 
     init(query: String) {
         self.query = query
+        let saved = UserDefaults.standard.string(forKey: Self.sourceKey)
+        self.source = SearchCatalogSource(rawValue: saved ?? "") ?? .netease
+    }
+
+    var availableTabs: [Tab] {
+        if source == .appleMusic {
+            return [.songs, .artists, .albums]
+        }
+        return Tab.allCases.filter { $0 != .all }
+    }
+
+    func setSource(_ newSource: SearchCatalogSource) {
+        guard newSource != source else { return }
+        source = newSource
+        UserDefaults.standard.set(newSource.rawValue, forKey: Self.sourceKey)
+        generation &+= 1
+        loadedTabs.removeAll()
+        loadingTabs.removeAll()
+        songs = []
+        artists = []
+        albums = []
+        playlists = []
+        podcasts = []
+        if !availableTabs.contains(tab) { tab = .songs }
     }
 
     func setQuery(_ newQuery: String) {
@@ -56,7 +97,7 @@ final class SearchViewModel: ObservableObject {
     /// 拉一次联想词。返回时如果输入框已经又变了，这批结果直接丢掉。
     func loadSuggestions(for text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard source == .netease, !trimmed.isEmpty else {
             suggestions = []
             return
         }
@@ -81,6 +122,11 @@ final class SearchViewModel: ObservableObject {
         loadingTabs.insert(tab)
         defer {
             if generation == requestGeneration { loadingTabs.remove(tab) }
+        }
+
+        if source == .appleMusic {
+            await loadAppleMusic(tab: tab, trimmed: trimmed, requestGeneration: requestGeneration)
+            return
         }
 
         // A failed request leaves the tab unloaded so submitting again retries
@@ -121,6 +167,26 @@ final class SearchViewModel: ObservableObject {
             let result = try? await MusicAPI.searchRadios(trimmed, limit: 50)
             guard generation == requestGeneration else { return }
             if let result { podcasts = result.radios } else { loadedTabs.remove(tab) }
+        }
+    }
+
+    /// Apple Music 公开目录搜索（amp-api）：单曲 / 歌手 / 专辑。
+    private func loadAppleMusic(tab: Tab, trimmed: String, requestGeneration: Int) async {
+        switch tab {
+        case .songs:
+            let items = await AppleMusicCatalog.searchSongs(trimmed, limit: 25)
+            guard generation == requestGeneration else { return }
+            songs = items.compactMap { AppleMusicCatalog.track(from: $0) }
+        case .artists:
+            let items = await AppleMusicCatalog.searchArtists(trimmed, limit: 25)
+            guard generation == requestGeneration else { return }
+            artists = items.compactMap { AppleMusicCatalog.artistSummary(from: $0) }
+        case .albums:
+            let items = await AppleMusicCatalog.searchAlbums(trimmed, limit: 25)
+            guard generation == requestGeneration else { return }
+            albums = items.compactMap { AppleMusicCatalog.albumSummary(from: $0) }
+        default:
+            break
         }
     }
 }
@@ -164,11 +230,18 @@ struct SearchView: View {
             prompt: "搜索歌曲、歌手、专辑、歌单"
         )
         // 搜索范围用系统的 search scopes：iOS 26 上它本身就是一条液态
-        // 玻璃胶囊，选中项是白色滑块，和系统搜索栏同一套材质。之前拿
-        // segmented Picker 模拟，玻璃和圆角永远对不上。
-        .searchScopes($model.tab) {
-            ForEach(SearchViewModel.Tab.allCases.filter { $0 != .all }) { tab in
-                Text(LocalizedStringKey(tab.rawValue)).tag(tab)
+        // 玻璃胶囊，选中项是白色滑块，和系统搜索栏同一套材质。还没输入
+        // 搜索词时这条胶囊用来切换搜索来源（Apple Music / 网易云音乐），
+        // 搜索后切回结果页签。
+        .searchScopes(scopeSelection) {
+            if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ForEach(SearchCatalogSource.allCases) { source in
+                    Text(source.title).tag(SearchScopeTag.source(source))
+                }
+            } else {
+                ForEach(model.availableTabs) { tab in
+                    Text(LocalizedStringKey(tab.rawValue)).tag(SearchScopeTag.tab(tab))
+                }
             }
         }
         .onSubmit(of: .search) {
@@ -181,7 +254,8 @@ struct SearchView: View {
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             // 刚点过联想词时 searchText 与 query 相等，不要把联想面板
             // 又弹回来。
-            model.isShowingSuggestions = !trimmed.isEmpty && trimmed != model.query
+            model.isShowingSuggestions = model.source == .netease
+                && !trimmed.isEmpty && trimmed != model.query
             model.suggestions = []
             guard model.isShowingSuggestions else { return }
             Task {
@@ -192,9 +266,41 @@ struct SearchView: View {
         }
         #endif
         .pageLargeTitle(verbatim: searchText.isEmpty ? "搜索" : String(localized: "搜索：\(searchText)"))
-        .task(id: model.tab) {
+        .task(id: "\(model.source.rawValue)-\(model.tab.rawValue)") {
             await model.load(tab: model.tab)
         }
+    }
+
+    /// `.searchScopes` 的选中值：空搜索词时是搜索来源，有搜索词时是结果页签。
+    private enum SearchScopeTag: Hashable {
+        case source(SearchCatalogSource)
+        case tab(SearchViewModel.Tab)
+    }
+
+    private var scopeSelection: Binding<SearchScopeTag> {
+        Binding(
+            get: {
+                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return .source(model.source)
+                }
+                return .tab(model.tab)
+            },
+            set: { value in
+                switch value {
+                case .source(let source):
+                    model.setSource(source)
+                case .tab(let tab):
+                    model.tab = tab
+                }
+            }
+        )
+    }
+
+    private var sourceBinding: Binding<SearchCatalogSource> {
+        Binding(
+            get: { model.source },
+            set: { model.setSource($0) }
+        )
     }
 
     /// 搜索联想词列表：点一条就填进搜索框并立刻搜索。
@@ -329,7 +435,19 @@ struct SearchView: View {
                         tabContent
                     }
                 } else {
-                    emptySearchPrompt
+                    VStack(spacing: 16) {
+                        #if os(macOS)
+                        Picker("", selection: sourceBinding) {
+                            ForEach(SearchCatalogSource.allCases) { source in
+                                Text(source.title).tag(source)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(maxWidth: 320)
+                        #endif
+                        emptySearchPrompt
+                    }
                 }
                 PlayerClearanceSpacer()
             }
@@ -345,7 +463,7 @@ struct SearchView: View {
     /// `Tab.all` 与它的聚合加载分支原样保留，只是没有入口能切过去。
     private var tabPicker: some View {
         Picker("", selection: $model.tab) {
-            ForEach(SearchViewModel.Tab.allCases.filter { $0 != .all }) { tab in
+            ForEach(model.availableTabs) { tab in
                 Text(LocalizedStringKey(tab.rawValue)).tag(tab)
             }
         }
