@@ -118,8 +118,11 @@ final class MelismaLegacyModel: ObservableObject {
             let settings = SettingsManager.shared
             config.fontSize = settings.lyricsFontSize
             config.fontWeight = settings.lyricsFontWeight
-            config.duetLeftInset = settings.duetLeftInset
-            config.duetRightInset = settings.duetLeftInset
+            // 沉浸页旧版歌词列会把视图横向放大到全屏（见 NowPlayingView），
+            // 原来内容区左右各 32pt 的边距折算进歌词内边距，避免行首字形
+            // 被内容区边界裁掉，同时保持和以前一致的视觉边距。
+            config.duetLeftInset = settings.duetLeftInset + 32
+            config.duetRightInset = settings.duetLeftInset + 32
             config.alignPosition = horizontal ? 0.44 : settings.lyricsFocusPosition
             config.showTranslation = settings.showLyricsTranslation
             config.showRomanization = settings.lyricsAnnotation == .romaji
