@@ -68,6 +68,11 @@ struct NowPlayingView: View {
     @State private var artworkSwipeOffset: CGFloat = 0
     /// 流体 Stage 路径下歌词区域的全局矩形（占位视图上报，传给 stage 的 lyricsFrame）。
     @State private var fluidLyricsFrame: CGRect? = nil
+    /// 流体 Stage 路径下歌词区域底部实际让开的控制栏高度（pt）。
+    /// 控制栏可见时让歌词在进度条上方淡出；拖动歌词期间冻结，松手后再同步。
+    @State private var fluidLyricsAppliedInset: CGFloat = 0
+    /// 用户正在拖动歌词（Stage 路径）：拖动中改 lyricsFrame 高度会打断滚动。
+    @State private var fluidLyricsDragging = false
     #endif
 
     var body: some View {
@@ -331,8 +336,10 @@ struct NowPlayingView: View {
                     MelismaLyricsStageBackdrop(
                         artwork: artworkImage?.cgImage,
                         lyricsFrame: fluidLyricsFrame,
+                        bottomInset: fluidLyricsAppliedInset,
                         active: showLyricsOnMobile && !showQueueOnMobile,
-                        onUserScroll: handleLyricsScroll
+                        onUserScroll: handleLyricsScroll,
+                        onUserScrollEnded: { fluidLyricsDragging = false }
                     )
                 } else {
                 // 只垫一层纯黑，不再叠封面渐变：底下的渐变色会让流体
@@ -850,7 +857,11 @@ struct NowPlayingView: View {
                     // 这里只占位并上报歌词区域的全局矩形（stage 的 lyricsFrame）。
                     Color.clear
                         .onGeometryChange(for: CGRect.self) { proxy in
-                            proxy.frame(in: .global)
+                            // 控制栏可见时把歌词区域底边抬到控制栏上沿，
+                            // 让 stage 自带的底部羽化正好在进度条上方淡出。
+                            var frame = proxy.frame(in: .global)
+                            frame.size.height = max(1, frame.height - fluidLyricsAppliedInset)
+                            return frame
                         } action: { frame in
                             if fluidLyricsFrame != frame { fluidLyricsFrame = frame }
                         }
@@ -976,6 +987,11 @@ struct NowPlayingView: View {
         }
         .onChange(of: showQueueOnMobile) { shown in
             if !shown { revealImmersiveControls() } else { showsImmersiveControls = true }
+        }
+        .onChange(of: showsImmersiveControls) { _ in syncFluidStageInset() }
+        .onChange(of: immersiveChromeHeight) { _ in syncFluidStageInset() }
+        .onChange(of: fluidLyricsDragging) { dragging in
+            if !dragging { syncFluidStageInset() }
         }
         .overlayPreferenceValue(ImmersiveArtworkFramePreferenceKey.self) { frames in
             GeometryReader { proxy in
@@ -1183,8 +1199,19 @@ struct NowPlayingView: View {
         chromeWakeHintBreathing = false
     }
 
+    /// 控制栏显隐/高度变化后同步 Stage 歌词区域底部让开的高度。
+    /// 拖动中不执行：拖动时改 lyricsFrame 高度会中断惯性滚动，等松手再同步。
+    private func syncFluidStageInset() {
+        guard !fluidLyricsDragging else { return }
+        let desired = showsImmersiveControls ? min(max(immersiveChromeHeight, 0), 260) : 0
+        if abs(desired - fluidLyricsAppliedInset) > 0.5 {
+            fluidLyricsAppliedInset = desired
+        }
+    }
+
     /// 手指向上滑（delta < 0，往后面的歌词翻）→ 收起；向下滑 → 唤出。
     private func handleLyricsScroll(_ delta: CGFloat) {
+        if !fluidLyricsDragging { fluidLyricsDragging = true }
         guard immersiveAutoHidesChrome else { return }
         if delta > 2 {
             revealImmersiveControls()
