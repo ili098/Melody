@@ -677,26 +677,7 @@ struct IOSMiniPlayerBar: View {
             TransportControls(
                 isPlaying: player.isPlaying,
                 canSkipPrevious: !player.isFMMode,
-                configuration: ControlConfiguration(
-                    metrics: ControlMetrics(
-                        hitSize: 44,
-                        playSymbolSize: 15,
-                        // 同样按 1/3 箭头比例换算：34 的舞台约 11pt 高，
-                        // 比播放/暂停略小，和旧版 14pt 的切歌图标接近。
-                        skipSymbolSize: 34,
-                        spacing: 0
-                    ),
-                    style: ControlStyle(
-                        tintColor: .primary,
-                        hapticFeedback: .none
-                    ),
-                    accessibilityLabels: ControlAccessibilityLabels(
-                        play: "播放",
-                        pause: "暂停",
-                        previous: "上一首",
-                        next: "下一首"
-                    )
-                ),
+                configuration: transportConfiguration,
                 onPrevious: { player.previous() },
                 onPlayPause: { player.togglePlayPause() },
                 onNext: { player.next() }
@@ -726,17 +707,38 @@ struct IOSMiniPlayerBar: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// 收起态也复用同一份 MelismaControls 播放/暂停弹簧控件（和未收起时一致）。
     private var playPauseButton: some View {
-        Button {
+        PlayPauseButton(
+            isPlaying: player.isPlaying,
+            configuration: transportConfiguration
+        ) {
             player.togglePlayPause()
-        } label: {
-            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                .font(.title3.weight(.semibold))
-                .frame(width: 36, height: 36)
-                .contentShape(.circle)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
+    }
+
+    /// 未收起和收起态共用的控件配置（热区 44pt、播放 15、切歌 34）。
+    private var transportConfiguration: ControlConfiguration {
+        ControlConfiguration(
+            metrics: ControlMetrics(
+                hitSize: 44,
+                playSymbolSize: 15,
+                // 同样按 1/3 箭头比例换算：34 的舞台约 11pt 高，
+                // 比播放/暂停略小，和旧版 14pt 的切歌图标接近。
+                skipSymbolSize: 34,
+                spacing: 0
+            ),
+            style: ControlStyle(
+                tintColor: .primary,
+                hapticFeedback: .none
+            ),
+            accessibilityLabels: ControlAccessibilityLabels(
+                play: "播放",
+                pause: "暂停",
+                previous: "上一首",
+                next: "下一首"
+            )
+        )
     }
 
     private var trackSummary: some View {
