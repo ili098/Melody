@@ -1084,6 +1084,24 @@ final class PlayerService: ObservableObject {
         lastResolveFailure = nil
         guard !Task.isCancelled else { return nil }
 
+        // Apple Music 目录歌曲（负数 ID）：macOS 的双 deck 引擎只吃渐进流，
+        // 这里用 Apple 公开试听地址；完整 HLS 留给 iOS 的 AVPlayer 路径。
+        if AppleMusicCatalog.isAppleMusicTrackID(track.id) {
+            guard let songID = AppleMusicCatalog.appleID(fromTrackID: track.id),
+                  let url = await AppleMusicCatalog.previewURL(songID: songID) else {
+                lastResolveFailure = String(localized: "无法获取 Apple Music 播放地址")
+                return nil
+            }
+            return ResolvedSource(
+                url: url,
+                key: EngineAudioCache.Key(
+                    trackID: track.id, level: "preview", source: "appleMusic", fileExtension: "m4a"),
+                level: "试听",
+                unblockSource: "Apple Music",
+                isTrial: true,
+                durationMS: nil)
+        }
+
         // 除云盘外，所有歌曲走 LX 音源；官方地址只服务云盘。
         // 按「这首歌是不是云盘文件」判断，不看播放队列从哪进来。
         if !track.isCloud {
