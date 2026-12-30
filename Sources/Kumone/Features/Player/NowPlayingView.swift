@@ -1010,9 +1010,6 @@ struct NowPlayingView: View {
         }
         .onChange(of: showsImmersiveControls) { _ in syncFluidStageInset() }
         .onChange(of: immersiveChromeHeight) { _ in syncFluidStageInset() }
-        .onChange(of: fluidLyricsDragging) { dragging in
-            if !dragging { syncFluidStageInset() }
-        }
         .overlayPreferenceValue(ImmersiveArtworkFramePreferenceKey.self) { frames in
             GeometryReader { proxy in
                 if let compactAnchor = frames[.compact],
@@ -1286,7 +1283,8 @@ struct NowPlayingView: View {
     /// 控制栏显隐/高度变化后同步 Stage 歌词区域底部让开的高度。
     /// 拖动中不执行：拖动时改 lyricsFrame 高度会中断惯性滚动，等松手再同步。
     private func syncFluidStageInset() {
-        guard !fluidLyricsDragging else { return }
+        // 控制栏显隐时立即同步歌词区域底部让位，让底部渐隐和歌词高度
+        // 跟着控制栏一起变化，不要等松手后再补一次。
         let desired = showsImmersiveControls ? min(max(immersiveChromeHeight, 0), 260) : 0
         if abs(desired - fluidLyricsAppliedInset) > 0.5 {
             fluidLyricsAppliedInset = desired
@@ -1295,7 +1293,6 @@ struct NowPlayingView: View {
 
     /// 手指向上滑（delta < 0，往后面的歌词翻）→ 收起；向下滑 → 唤出。
     private func handleLyricsScroll(_ delta: CGFloat) {
-        if !fluidLyricsDragging { fluidLyricsDragging = true }
         guard immersiveAutoHidesChrome else { return }
         if delta > 2 {
             revealImmersiveControls()
@@ -2340,6 +2337,9 @@ private struct IOSImmersiveLyricsColumn: View {
                         bottomFadeEnd: fade.end,
                         onUserScroll: onUserScroll, onLyricTap: onLyricTap,
                         active: active)
+                        // 旧版歌词组件横向铺满屏幕，32pt 边距由歌词内边距承担，
+                        // 否则内容区左右边界会把行首字母裁一半。
+                        .padding(.horizontal, -32)
                 } else {
                     MelismaLyricsSurface(
                         model: melisma,
