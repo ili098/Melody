@@ -2,7 +2,10 @@
 import SwiftUI
 import UIKit
 import Combine
+import CoreGraphics
+import MelismaBackground
 import MelismaKit
+import MelismaStage
 
 /// 沉浸页歌词：把 kumone 已经解析好的歌词直接喂给 MelismaKit 的原生渲染器。
 ///
@@ -15,7 +18,10 @@ import MelismaKit
 /// 左右内边距、翻译/读音开关），其余外观与动效一律用上游默认值。
 @MainActor
 final class MelismaLyricsModel: ObservableObject {
-    let lyricsView = LyricsView(frame: .zero)
+    let lyricsView: LyricsView
+    /// MelismaStage 单画布路径时，歌词表面归 stage 持有（背景 + 歌词同一张
+    /// Metal 画布，plusLighter 才能读到实时背景像素）；普通路径为 nil。
+    let stageView: MelismaStageView?
 
     private var cancellables = Set<AnyCancellable>()
     /// 外观设置单独一组：`unbind`（离开页面）不该把外观订阅一起扔掉。
@@ -58,7 +64,15 @@ final class MelismaLyricsModel: ObservableObject {
     var onLyricTap: (() -> Void)?
     var onSeek: ((TimeInterval) -> Void)?
 
-    init(compact: Bool = false, horizontal: Bool = false) {
+    init(compact: Bool = false, horizontal: Bool = false, usesStage: Bool = false) {
+        if usesStage {
+            let stage = MelismaStageView(frame: .zero)
+            self.stageView = stage
+            self.lyricsView = stage.lyricsView
+        } else {
+            self.stageView = nil
+            self.lyricsView = LyricsView(frame: .zero)
+        }
         self.compact = compact
         self.horizontal = horizontal
         var config = LyricsConfiguration()
@@ -80,6 +94,10 @@ final class MelismaLyricsModel: ObservableObject {
         config.layout.focusOffset = 0
         // 播放页永远压在深色封面/流体背景上，明确用深色墨水。
         config.appearance.palette = .dark
+        if usesStage {
+            // Stage 路径下歌词默认全不透明，隐藏歌词时改 contentOpacity。
+            config.appearance.contentOpacity = 1.0
+        }
         // 对齐旧版 0.4.0 的观感与帧预算（新版默认值更重，实机会掉帧）：
         // 模糊半径 1.0 / 上限 2.0、模糊不做渐变（每行只烘一次）、
         // 换句补扫窗口压到 0.02–0.06 秒、缓存预算 16MB、预渲染 300pt。
@@ -108,9 +126,10 @@ final class MelismaLyricsModel: ObservableObject {
         config.motion.compactsInterludeSlot = false
         baseConfiguration = config
         lyricsView.configuration = config
-        // 混合模式由宿主 SwiftUI 层施加（Kumone 的 plusLighter / normal 逻辑），
-        // 渲染器内部不要再叠一次。
-        lyricsView.defersSurfaceBlendToHost = true
+        // 普通路径：混合模式由宿主 SwiftUI 层施加（Kumone 的 plusLighter /
+        // normal 逻辑），渲染器内部不叠；MelismaStage 路径相反——由 stage
+        // 在片元着色器里用 plusLighter 直接读背景像素混色。
+        lyricsView.defersSurfaceBlendToHost = !usesStage
         lyricsView.automaticDisplayUpdates = true
         lyricsView.onLineTap = { [weak self] event in
             guard let self, event.seekTime.isFinite else { return }
@@ -319,6 +338,16 @@ final class MelismaLyricsModel: ObservableObject {
     /// 控制栏收起/展开。焦点位置由上游按视口比例处理，这里只记录状态。
     func setChromeHidden(_ hidden: Bool) {
         _ = hidden
+    }
+
+    /// Stage 路径下歌词和背景同属一个渲染循环（停掉显示会连背景一起停），
+    /// 隐藏歌词只能改 contentOpacity。
+    func setLyricsVisible(_ visible: Bool) {
+        let opacity = visible ? 1.0 : 0.0
+        guard baseConfiguration.appearance.contentOpacity != opacity else { return }
+        baseConfiguration.appearance.contentOpacity = opacity
+        lyricsView.configuration = configuration(lineTimingOnly: lineTimingOnly)
+        lyricsView.setNeedsLayout()
     }
 
     func hardReset() {
@@ -662,6 +691,142 @@ struct CompactMelismaLyrics: View {
                 .onTapGesture(perform: onOpen)
         }
         .frame(height: 160)
+    }
+}
+
+// MARK: - MelismaStage（流体背景 + 歌词单画布）
+
+/// 把 `MelismaStageView` 挂进 SwiftUI：流体背景与歌词同一张 CAMetalLayer，
+/// 歌词的 `.plusLighter` 在片元着色器里直接与实时背景像素混合（真机混色）。
+@MainActor
+private struct MelismaStageViewRepresentable: UIViewRepresentable {
+    let view: MelismaStageView
+    let artwork: CGImage?
+    let isPlaying: Bool
+    let lyricsFrame: CGRect?
+    let audioEnergyProvider: () -> BackdropAudioEnergy
+
+    func makeUIView(context: Context) -> MelismaStageView {
+        if view.audioEnergyProvider == nil {
+            view.audioEnergyProvider = audioEnergyProvider
+        }
+        if view.isPlaying != isPlaying { view.isPlaying = isPlaying }
+        view.artwork = artwork
+        var config = view.stageConfiguration
+        // 还没量到歌词区域时给一个零矩形：避免歌词先铺满全屏再跳一下。
+        config.lyricsFrame = lyricsFrame ?? .zero
+        view.stageConfiguration = config
+        return view
+    }
+
+    func updateUIView(_ uiView: MelismaStageView, context: Context) {
+        if uiView.audioEnergyProvider == nil {
+            uiView.audioEnergyProvider = audioEnergyProvider
+        }
+        if uiView.isPlaying != isPlaying { uiView.isPlaying = isPlaying }
+        if uiView.artwork !== artwork { uiView.artwork = artwork }
+        let frame = lyricsFrame ?? .zero
+        if uiView.stageConfiguration.lyricsFrame != frame {
+            var config = uiView.stageConfiguration
+            config.lyricsFrame = frame
+            uiView.stageConfiguration = config
+        }
+    }
+}
+
+/// 流体背景 + 沉浸竖屏：背景与歌词走 MelismaStage 同一画布。
+struct MelismaLyricsStageSurface: View {
+    @ObservedObject var model: MelismaLyricsModel
+    @EnvironmentObject private var player: PlayerService
+    let artwork: CGImage?
+    let lyricsFrame: CGRect?
+    let active: Bool
+    let onUserScroll: ((CGFloat) -> Void)?
+
+    var body: some View {
+        if let stage = model.stageView {
+            MelismaStageViewRepresentable(
+                view: stage,
+                artwork: artwork,
+                isPlaying: player.isPlaying,
+                lyricsFrame: lyricsFrame,
+                audioEnergyProvider: {
+                    let spectrum = AudioSpectrum.shared
+                    return BackdropAudioEnergy(
+                        bass: spectrum.level(at: 0),
+                        lowMid: spectrum.level(at: 1),
+                        midHigh: spectrum.level(at: 2),
+                        presence: spectrum.level(at: 3)
+                    )
+                }
+            )
+            .ignoresSafeArea()
+            .onAppear {
+                model.onSeek = { player.seek(to: $0) }
+                model.onUserScroll = onUserScroll
+                model.onLyricTap = nil
+                model.setLyricsVisible(active)
+                model.bind(player: player)
+                model.reload(player.lyrics, ttml: player.lyricTTML, duration: player.duration)
+            }
+            .onReceive(player.$currentTrack) { _ in
+                model.hardReset()
+                model.reload(
+                    player.lyrics, ttml: player.lyricTTML,
+                    duration: player.duration, force: true)
+            }
+            .onReceive(player.$lyrics) { lyrics in
+                model.reload(lyrics, ttml: nil, duration: player.duration)
+            }
+            .onReceive(player.$lyricTTML) { ttml in
+                model.reload(player.lyrics, ttml: ttml, duration: player.duration)
+            }
+            .onChange(of: active) { value in
+                model.setLyricsVisible(value)
+                if value { model.forceRedraw() }
+            }
+            .onChange(of: hasLyrics) { shown in
+                if shown { model.forceRedraw() }
+            }
+        }
+    }
+
+    private var hasLyrics: Bool {
+        player.lyrics?.isEmpty == false || player.lyricTTML != nil
+    }
+}
+
+/// 播放页 backdrop 槽里用的 stage 宿主：自己持有一个 stage 版歌词模型。
+struct MelismaLyricsStageBackdrop: View {
+    @StateObject private var model: MelismaLyricsModel
+    let artwork: CGImage?
+    let lyricsFrame: CGRect?
+    let active: Bool
+    let onUserScroll: ((CGFloat) -> Void)?
+
+    init(
+        artwork: CGImage?,
+        lyricsFrame: CGRect?,
+        active: Bool,
+        onUserScroll: ((CGFloat) -> Void)?
+    ) {
+        self.artwork = artwork
+        self.lyricsFrame = lyricsFrame
+        self.active = active
+        self.onUserScroll = onUserScroll
+        _model = StateObject(wrappedValue: MainActor.assumeIsolated {
+            MelismaLyricsModel(usesStage: true)
+        })
+    }
+
+    var body: some View {
+        MelismaLyricsStageSurface(
+            model: model,
+            artwork: artwork,
+            lyricsFrame: lyricsFrame,
+            active: active,
+            onUserScroll: onUserScroll
+        )
     }
 }
 #endif
