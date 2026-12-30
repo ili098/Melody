@@ -214,7 +214,10 @@ final class MelismaLyricsModel: ObservableObject {
             // 设置页 0…1 映射到 CSS 400…900，并按旧版规则量化到九档字重。
             config.typography.fontWeight = Self.legacyFontWeight(settings.lyricsFontWeight)
             // 上游 1.2 统一为单侧 horizontalPadding：普通歌词与对唱两列共用。
-            config.layout.horizontalPadding = settings.duetLeftInset
+            // Stage 路径的 lyricsFrame 铺满全屏（不再是 32pt 内缩的内容区），
+            // 把沉浸页原来左右各 32pt 的边距折算进内边距，既保持原来
+            // 32 + duetLeftInset 的视觉边距，又避免行首字形被 GPU 裁掉。
+            config.layout.horizontalPadding = settings.duetLeftInset + (stageView != nil ? 32 : 0)
             let focus = horizontal ? 0.44 : settings.lyricsFocusPosition
             config.layout.focusPosition = focus
             if stageView != nil {
