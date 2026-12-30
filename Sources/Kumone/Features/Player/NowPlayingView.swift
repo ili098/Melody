@@ -2291,8 +2291,13 @@ private struct IOSImmersiveLyricsColumn: View {
                 // 流体背景是 Metal 图层，SwiftUI 的 plusLighter 采样不到
                 // 它；那里的混色靠半透明流体露出底层封面渐变，所以这层
                 // 用 normal，避免叠色结果不可控。
+                // 旧版歌词组件（Metal 旧版本 / CoreAnimation 渲染）没法进
+                // MelismaStage 单画布，这里至少让它对流体背景也走 plusLighter，
+                // 能吃到多少背景色就混多少；新版引擎仍由 stage 在片元着色器
+                // 里和实时流体像素混色。
                 .blendMode(
                     settings.playerBackgroundStyle == .fluidArtwork
+                        && settings.lyricsEngine != .legacy
                         ? .normal : .plusLighter
                 )
 
