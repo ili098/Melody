@@ -3,20 +3,6 @@ import SwiftUI
 import UIKit
 #endif
 
-/// 搜索来源：网易云音乐 / Apple Music 公开目录。
-enum SearchCatalogSource: String, CaseIterable, Identifiable {
-    case netease
-    case appleMusic
-
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .netease: return "网易云音乐"
-        case .appleMusic: return "Apple Music"
-        }
-    }
-}
-
 @MainActor
 final class SearchViewModel: ObservableObject {
     enum Tab: String, CaseIterable, Identifiable {
@@ -30,10 +16,7 @@ final class SearchViewModel: ObservableObject {
         var id: String { rawValue }
     }
 
-    private static let sourceKey = "settings.search.catalog"
     var query: String
-    /// 当前搜索来源。切到 Apple Music 时只有单曲 / 歌手 / 专辑三个页签。
-    @Published var source: SearchCatalogSource = .netease
     /// 进来先看单曲。分段控制里已经没有「综合」入口，`.all` 的聚合
     /// 加载分支保留着，只是没有任何 UI 能切过去。
     @Published var tab: Tab = .songs
@@ -55,30 +38,6 @@ final class SearchViewModel: ObservableObject {
 
     init(query: String) {
         self.query = query
-        let saved = UserDefaults.standard.string(forKey: Self.sourceKey)
-        self.source = SearchCatalogSource(rawValue: saved ?? "") ?? .netease
-    }
-
-    var availableTabs: [Tab] {
-        if source == .appleMusic {
-            return [.songs, .artists, .albums]
-        }
-        return Tab.allCases.filter { $0 != .all }
-    }
-
-    func setSource(_ newSource: SearchCatalogSource) {
-        guard newSource != source else { return }
-        source = newSource
-        UserDefaults.standard.set(newSource.rawValue, forKey: Self.sourceKey)
-        generation &+= 1
-        loadedTabs.removeAll()
-        loadingTabs.removeAll()
-        songs = []
-        artists = []
-        albums = []
-        playlists = []
-        podcasts = []
-        if !availableTabs.contains(tab) { tab = .songs }
     }
 
     func setQuery(_ newQuery: String) {
@@ -97,7 +56,7 @@ final class SearchViewModel: ObservableObject {
     /// 拉一次联想词。返回时如果输入框已经又变了，这批结果直接丢掉。
     func loadSuggestions(for text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard source == .netease, !trimmed.isEmpty else {
+        guard !trimmed.isEmpty else {
             suggestions = []
             return
         }
@@ -122,11 +81,6 @@ final class SearchViewModel: ObservableObject {
         loadingTabs.insert(tab)
         defer {
             if generation == requestGeneration { loadingTabs.remove(tab) }
-        }
-
-        if source == .appleMusic {
-            await loadAppleMusic(tab: tab, trimmed: trimmed, requestGeneration: requestGeneration)
-            return
         }
 
         // A failed request leaves the tab unloaded so submitting again retries
@@ -167,26 +121,6 @@ final class SearchViewModel: ObservableObject {
             let result = try? await MusicAPI.searchRadios(trimmed, limit: 50)
             guard generation == requestGeneration else { return }
             if let result { podcasts = result.radios } else { loadedTabs.remove(tab) }
-        }
-    }
-
-    /// Apple Music 公开目录搜索（amp-api）：单曲 / 歌手 / 专辑。
-    private func loadAppleMusic(tab: Tab, trimmed: String, requestGeneration: Int) async {
-        switch tab {
-        case .songs:
-            let items = await AppleMusicCatalog.searchSongs(trimmed, limit: 25)
-            guard generation == requestGeneration else { return }
-            songs = items.compactMap { AppleMusicCatalog.track(from: $0) }
-        case .artists:
-            let items = await AppleMusicCatalog.searchArtists(trimmed, limit: 25)
-            guard generation == requestGeneration else { return }
-            artists = items.compactMap { AppleMusicCatalog.artistSummary(from: $0) }
-        case .albums:
-            let items = await AppleMusicCatalog.searchAlbums(trimmed, limit: 25)
-            guard generation == requestGeneration else { return }
-            albums = items.compactMap { AppleMusicCatalog.albumSummary(from: $0) }
-        default:
-            break
         }
     }
 }
@@ -230,17 +164,12 @@ struct SearchView: View {
             prompt: "搜索歌曲、歌手、专辑、歌单"
         )
         // 搜索范围用系统的 search scopes：iOS 26 上它本身就是一条液态
-        // 玻璃胶囊，选中项是白色滑块，和系统搜索栏同一套材质。
+        // 玻璃胶囊，选中项是白色滑块，和系统搜索栏同一套材质。之前拿
+        // segmented Picker 模拟，玻璃和圆角永远对不上。
         .searchScopes($model.tab) {
-            ForEach(model.availableTabs) { tab in
+            ForEach(SearchViewModel.Tab.allCases.filter { $0 != .all }) { tab in
                 Text(LocalizedStringKey(tab.rawValue)).tag(tab)
             }
-        }
-        // 还没输入搜索词时，搜索框下面固定一条来源分段（Apple Music / 网易云音乐）。
-        // 系统 search scopes 在空搜索状态不会显示，所以这里单独挂在
-        // safeAreaInset(.top) 上，滚动时也不会跟着内容走。
-        .safeAreaInset(edge: .top, spacing: 0) {
-            pinnedSourcePicker
         }
         .onSubmit(of: .search) {
             // 提交才真正搜一次；打字过程中只出联想词，不再边打边搜。
@@ -252,8 +181,7 @@ struct SearchView: View {
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             // 刚点过联想词时 searchText 与 query 相等，不要把联想面板
             // 又弹回来。
-            model.isShowingSuggestions = model.source == .netease
-                && !trimmed.isEmpty && trimmed != model.query
+            model.isShowingSuggestions = !trimmed.isEmpty && trimmed != model.query
             model.suggestions = []
             guard model.isShowingSuggestions else { return }
             Task {
@@ -264,37 +192,8 @@ struct SearchView: View {
         }
         #endif
         .pageLargeTitle(verbatim: searchText.isEmpty ? "搜索" : String(localized: "搜索：\(searchText)"))
-        .task(id: "\(model.source.rawValue)-\(model.tab.rawValue)") {
+        .task(id: model.tab) {
             await model.load(tab: model.tab)
-        }
-    }
-
-    private var sourceBinding: Binding<SearchCatalogSource> {
-        Binding(
-            get: { model.source },
-            set: { model.setSource($0) }
-        )
-    }
-
-    /// 空搜索状态下固定在搜索框下面的液态玻璃分段控制：切换 Apple Music / 网易云。
-    /// 搜索框里有字时让位给结果页签（系统 search scopes），这里自动隐藏。
-    @ViewBuilder
-    private var pinnedSourcePicker: some View {
-        if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Picker("", selection: sourceBinding) {
-                ForEach(SearchCatalogSource.allCases) { source in
-                    Text(source.title).tag(source)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, Theme.Layout.contentInset)
-            .padding(.vertical, 8)
-            .background {
-                Rectangle()
-                    .fill(.regularMaterial)
-                    .ignoresSafeArea(edges: .top)
-            }
         }
     }
 
@@ -430,19 +329,7 @@ struct SearchView: View {
                         tabContent
                     }
                 } else {
-                    VStack(spacing: 16) {
-                        #if os(macOS)
-                        Picker("", selection: sourceBinding) {
-                            ForEach(SearchCatalogSource.allCases) { source in
-                                Text(source.title).tag(source)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(maxWidth: 320)
-                        #endif
-                        emptySearchPrompt
-                    }
+                    emptySearchPrompt
                 }
                 PlayerClearanceSpacer()
             }
@@ -458,7 +345,7 @@ struct SearchView: View {
     /// `Tab.all` 与它的聚合加载分支原样保留，只是没有入口能切过去。
     private var tabPicker: some View {
         Picker("", selection: $model.tab) {
-            ForEach(model.availableTabs) { tab in
+            ForEach(SearchViewModel.Tab.allCases.filter { $0 != .all }) { tab in
                 Text(LocalizedStringKey(tab.rawValue)).tag(tab)
             }
         }
