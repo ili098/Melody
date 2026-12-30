@@ -125,6 +125,7 @@ extension EnvironmentValues {
 struct IOSNowPlayingPresentation<Content: View>: View {
     private let mode: NowPlayingMode
     private let usesSystemInteractiveDismissal: Bool
+    private let showsDragIndicator: Bool
     private let dismissAnimation: Animation?
     private let content: Content
 
@@ -135,12 +136,14 @@ struct IOSNowPlayingPresentation<Content: View>: View {
         isPresented: Binding<Bool>,
         mode: NowPlayingMode,
         usesSystemInteractiveDismissal: Bool = false,
+        showsDragIndicator: Bool = true,
         dismissAnimation: Animation? = NowPlayingPresentationMetrics.presentationAnimation,
         @ViewBuilder content: () -> Content
     ) {
         _isPresented = isPresented
         self.mode = mode
         self.usesSystemInteractiveDismissal = usesSystemInteractiveDismissal
+        self.showsDragIndicator = showsDragIndicator
         self.dismissAnimation = dismissAnimation
         self.content = content()
     }
@@ -158,7 +161,9 @@ struct IOSNowPlayingPresentation<Content: View>: View {
                         dismissDragAction(usesCustomDrag: usesCustomDrag)
                     )
 
-                if isInteractive {
+                // 播放页里 push 了歌手 / 专辑页时，顶部横条是给播放页下拉关闭用的，
+                // 不该跟着盖到详情页上（还会占住导航栏的返回区域）。
+                if isInteractive && showsDragIndicator {
                     dragIndicator
                 }
             }

@@ -253,6 +253,7 @@ public struct IOSMainWindow: View {
             isPresented: $player.showNowPlaying,
             mode: settings.nowPlayingMode,
             usesSystemInteractiveDismissal: usesSystemInteractiveDismissal,
+            showsDragIndicator: playerNavPath.isEmpty,
             dismissAnimation: nil
         ) {
             NavigationStack(path: pushGated($playerNavPath)) {
