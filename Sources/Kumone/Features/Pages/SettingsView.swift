@@ -128,7 +128,7 @@ struct SettingsView: View {
                 }
                 NavigationLink(value: SettingsPage.lxSources) {
                     HStack {
-                        Text("LX 音源")
+                        Text("自定义音源")
                         Spacer()
                         Text(LxScriptStore.shared.enabledScripts.count == 0
                              ? "未导入"
@@ -434,7 +434,7 @@ struct SettingsView: View {
                     switch page {
                     case .storage: Text("存储空间").font(.headline)
                     case .shortcuts: Text("快捷键").font(.headline)
-                    case .lxSources: Text("LX 音源").font(.headline)
+                    case .lxSources: Text("自定义音源").font(.headline)
                     case .lyricsAppearance: Text("播放页功能").font(.headline)
                     case .lyricMatching: Text("歌词匹配").font(.headline)
                     }
