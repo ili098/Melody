@@ -333,11 +333,15 @@ struct NowPlayingView: View {
                 if usesFluidStage(isCompact: isCompact) {
                     // 流体 + 沉浸竖屏：背景和歌词走 MelismaStage 同一画布，
                     // 歌词的 plusLighter 才能和实时背景像素混色。
+                    // 切到封面 / 播放队列时把歌词区域收成零矩形：Stage 画布
+                    // 常驻绘制背景，单靠 contentOpacity 藏不干净间奏点等附加
+                    // 图层（旧版是直接移除歌词列视图），零矩形会被 GPU 裁掉。
+                    let lyricsActive = showLyricsOnMobile && !showQueueOnMobile
                     MelismaLyricsStageBackdrop(
                         artwork: artworkImage?.cgImage,
-                        lyricsFrame: fluidLyricsFrame,
+                        lyricsFrame: lyricsActive ? fluidLyricsFrame : .zero,
                         bottomInset: fluidLyricsAppliedInset,
-                        active: showLyricsOnMobile && !showQueueOnMobile,
+                        active: lyricsActive,
                         onUserScroll: handleLyricsScroll,
                         onUserScrollEnded: { fluidLyricsDragging = false }
                     )
