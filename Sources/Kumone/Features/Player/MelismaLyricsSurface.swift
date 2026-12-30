@@ -60,6 +60,11 @@ final class MelismaLyricsModel: ObservableObject {
 
     /// 手动拖动歌词的每帧位移（正值向下），用于收起/唤出控制栏。
     var onUserScroll: ((CGFloat) -> Void)?
+    /// 手动拖动歌词松手（`.ended`）。Stage 路径据此延后改歌词区域大小，
+    /// 避免在拖动/惯性滚动中途改 `lyricsFrame` 打断滚动。
+    var onUserScrollEnded: (() -> Void)?
+    /// Stage 路径下歌词区域底部让开控制栏的高度（pt）。
+    private var stageBottomInset: CGFloat = 0
     /// 点了歌词里的某一句（会顺带跳转），用于唤出控制栏。
     var onLyricTap: (() -> Void)?
     var onSeek: ((TimeInterval) -> Void)?
@@ -143,7 +148,12 @@ final class MelismaLyricsModel: ObservableObject {
             self.onSeek?(event.seekTime - self.installedTTMLShift)
         }
         lyricsView.onUserScroll = { [weak self] event in
-            guard let self, event.phase == .changed else { return }
+            guard let self else { return }
+            if event.phase == .ended {
+                self.onUserScrollEnded?()
+                return
+            }
+            guard event.phase == .changed else { return }
             // 上游事件 delta 为正 = 朝后面的歌词滚动（手指上滑）；
             // Kumone 旧回调以「手指下滑为正」，这里取反保持语义。
             self.onUserScroll?(-CGFloat(event.delta))
@@ -205,7 +215,15 @@ final class MelismaLyricsModel: ObservableObject {
             config.typography.fontWeight = Self.legacyFontWeight(settings.lyricsFontWeight)
             // 上游 1.2 统一为单侧 horizontalPadding：普通歌词与对唱两列共用。
             config.layout.horizontalPadding = settings.duetLeftInset
-            config.layout.focusPosition = horizontal ? 0.44 : settings.lyricsFocusPosition
+            let focus = horizontal ? 0.44 : settings.lyricsFocusPosition
+            config.layout.focusPosition = focus
+            if stageView != nil {
+                // Stage 路径没法再叠 SwiftUI mask：底部让开控制栏的高度用
+                // focusOffset 抵消，让焦点行停在原来的屏幕位置；底部羽化
+                // 比例按让开后的高度换算，等效旧版 mask 在进度条上方淡出。
+                config.layout.focusOffset = -Double(stageBottomInset) * focus
+                config.effects.bottomEdgeFadeFraction = stageBottomInset > 0.5 ? 0.16 : 0.03
+            }
             config.content.showsTranslation = settings.showLyricsTranslation
             // 这一页以前固定开着罗马音 / 注音，设置页的「日文歌词读音」
             // 在沉浸页不生效。TTML 会把 <transliteration> 和 ruby 一起带进来，
@@ -338,6 +356,21 @@ final class MelismaLyricsModel: ObservableObject {
     /// 控制栏收起/展开。焦点位置由上游按视口比例处理，这里只记录状态。
     func setChromeHidden(_ hidden: Bool) {
         _ = hidden
+    }
+
+    /// Stage 路径：歌词区域底部让开控制栏的高度（pt）。
+    ///
+    /// 控制栏可见时歌词区域缩短到进度条上方，歌词自带的底部羽化（16%）
+    /// 就在进度条上方淡出，对应旧版 SwiftUI mask 的 0.84/1.0 渐隐；
+    /// 收起后恢复整高，只在最底边保留很窄的羽化。焦点行用 focusOffset
+    /// 补偿，切换时不会上下跳。
+    func setStageBottomInset(_ inset: CGFloat) {
+        guard stageView != nil else { return }
+        let clamped = max(0, inset)
+        guard abs(clamped - stageBottomInset) > 0.5 else { return }
+        stageBottomInset = clamped
+        lyricsView.configuration = configuration(lineTimingOnly: lineTimingOnly)
+        lyricsView.setNeedsLayout()
     }
 
     /// Stage 路径下歌词和背景同属一个渲染循环（停掉显示会连背景一起停），
@@ -740,8 +773,11 @@ struct MelismaLyricsStageSurface: View {
     @EnvironmentObject private var player: PlayerService
     let artwork: CGImage?
     let lyricsFrame: CGRect?
+    /// 歌词区域底部让开控制栏的高度（pt），0 表示铺满。
+    let bottomInset: CGFloat
     let active: Bool
     let onUserScroll: ((CGFloat) -> Void)?
+    let onUserScrollEnded: (() -> Void)?
 
     var body: some View {
         if let stage = model.stageView {
@@ -764,10 +800,15 @@ struct MelismaLyricsStageSurface: View {
             .onAppear {
                 model.onSeek = { player.seek(to: $0) }
                 model.onUserScroll = onUserScroll
+                model.onUserScrollEnded = onUserScrollEnded
                 model.onLyricTap = nil
                 model.setLyricsVisible(active)
+                model.setStageBottomInset(bottomInset)
                 model.bind(player: player)
                 model.reload(player.lyrics, ttml: player.lyricTTML, duration: player.duration)
+            }
+            .onChange(of: bottomInset) { inset in
+                model.setStageBottomInset(inset)
             }
             .onReceive(player.$currentTrack) { _ in
                 model.hardReset()
@@ -801,19 +842,25 @@ struct MelismaLyricsStageBackdrop: View {
     @StateObject private var model: MelismaLyricsModel
     let artwork: CGImage?
     let lyricsFrame: CGRect?
+    let bottomInset: CGFloat
     let active: Bool
     let onUserScroll: ((CGFloat) -> Void)?
+    let onUserScrollEnded: (() -> Void)?
 
     init(
         artwork: CGImage?,
         lyricsFrame: CGRect?,
+        bottomInset: CGFloat,
         active: Bool,
-        onUserScroll: ((CGFloat) -> Void)?
+        onUserScroll: ((CGFloat) -> Void)?,
+        onUserScrollEnded: (() -> Void)?
     ) {
         self.artwork = artwork
         self.lyricsFrame = lyricsFrame
+        self.bottomInset = bottomInset
         self.active = active
         self.onUserScroll = onUserScroll
+        self.onUserScrollEnded = onUserScrollEnded
         _model = StateObject(wrappedValue: MainActor.assumeIsolated {
             MelismaLyricsModel(usesStage: true)
         })
@@ -824,8 +871,10 @@ struct MelismaLyricsStageBackdrop: View {
             model: model,
             artwork: artwork,
             lyricsFrame: lyricsFrame,
+            bottomInset: bottomInset,
             active: active,
-            onUserScroll: onUserScroll
+            onUserScroll: onUserScroll,
+            onUserScrollEnded: onUserScrollEnded
         )
     }
 }
