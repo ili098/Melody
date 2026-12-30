@@ -1117,7 +1117,7 @@ final class PlayerService: ObservableObject {
             return
         }
 
-        // 除云盘外，所有歌曲都走 LX 音源。官方地址只留给云盘：
+        // 除云盘外，所有歌曲都走 自定义音源。官方地址只留给云盘：
         // 云盘文件是用户自己上传的，不受版权限制，官方接口就能给。
         // 注意按「这首歌是不是云盘文件」判断，而不是看播放队列从哪进来——
         // 从歌单里点到一首云盘歌同样要留在官方。
@@ -1129,7 +1129,7 @@ final class PlayerService: ObservableObject {
             LxScriptStore.shared.load()
             guard LxPlaybackService.shared.hasEnabledScript else {
                 lastResolveFailure = String(
-                    localized: "没有启用的 LX 音源，请到「设置 → 播放 → LX 音源」导入")
+                    localized: "没有启用的 自定义音源，请到「设置 → 播放 → 自定义音源」导入")
                 PlaybackDiagnostics.shared.failed(
                     trackID: track.id, reason: lastResolveFailure ?? "")
                 handleUnplayable(track)
