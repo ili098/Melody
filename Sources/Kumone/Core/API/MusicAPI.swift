@@ -784,6 +784,25 @@ enum MusicAPI {
                        ["limit": limit, "offset": offset, "total": true])
     }
 
+    /// 拉取歌手的全部专辑 / EP / 单曲。
+    /// `/artist/albums` 单页数量有限，而且专辑和单曲混在同一个列表里：
+    /// 单曲特别多的歌手只取第一页时，专辑会被挤出窗口，页面上只剩几张。
+    /// 按 offset 一直翻页，直到没有更多（或服务端不再返回新条目）。
+    static func artistAllAlbums(id: Int, pageSize: Int = 100, maxPages: Int = 40) async throws -> [AlbumSummary] {
+        var albums: [AlbumSummary] = []
+        var seen = Set<Int>()
+        var offset = 0
+        for _ in 0..<maxPages {
+            let page = try await artistAlbums(id: id, limit: pageSize, offset: offset)
+            offset += page.hotAlbums.count
+            let fresh = page.hotAlbums.filter { seen.insert($0.id).inserted }
+            albums += fresh
+            let hasMore = page.more ?? true
+            if !hasMore || page.hotAlbums.isEmpty || fresh.isEmpty { break }
+        }
+        return albums
+    }
+
     static func subscribeArtist(id: Int, subscribe: Bool) async throws {
         // Through the web API: through the eapi, following is refused with
         // -460, though unfollowing is not.
