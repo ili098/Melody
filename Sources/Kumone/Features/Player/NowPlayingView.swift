@@ -855,6 +855,8 @@ struct NowPlayingView: View {
                 } else if usesFluidStage(isCompact: true) {
                     // 流体 + 沉浸竖屏走 MelismaStage：歌词由 stage 画在背景画布上，
                     // 这里只占位并上报歌词区域的全局矩形（stage 的 lyricsFrame）。
+                    // 歌词来源角标与空态仍由 SwiftUI 叠在占位上（它们不属于
+                    // Melisma 画布，之前整块歌词列被替换成 Color.clear 后丢了）。
                     Color.clear
                         .onGeometryChange(for: CGRect.self) { proxy in
                             // 歌词区域横向铺满全屏：沉浸页内容区左右各内缩 32pt，
@@ -872,7 +874,21 @@ struct NowPlayingView: View {
                         } action: { frame in
                             if fluidLyricsFrame != frame { fluidLyricsFrame = frame }
                         }
-                        .allowsHitTesting(false)
+                        .overlay(alignment: .topTrailing) {
+                            if showLyricsOnMobile {
+                                LyricSourceBadge()
+                                    .padding(.top, 4)
+                                    .padding(.trailing, 6)
+                            }
+                        }
+                        .overlay {
+                            if showLyricsOnMobile, !fluidStageHasLyrics {
+                                GeometryReader { proxy in
+                                    fluidStageEmptyState(viewportHeight: proxy.size.height)
+                                }
+                            }
+                        }
+                        .allowsHitTesting(showLyricsOnMobile && !fluidStageHasLyrics)
                 } else {
                     IOSImmersiveLyricsColumn(
                         chromeHidden: !showsImmersiveControls,
@@ -1204,6 +1220,57 @@ struct NowPlayingView: View {
         chromeWakeHintGeneration &+= 1
         showsChromeWakeHint = false
         chromeWakeHintBreathing = false
+    }
+
+    /// 流体 Stage 路径下播放器手上有歌词（行级或 TTML 任一份）。
+    private var fluidStageHasLyrics: Bool {
+        player.lyrics?.isEmpty == false || player.lyricTTML != nil
+    }
+
+    /// Stage 路径没有歌词列视图，空态 / 纯音乐 / 加载中的占位要自己画。
+    @ViewBuilder
+    private func fluidStageEmptyState(viewportHeight: CGFloat) -> some View {
+        let offset = viewportHeight * 0.30 - viewportHeight / 2
+        if player.lyrics?.isInstrumental == true {
+            VStack(spacing: 10) {
+                Image(systemName: "music.quarternote.3")
+                    .font(.system(size: 36, weight: .light))
+                    .foregroundStyle(.white.opacity(0.4))
+                Text("纯音乐，请欣赏")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .offset(y: offset)
+        } else if player.lyricsPhase == .empty {
+            VStack(spacing: 14) {
+                Image(systemName: "text.quote")
+                    .font(.system(size: 30, weight: .light))
+                    .foregroundStyle(.white.opacity(0.35))
+                Text("暂无歌词")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white.opacity(0.6))
+                Button {
+                    player.retryLyrics()
+                } label: {
+                    Text("重试")
+                        .font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 8)
+                        .background(.white.opacity(0.12), in: Capsule())
+                        .foregroundStyle(.white.opacity(0.85))
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .offset(y: offset)
+        } else {
+            ProgressView()
+                .controlSize(.small)
+                .tint(.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .offset(y: offset)
+        }
     }
 
     /// 控制栏显隐/高度变化后同步 Stage 歌词区域底部让开的高度。
