@@ -704,7 +704,7 @@ private struct MelismaStageViewRepresentable: UIViewRepresentable {
     let artwork: CGImage?
     let isPlaying: Bool
     let lyricsFrame: CGRect?
-    let audioEnergyProvider: () -> BackdropAudioEnergy
+    let audioEnergyProvider: @MainActor () -> BackdropAudioEnergy
 
     func makeUIView(context: Context) -> MelismaStageView {
         if view.audioEnergyProvider == nil {
