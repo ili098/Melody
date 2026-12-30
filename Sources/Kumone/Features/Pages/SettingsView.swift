@@ -214,6 +214,11 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                if settings.playerBackgroundStyle == .fluidArtwork {
+                    Text("暂不稳定，出现问题切换流动光影即可。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 #endif
                 Picker("主题", selection: $settings.appearance) {
                     ForEach(AppAppearance.allCases) { appearance in
