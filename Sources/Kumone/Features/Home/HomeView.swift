@@ -24,11 +24,31 @@ final class HomeViewModel: ObservableObject {
         5_341_776_086, // 神秘雷达
     ]
 
-    struct RadarPlaylist: Identifiable, Hashable {
+    struct RadarPlaylist: Identifiable, Hashable, Codable {
         let id: Int
         let title: String
         let subtitle: String?
         let coverURL: String?
+    }
+
+    /// 雷达歌单本地缓存：按账号 + 自然日保存，当天命中后不再请求；
+    /// 换日或平台雷达内容（名称 / 封面）变化时才重新拉取。
+    private struct RadarCachePayload: Codable {
+        let day: String
+        let account: String
+        let signature: String
+        let items: [RadarPlaylist]
+    }
+
+    private static let radarCacheKey = "home.radar.cache.v1"
+
+    private static func radarDayString(_ date: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
     }
 
     @Published var state: State = .idle
@@ -78,6 +98,21 @@ final class HomeViewModel: ObservableObject {
     }
 
     private func loadRadarPlaylists() async {
+        let defaults = UserDefaults.standard
+        let account = AccountStore.shared.authenticatedAccountID.map(String.init) ?? "guest"
+        let today = Self.radarDayString()
+        var cached: RadarCachePayload?
+        if let data = defaults.data(forKey: Self.radarCacheKey),
+           let decoded = try? JSONDecoder().decode(RadarCachePayload.self, from: data),
+           decoded.account == account {
+            cached = decoded
+        }
+        // 今天已经成功刷新过：直接用缓存，不再打平台接口。
+        if let cached, cached.day == today {
+            radarPlaylists = cached.items
+            return
+        }
+
         let briefs = await withTaskGroup(of: (Int, MusicAPI.PlaylistBrief.Body?).self) { group in
             for id in Self.radarPlaylistIDs {
                 group.addTask {
@@ -92,13 +127,38 @@ final class HomeViewModel: ObservableObject {
             }
             return byID
         }
-        radarPlaylists = Self.radarPlaylistIDs.compactMap { id in
+        let signature = Self.radarPlaylistIDs.map { id in
+            let brief = briefs[id]
+            return "\(id):\(brief?.name ?? ""):\(brief?.coverImgUrl ?? "")"
+        }.joined(separator: "|")
+
+        // 平台雷达没变化（换日但内容仍是同一批）：沿用缓存内容，只把
+        // 检查日期推进到今天，这样今天后续再进推荐页也不会重复请求。
+        if let cached, cached.signature == signature {
+            radarPlaylists = cached.items
+            Self.saveRadarCache(RadarCachePayload(
+                day: today, account: account, signature: signature, items: cached.items), to: defaults)
+            return
+        }
+
+        // 平台雷达有变化、或首次拉取：使用新数据并写入缓存。
+        let items = Self.radarPlaylistIDs.compactMap { id -> RadarPlaylist? in
             guard let brief = briefs[id] else { return nil }
             // Names arrive as "今天从《…》听起|私人雷达" — split into title/subtitle.
             let parts = (brief.name ?? "").components(separatedBy: "|")
             let title = parts.count > 1 ? parts.last! : (brief.name ?? String(localized: "雷达歌单"))
             let subtitle = parts.count > 1 ? parts.dropLast().joined(separator: "|") : nil
             return RadarPlaylist(id: id, title: title, subtitle: subtitle, coverURL: brief.coverImgUrl)
+        }
+        guard !items.isEmpty else { return }
+        radarPlaylists = items
+        Self.saveRadarCache(RadarCachePayload(
+            day: today, account: account, signature: signature, items: items), to: defaults)
+    }
+
+    private static func saveRadarCache(_ payload: RadarCachePayload, to defaults: UserDefaults) {
+        if let data = try? JSONEncoder().encode(payload) {
+            defaults.set(data, forKey: radarCacheKey)
         }
     }
 
