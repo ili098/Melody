@@ -702,7 +702,9 @@ struct IOSMiniPlayerBar: View {
 
             playPauseButton
         }
-        .padding(.horizontal, 8)
+        // 收起态封面比展开态稍向右一点（leading 14 / trailing 8）。
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity)
     }
@@ -742,7 +744,8 @@ struct IOSMiniPlayerBar: View {
     }
 
     private var trackSummary: some View {
-        HStack(alignment: .top, spacing: 8) {
+        // 收起态只有歌名一行，垂直居中对齐封面；展开态保持顶部对齐（歌名 + 歌手两行）。
+        HStack(alignment: presentation.isInline ? .center : .top, spacing: 8) {
             CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(128))
                 .frame(width: artworkSize, height: artworkSize)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
@@ -758,7 +761,7 @@ struct IOSMiniPlayerBar: View {
                         .lineLimit(1)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: presentation.isInline ? .leading : .topLeading)
         }
         .contentShape(Rectangle())
         .frame(maxWidth: .infinity, alignment: .leading)
