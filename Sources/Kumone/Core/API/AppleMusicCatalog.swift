@@ -145,31 +145,40 @@ enum AppleMusicCatalog {
               let artist = decodeArtist(first)
         else { return nil }
 
-        async let songsTask: [AMSong] = {
-            guard let url = URL(string:
-                "\(apiBase)/v1/catalog/\(storefront)/artists/\(encoded)/songs?limit=50&l=\(language)"),
-                let data = await getJSON(url),
-                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let items = json["data"] as? [[String: Any]]
-            else { return [] }
-            let songs = items.compactMap { decodeSong($0) }.map { song -> AMSong in
-                var copy = song
-                copy.artistID = artist.id
-                return copy
-            }
-            return await enrich(songs)
-        }()
-        async let albumsTask: [AMAlbum] = {
-            guard let url = URL(string:
-                "\(apiBase)/v1/catalog/\(storefront)/artists/\(encoded)/albums?limit=30&l=\(language)"),
-                let data = await getJSON(url),
-                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let items = json["data"] as? [[String: Any]]
-            else { return [] }
-            return items.compactMap { decodeAlbum($0) }
-        }()
-        let (songs, albums) = await (songsTask, albumsTask)
+        async let songsRequest = artistSongs(id: artist.id, artistID: artist.id)
+        async let albumsRequest = artistAlbums(id: artist.id)
+        let songs = await songsRequest
+        let albums = await albumsRequest
         return (artist, songs, albums)
+    }
+
+    private static func artistSongs(id: String, artistID: String) async -> [AMSong] {
+        guard let encoded = id.addingPercentEncoding(withAllowedCharacters: queryAllowed),
+              let url = URL(string:
+                  "\(apiBase)/v1/catalog/\(storefront)/artists/\(encoded)/songs"
+                  + "?limit=50&l=\(language)"),
+              let data = await getJSON(url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = json["data"] as? [[String: Any]]
+        else { return [] }
+        let songs = items.compactMap { decodeSong($0) }.map { song -> AMSong in
+            var copy = song
+            copy.artistID = artistID
+            return copy
+        }
+        return await enrich(songs)
+    }
+
+    private static func artistAlbums(id: String) async -> [AMAlbum] {
+        guard let encoded = id.addingPercentEncoding(withAllowedCharacters: queryAllowed),
+              let url = URL(string:
+                  "\(apiBase)/v1/catalog/\(storefront)/artists/\(encoded)/albums"
+                  + "?limit=30&l=\(language)"),
+              let data = await getJSON(url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = json["data"] as? [[String: Any]]
+        else { return [] }
+        return items.compactMap { decodeAlbum($0) }
     }
 
     /// 批量补齐歌曲的专辑 / 歌手关联 ID（搜索接口本身不返回 relationships）。
