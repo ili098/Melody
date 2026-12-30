@@ -66,13 +66,15 @@ struct NowPlayingView: View {
     @State private var showsVolumeControl = false
     /// 沉浸页大封面左右拖动时的水平位移，松手回弹。
     @State private var artworkSwipeOffset: CGFloat = 0
+    /// 流体 Stage 路径下歌词区域的全局矩形（占位视图上报，传给 stage 的 lyricsFrame）。
+    @State private var fluidLyricsFrame: CGRect? = nil
     #endif
 
     var body: some View {
         GeometryReader { geo in
             let isCompact = geo.size.width < 720
             ZStack {
-                backdrop
+                backdrop(isCompact: isCompact)
 
                 if isCompact {
                     compactLayout(size: geo.size)
@@ -295,7 +297,19 @@ struct NowPlayingView: View {
         #endif
     }
 
-    private var backdrop: some View {
+    /// 流体封面 + 沉浸竖屏：改用 MelismaStage 单画布，背景和歌词同层混色。
+    private func usesFluidStage(isCompact: Bool) -> Bool {
+        #if os(iOS)
+        return isCompact
+            && settings.playerBackgroundStyle == .fluidArtwork
+            && settings.nowPlayingMode == .immersive
+            && settings.lyricsEngine != .legacy
+        #else
+        return false
+        #endif
+    }
+
+    private func backdrop(isCompact: Bool) -> some View {
         ZStack {
             switch settings.playerBackgroundStyle {
             case .flowingLight:
@@ -311,6 +325,16 @@ struct NowPlayingView: View {
                 .animation(.easeInOut(duration: 0.8), value: colors)
             case .fluidArtwork:
                 #if os(iOS)
+                if usesFluidStage(isCompact: isCompact) {
+                    // 流体 + 沉浸竖屏：背景和歌词走 MelismaStage 同一画布，
+                    // 歌词的 plusLighter 才能和实时背景像素混色。
+                    MelismaLyricsStageBackdrop(
+                        artwork: artworkImage?.cgImage,
+                        lyricsFrame: fluidLyricsFrame,
+                        active: showLyricsOnMobile && !showQueueOnMobile,
+                        onUserScroll: handleLyricsScroll
+                    )
+                } else {
                 // 只垫一层纯黑，不再叠封面渐变：底下的渐变色会让流体
                 // 看起来发灰，也不参与歌词混色。纯黑只负责挡住 Metal
                 // 首帧和切歌交叉淡入时的透明，不改变流体的颜色。
@@ -338,6 +362,7 @@ struct NowPlayingView: View {
                         colors: [.black.opacity(0.10), .black.opacity(0.30)],
                         startPoint: .top, endPoint: .bottom
                     )
+                }
                 }
                 #else
                 artworkGradientFallback
@@ -820,6 +845,16 @@ struct NowPlayingView: View {
                     CompactQueueContent()
                         .padding(.bottom, immersiveChromeHeight + 12)
                         .transition(.opacity)
+                } else if usesFluidStage(isCompact: true) {
+                    // 流体 + 沉浸竖屏走 MelismaStage：歌词由 stage 画在背景画布上，
+                    // 这里只占位并上报歌词区域的全局矩形（stage 的 lyricsFrame）。
+                    Color.clear
+                        .onGeometryChange(for: CGRect.self) { proxy in
+                            proxy.frame(in: .global)
+                        } action: { frame in
+                            if fluidLyricsFrame != frame { fluidLyricsFrame = frame }
+                        }
+                        .allowsHitTesting(false)
                 } else {
                     IOSImmersiveLyricsColumn(
                         chromeHidden: !showsImmersiveControls,
