@@ -230,19 +230,17 @@ struct SearchView: View {
             prompt: "搜索歌曲、歌手、专辑、歌单"
         )
         // 搜索范围用系统的 search scopes：iOS 26 上它本身就是一条液态
-        // 玻璃胶囊，选中项是白色滑块，和系统搜索栏同一套材质。还没输入
-        // 搜索词时这条胶囊用来切换搜索来源（Apple Music / 网易云音乐），
-        // 搜索后切回结果页签。
-        .searchScopes(scopeSelection) {
-            if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ForEach(SearchCatalogSource.allCases) { source in
-                    Text(source.title).tag(SearchScopeTag.source(source))
-                }
-            } else {
-                ForEach(model.availableTabs) { tab in
-                    Text(LocalizedStringKey(tab.rawValue)).tag(SearchScopeTag.tab(tab))
-                }
+        // 玻璃胶囊，选中项是白色滑块，和系统搜索栏同一套材质。
+        .searchScopes($model.tab) {
+            ForEach(model.availableTabs) { tab in
+                Text(LocalizedStringKey(tab.rawValue)).tag(tab)
             }
+        }
+        // 还没输入搜索词时，搜索框下面固定一条来源分段（Apple Music / 网易云音乐）。
+        // 系统 search scopes 在空搜索状态不会显示，所以这里单独挂在
+        // safeAreaInset(.top) 上，滚动时也不会跟着内容走。
+        .safeAreaInset(edge: .top, spacing: 0) {
+            pinnedSourcePicker
         }
         .onSubmit(of: .search) {
             // 提交才真正搜一次；打字过程中只出联想词，不再边打边搜。
@@ -271,36 +269,33 @@ struct SearchView: View {
         }
     }
 
-    /// `.searchScopes` 的选中值：空搜索词时是搜索来源，有搜索词时是结果页签。
-    private enum SearchScopeTag: Hashable {
-        case source(SearchCatalogSource)
-        case tab(SearchViewModel.Tab)
-    }
-
-    private var scopeSelection: Binding<SearchScopeTag> {
-        Binding(
-            get: {
-                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    return .source(model.source)
-                }
-                return .tab(model.tab)
-            },
-            set: { value in
-                switch value {
-                case .source(let source):
-                    model.setSource(source)
-                case .tab(let tab):
-                    model.tab = tab
-                }
-            }
-        )
-    }
-
     private var sourceBinding: Binding<SearchCatalogSource> {
         Binding(
             get: { model.source },
             set: { model.setSource($0) }
         )
+    }
+
+    /// 空搜索状态下固定在搜索框下面的液态玻璃分段控制：切换 Apple Music / 网易云。
+    /// 搜索框里有字时让位给结果页签（系统 search scopes），这里自动隐藏。
+    @ViewBuilder
+    private var pinnedSourcePicker: some View {
+        if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Picker("", selection: sourceBinding) {
+                ForEach(SearchCatalogSource.allCases) { source in
+                    Text(source.title).tag(source)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, Theme.Layout.contentInset)
+            .padding(.vertical, 8)
+            .background {
+                Rectangle()
+                    .fill(.regularMaterial)
+                    .ignoresSafeArea(edges: .top)
+            }
+        }
     }
 
     /// 搜索联想词列表：点一条就填进搜索框并立刻搜索。
