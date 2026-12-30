@@ -857,9 +857,16 @@ struct NowPlayingView: View {
                     // 这里只占位并上报歌词区域的全局矩形（stage 的 lyricsFrame）。
                     Color.clear
                         .onGeometryChange(for: CGRect.self) { proxy in
+                            // 歌词区域横向铺满全屏：沉浸页内容区左右各内缩 32pt，
+                            // 若直接把内容区当 lyricsFrame，GPU 会在这一边界裁字
+                            // （行首字母被切一半、混色光晕也出现竖直硬边）。
+                            // 32pt 边距改由歌词内边距承担（见 MelismaLyricsSurface）。
+                            var frame = proxy.frame(in: .global)
+                            let sideInset: CGFloat = 32
+                            frame.origin.x -= sideInset
+                            frame.size.width += sideInset * 2
                             // 控制栏可见时把歌词区域底边抬到控制栏上沿，
                             // 让 stage 自带的底部羽化正好在进度条上方淡出。
-                            var frame = proxy.frame(in: .global)
                             frame.size.height = max(1, frame.height - fluidLyricsAppliedInset)
                             return frame
                         } action: { frame in
