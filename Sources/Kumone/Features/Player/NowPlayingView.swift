@@ -339,7 +339,7 @@ struct NowPlayingView: View {
                     let lyricsActive = showLyricsOnMobile && !showQueueOnMobile
                     MelismaLyricsStageBackdrop(
                         artwork: artworkImage?.cgImage,
-                        lyricsFrame: lyricsActive ? fluidLyricsFrame : .zero,
+                        lyricsFrame: lyricsActive ? fluidStageLyricsFrame : .zero,
                         bottomInset: fluidLyricsAppliedInset,
                         active: lyricsActive,
                         onUserScroll: handleLyricsScroll,
@@ -863,18 +863,11 @@ struct NowPlayingView: View {
                     // Melisma 画布，之前整块歌词列被替换成 Color.clear 后丢了）。
                     Color.clear
                         .onGeometryChange(for: CGRect.self) { proxy in
-                            // 歌词区域横向铺满全屏：沉浸页内容区左右各内缩 32pt，
-                            // 若直接把内容区当 lyricsFrame，GPU 会在这一边界裁字
-                            // （行首字母被切一半、混色光晕也出现竖直硬边）。
-                            // 32pt 边距改由歌词内边距承担（见 MelismaLyricsSurface）。
-                            var frame = proxy.frame(in: .global)
-                            let sideInset: CGFloat = 32
-                            frame.origin.x -= sideInset
-                            frame.size.width += sideInset * 2
-                            // 控制栏可见时把歌词区域底边抬到控制栏上沿，
-                            // 让 stage 自带的底部羽化正好在进度条上方淡出。
-                            frame.size.height = max(1, frame.height - fluidLyricsAppliedInset)
-                            return frame
+                            // 只记录内容区的原始全局矩形；横向铺满全屏、底部让开
+                            // 控制栏的换算放在 fluidStageLyricsFrame 里随状态实时算，
+                            // 不能写进 transform 闭包——闭包捕获的 inset 变化时
+                            // onGeometryChange 不会重算，导致渐隐和让位失效。
+                            proxy.frame(in: .global)
                         } action: { frame in
                             if fluidLyricsFrame != frame { fluidLyricsFrame = frame }
                         }
@@ -1224,6 +1217,19 @@ struct NowPlayingView: View {
         chromeWakeHintGeneration &+= 1
         showsChromeWakeHint = false
         chromeWakeHintBreathing = false
+    }
+
+    /// 流体 Stage 路径实际传给 stage 的歌词区域：横向铺满全屏（左右各 32pt
+    /// 边距折算进歌词内边距，避免 GPU 在内容区边界裁字），控制栏可见时底边
+    /// 抬到控制栏上沿，让歌词在进度条上方淡出。
+    private var fluidStageLyricsFrame: CGRect? {
+        guard let base = fluidLyricsFrame else { return nil }
+        var frame = base
+        let sideInset: CGFloat = 32
+        frame.origin.x -= sideInset
+        frame.size.width += sideInset * 2
+        frame.size.height = max(1, frame.height - fluidLyricsAppliedInset)
+        return frame
     }
 
     /// 流体 Stage 路径下播放器手上有歌词（行级或 TTML 任一份）。
