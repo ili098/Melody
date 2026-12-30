@@ -95,6 +95,8 @@ let package = Package(
                          condition: .when(platforms: [.iOS])),
                 .product(name: "MelismaControls", package: "melismakit-ios",
                          condition: .when(platforms: [.iOS])),
+                .product(name: "MelismaStage", package: "melismakit-ios",
+                         condition: .when(platforms: [.iOS])),
                 .product(name: "MelismaLegacyKit", package: "melismakit-legacy",
                          condition: .when(platforms: [.iOS])),
             ],
