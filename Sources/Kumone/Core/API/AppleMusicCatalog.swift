@@ -6,7 +6,7 @@ struct AMSong: Hashable, Identifiable {
     let id: String
     let name: String
     let artistName: String
-    let albumName: String
+    var albumName: String
     let artworkURL: String?
     let durationMS: Int
     let previewURL: String?
