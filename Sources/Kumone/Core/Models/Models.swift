@@ -199,18 +199,6 @@ struct AlbumSummary: Decodable, Hashable, Identifiable {
             ?? (try? c.decode([String].self, forKey: .alias)) ?? []
     }
 
-    init(id: Int, name: String, picUrl: String?, artistName: String,
-         publishTime: Int = 0, size: Int = 0, subType: String? = nil, alias: [String] = []) {
-        self.id = id
-        self.name = name
-        self.picUrl = picUrl
-        self.artistName = artistName
-        self.publishTime = publishTime
-        self.size = size
-        self.subType = subType
-        self.alias = alias
-    }
-
     var publishYear: String {
         guard publishTime > 0 else { return "" }
         let date = Date(timeIntervalSince1970: TimeInterval(publishTime) / 1000)
@@ -279,19 +267,6 @@ struct ArtistSummary: Decodable, Hashable, Identifiable {
         briefDesc = try? c.decode(String.self, forKey: .briefDesc)
         alias = (try? c.decode([String].self, forKey: .alias)) ?? []
         followed = (try? c.decode(Bool.self, forKey: .followed)) ?? false
-    }
-
-    init(id: Int, name: String, picUrl: String?, albumSize: Int = 0,
-         musicSize: Int = 0, briefDesc: String? = nil, alias: [String] = [],
-         followed: Bool = false) {
-        self.id = id
-        self.name = name
-        self.picUrl = picUrl
-        self.albumSize = albumSize
-        self.musicSize = musicSize
-        self.briefDesc = briefDesc
-        self.alias = alias
-        self.followed = followed
     }
 }
 
