@@ -3,8 +3,6 @@ import SwiftUI
 /// 设置 → 歌词匹配：跨平台搜词、逐字优先、来源顺序。
 struct LyricMatchingSettingsView: View {
     @EnvironmentObject private var settings: SettingsManager
-    @State private var cardDraft = ""
-    @State private var cardStatus = ""
 
     var body: some View {
         Form {
@@ -55,46 +53,9 @@ struct LyricMatchingSettingsView: View {
 
             if settings.appleTTMLLyrics {
                 Section {
-                    Button {
-                        LxScriptImporter.present { url in
-                            importSource(at: url)
-                        }
-                    } label: {
-                        HStack {
-                            Label(
-                                settings.appleTTMLSourceName.isEmpty
-                                    ? "导入音源文件" : "重新导入音源文件",
-                                systemImage: "square.and.arrow.down")
-                            Spacer()
-                            if !settings.appleTTMLSourceName.isEmpty {
-                                Text(settings.appleTTMLSourceName)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-
-                    if settings.appleTTMLSourceName.isEmpty {
-                        Text("先导入聆澜 Apple Music 音源文件（.js），再填写卡密。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        HStack(spacing: 10) {
-                            SecureField("聆澜卡密", text: $cardDraft)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                            Button("保存") { saveCard() }
-                                .disabled(
-                                    cardDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                                        == settings.appleTTMLCard)
-                        }
-                        if !cardStatus.isEmpty {
-                            Text(cardStatus)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                } footer: {
-                    Text("歌词通过聆澜服务端获取，卡密只保存在本机钥匙串；不填卡密时只尝试 Apple 公开目录歌词。")
+                    Text("聆澜 Apple Music 音源文件与卡密已移到「设置 → 自定义音源」里配置，搜索和播放共用同一份卡密。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -122,7 +83,6 @@ struct LyricMatchingSettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear {
-            cardDraft = settings.appleTTMLCard
             #if os(iOS)
             if settings.appleTTMLLyrics { AppleMusicLyrics.prewarm() }
             #endif
@@ -134,45 +94,6 @@ struct LyricMatchingSettingsView: View {
         .environment(\.editMode, .constant(.active))
         #endif
     }
-
-    #if os(iOS)
-    private func importSource(at url: URL) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url),
-              let text = String(data: data, encoding: .utf8) else {
-            ToastCenter.shared.show("导入失败：文件不是 UTF-8 文本")
-            return
-        }
-        guard let config = AppleMusicSourceConfig.parse(text) else {
-            ToastCenter.shared.show("导入失败：不是聆澜 Apple Music 音源文件")
-            return
-        }
-        let label = [config.name, config.version]
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        settings.appleTTMLSourceName = label
-        settings.appleTTMLAPIOrigin = config.apiOrigin
-        ToastCenter.shared.show("已导入：\(label)")
-    }
-
-    private func saveCard() {
-        let card = cardDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        settings.appleTTMLCard = card
-        guard !card.isEmpty else {
-            cardStatus = "已清除卡密"
-            return
-        }
-        cardStatus = "正在验证卡密…"
-        AppleMusicLyrics.prewarm()
-        let origin = settings.appleTTMLAPIOrigin
-        Task { @MainActor in
-            let valid = await AppleMusicLyrics.verify(card: card, apiOrigin: origin)
-            guard card == settings.appleTTMLCard else { return }
-            cardStatus = valid ? "卡密有效，已保存" : "已保存，但服务端未通过验证"
-        }
-    }
-    #endif
 
     private func platformRow(_ platform: LyricPlatform) -> some View {
         HStack(spacing: 10) {
