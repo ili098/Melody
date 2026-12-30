@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import UIKit
 #endif
 
-/// 「LX 音源」管理页。
+/// 「自定义音源」管理页（LX 脚本 + 聆澜 Apple Music 音源插件）。
 ///
 /// 播放时按列表从上到下依次尝试；每个脚本内部再按偏好音质逐档下降。
 /// 顶部的「当前播放」卡片直接给出最近一次解析的实际音源、音质与文件大小。
@@ -19,6 +19,9 @@ struct LxSourcesView: View {
     @State private var showURLImport = false
     @State private var urlText = ""
     @State private var isFetchingURL = false
+    /// 聆澜 Apple Music 插件：导入的源文件名称与卡密（存在钥匙串）。
+    @State private var appleCardDraft = ""
+    @State private var appleCardStatus = ""
     @ObservedObject private var settings = SettingsManager.shared
     /// 正在检查更新的音源（按钮上显示进度）
     @State private var checkingScripts: Set<String> = []
@@ -60,7 +63,7 @@ struct LxSourcesView: View {
         #else
         .listStyle(.inset)
         #endif
-        .navigationTitle("LX 音源")
+        .navigationTitle("自定义音源")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #else
@@ -115,7 +118,12 @@ struct LxSourcesView: View {
         } message: {
             Text("粘贴音源脚本的下载链接（.js 直链）")
         }
-        .onAppear { store.load() }
+        .onAppear {
+            store.load()
+            #if os(iOS)
+            appleCardDraft = settings.appleTTMLCard
+            #endif
+        }
         #if os(iOS)
         .onChange(of: store.scripts.count) { count in
             if count == 0 { editMode = .inactive }
@@ -164,7 +172,7 @@ struct LxSourcesView: View {
 
     private var recentTitle: String {
         guard let report = diagnostics.report else {
-            return store.enabledScripts.isEmpty ? "未导入 LX 音源" : "还没有播放记录"
+            return store.enabledScripts.isEmpty ? "未导入自定义音源" : "还没有播放记录"
         }
         if let failure = report.failure {
             return "上次播放失败 · \(failure)"
@@ -199,7 +207,7 @@ struct LxSourcesView: View {
             parts.append(qualityLabel(quality))
         }
         if let reason = report.fallbackReason {
-            parts.append("LX 全部失败：\(reason)")
+            parts.append("音源全部失败：\(reason)")
         }
         if let size = report.sizeText { parts.append(size) }
         if report.switchedSource { parts.append("已换源") }
@@ -401,12 +409,99 @@ struct LxSourcesView: View {
             }
             .disabled(isFetchingURL)
 
+            #if os(iOS)
+            // 聆澜 Apple Music 音源插件：搜索 / 歌词 / 播放共用这一份卡密。
+            appleMusicSourceRows
+            #endif
+
             Toggle("自动检查", isOn: $settings.autoCheckLxUpdates)
             Text("打开后每次冷启动将自动检查音源是否有最新版本，发现新版本会提示更新。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
     }
+
+    #if os(iOS)
+    /// 聆澜 Apple Music 音源：导入 .js 插件文件并填写卡密。
+    @ViewBuilder
+    private var appleMusicSourceRows: some View {
+        Button {
+            LxScriptImporter.present { url in
+                importAppleMusicSource(at: url)
+            }
+        } label: {
+            HStack {
+                Label(
+                    settings.appleTTMLSourceName.isEmpty
+                        ? "导入 Apple Music 音源文件" : "重新导入 Apple Music 音源文件",
+                    systemImage: "apple.logo")
+                Spacer()
+                if !settings.appleTTMLSourceName.isEmpty {
+                    Text(settings.appleTTMLSourceName)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+
+        if settings.appleTTMLSourceName.isEmpty {
+            Text("先导入聆澜 Apple Music 音源文件（.js），再填写卡密。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            HStack(spacing: 10) {
+                SecureField("聆澜卡密", text: $appleCardDraft)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("保存") { saveAppleCard() }
+                    .disabled(
+                        appleCardDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            == settings.appleTTMLCard)
+            }
+            if !appleCardStatus.isEmpty {
+                Text(appleCardStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func importAppleMusicSource(at url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .utf8) else {
+            showToast("导入失败：文件不是 UTF-8 文本")
+            return
+        }
+        guard let config = AppleMusicSourceConfig.parse(text) else {
+            showToast("导入失败：不是聆澜 Apple Music 音源文件")
+            return
+        }
+        let label = [config.name, config.version]
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        settings.appleTTMLSourceName = label
+        settings.appleTTMLAPIOrigin = config.apiOrigin
+        showToast("已导入：\(label)")
+    }
+
+    private func saveAppleCard() {
+        let card = appleCardDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        settings.appleTTMLCard = card
+        guard !card.isEmpty else {
+            appleCardStatus = "已清除卡密"
+            return
+        }
+        appleCardStatus = "正在验证卡密…"
+        AppleMusicLyrics.prewarm()
+        let origin = settings.appleTTMLAPIOrigin
+        Task { @MainActor in
+            let valid = await AppleMusicLyrics.verify(card: card, apiOrigin: origin)
+            guard card == settings.appleTTMLCard else { return }
+            appleCardStatus = valid ? "卡密有效，已保存" : "已保存，但服务端未通过验证"
+        }
+    }
+    #endif
 
     // MARK: - 检查更新
 
