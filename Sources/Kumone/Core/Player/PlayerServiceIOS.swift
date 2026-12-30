@@ -1121,6 +1121,11 @@ final class PlayerService: ObservableObject {
         // 云盘文件是用户自己上传的，不受版权限制，官方接口就能给。
         // 注意按「这首歌是不是云盘文件」判断，而不是看播放队列从哪进来——
         // 从歌单里点到一首云盘歌同样要留在官方。
+        if AppleMusicCatalog.isAppleMusicTrackID(track.id) {
+            await resolveAppleMusicTrack(track, generation: generation, resumeAt: resumeAt)
+            return
+        }
+
         if !track.isCloud, track.programID == nil {
             // 播客节目只走官方音源：LX 脚本按音乐搜不到，取链只会白等。
             // 上面几步都有 await（下载副本、缓存查询）。连点切歌时旧任务
@@ -1351,6 +1356,46 @@ final class PlayerService: ObservableObject {
             ToastCenter.shared.show(String(localized: "VIP 歌曲，当前为试听片段"))
         }
         _ = await loadResolvedURL(track, url: url, durationMS: data?.time, generation: generation, resumeAt: resumeAt)
+    }
+
+    /// Apple Music 目录歌曲（负数 ID）：优先用「自定义音源」里导入的聆澜
+    /// Apple Music 插件（卡密 + 服务地址）取完整播放地址；没有卡密或取链
+    /// 失败时回落到 Apple 公开试听片段（约 30 秒），至少保证能出声。
+    @MainActor
+    private func resolveAppleMusicTrack(
+        _ track: Track, generation: Int, resumeAt: TimeInterval
+    ) async {
+        guard let songID = AppleMusicCatalog.appleID(fromTrackID: track.id) else { return }
+        let settings = SettingsManager.shared
+        var url: URL?
+        var full = false
+        if !settings.appleTTMLCard.isEmpty {
+            url = await AppleMusicCatalog.playbackURL(
+                songID: songID,
+                card: settings.appleTTMLCard,
+                apiOrigin: settings.appleTTMLAPIOrigin)
+            full = url != nil
+        }
+        if url == nil {
+            url = await AppleMusicCatalog.previewURL(songID: songID)
+        }
+        guard generation == resolveGeneration else { return }
+        guard let url else {
+            lastResolveFailure = String(localized: "无法获取 Apple Music 播放地址")
+            PlaybackDiagnostics.shared.failed(trackID: track.id, reason: lastResolveFailure ?? "")
+            handleUnplayable(track)
+            return
+        }
+        servedQuality = full ? "Apple Music" : "试听"
+        isTrial = !full
+        unblockSource = full ? "Apple Music · 聆澜" : nil
+        PlaybackDiagnostics.shared.resolved(
+            trackID: track.id, route: .official, quality: servedQuality,
+            size: nil, bitrate: nil, format: "hls", degraded: nil, url: url)
+        if !full {
+            ToastCenter.shared.show(String(localized: "未填写聆澜卡密，当前播放 Apple Music 30 秒试听"))
+        }
+        _ = await loadResolvedURL(track, url: url, durationMS: nil, generation: generation, resumeAt: resumeAt)
     }
 
     /// 解灰已下线。保留入口只为让失败重试链路保持原样：
