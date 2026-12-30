@@ -651,7 +651,66 @@ struct IOSMiniPlayerBar: View {
     }
 
     private var content: some View {
-        HStack(spacing: presentation.isInline ? 8 : 10) {
+        Group {
+            if presentation.isInline {
+                inlineContent
+            } else {
+                expandedContent
+            }
+        }
+    }
+
+    /// 正常（未收起）的迷你播放器：保持原来的三键弹簧控件和字号。
+    private var expandedContent: some View {
+        HStack(spacing: 4) {
+            Button(action: showNowPlaying) {
+                trackSummary
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(nowPlayingAccessibilityLabel)
+            .accessibilityHint("打开正在播放")
+            .accessibilityIdentifier("mini-player-now-playing")
+
+            // 上游 1.0 的物理弹簧控件：按压回弹、播放/暂停形变、
+            // 上一首/下一首三箭头接力全部在 Core Animation 渲染服务器
+            // 执行。热区 44pt、图标大小和旧版一致（播放 15、切歌 14）。
+            TransportControls(
+                isPlaying: player.isPlaying,
+                canSkipPrevious: !player.isFMMode,
+                configuration: ControlConfiguration(
+                    metrics: ControlMetrics(
+                        hitSize: 44,
+                        playSymbolSize: 15,
+                        // 同样按 1/3 箭头比例换算：34 的舞台约 11pt 高，
+                        // 比播放/暂停略小，和旧版 14pt 的切歌图标接近。
+                        skipSymbolSize: 34,
+                        spacing: 0
+                    ),
+                    style: ControlStyle(
+                        tintColor: .primary,
+                        hapticFeedback: .none
+                    ),
+                    accessibilityLabels: ControlAccessibilityLabels(
+                        play: "播放",
+                        pause: "暂停",
+                        previous: "上一首",
+                        next: "下一首"
+                    )
+                ),
+                onPrevious: { player.previous() },
+                onPlayPause: { player.togglePlayPause() },
+                onNext: { player.next() }
+            )
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// 下滑收起（inline）的迷你播放器：只留封面 + 歌名 + 播放键，控件 36pt。
+    private var inlineContent: some View {
+        HStack(spacing: 8) {
             Button(action: showNowPlaying) {
                 trackSummary
             }
@@ -661,13 +720,9 @@ struct IOSMiniPlayerBar: View {
             .accessibilityIdentifier("mini-player-now-playing")
 
             playPauseButton
-
-            if !presentation.isInline {
-                nextButton
-            }
         }
-        .padding(.horizontal, presentation.isInline ? 8 : 12)
-        .padding(.vertical, presentation.isInline ? 3 : 6)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
         .frame(maxWidth: .infinity)
     }
 
@@ -684,52 +739,68 @@ struct IOSMiniPlayerBar: View {
         .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
     }
 
-    private var nextButton: some View {
-        Button {
-            player.next()
-        } label: {
-            Image(systemName: "forward.fill")
-                .font(.title3.weight(.semibold))
-                .frame(width: 36, height: 36)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("下一首")
-    }
-
     private var trackSummary: some View {
-        HStack(spacing: presentation.isInline ? 8 : 10) {
+        HStack(alignment: .top, spacing: 8) {
             CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(128))
                 .frame(width: artworkSize, height: artworkSize)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
                 .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: metadataSpacing) {
                 titleLabel
 
                 if !presentation.isInline {
                     Text(player.currentTrack?.artistNames ?? "")
-                        .font(.caption)
+                        .font(artistFont)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .contentShape(Rectangle())
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// MeloX 同款：inline（下滑收起）时只保留封面 + 歌名 + 播放键，不截断、不渐隐。
+    /// 收起后字号不缩小；标题超过 15 个字时只把尾部渐隐掉，
+    /// 而不是先把整行字压小。
     private var titleLabel: some View {
-        Text(player.currentTrack?.name ?? "")
-            .font(.subheadline.weight(.semibold))
+        let name = player.currentTrack?.name ?? ""
+        return Text(name)
+            .font(titleFont)
             .foregroundStyle(.primary)
             .lineLimit(1)
+            .mask {
+                if presentation.isInline, name.count > 15 {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: 0.68),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                } else {
+                    Rectangle().fill(.black)
+                }
+            }
     }
 
     private var artworkSize: CGFloat {
-        presentation.isInline ? 30 : 40
+        presentation.isInline ? 30 : 32
+    }
+
+    private var titleFont: Font {
+        .system(size: 13, weight: .semibold)
+    }
+
+    private var artistFont: Font {
+        .system(size: 10)
+    }
+
+    private var metadataSpacing: CGFloat {
+        presentation.isInline ? 2 : 3
     }
 
     private var nowPlayingAccessibilityLabel: String {
