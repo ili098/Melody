@@ -144,17 +144,9 @@ struct DestinationView: View {
             case .radarPlaylist(let id):
                 PlaylistDetailView(playlistID: id, recommendationContext: .radar)
             case .album(let id):
-                if id < 0 {
-                    AppleMusicAlbumView(albumID: String(-id))
-                } else {
-                    AlbumDetailView(albumID: id)
-                }
+                AlbumDetailView(albumID: id)
             case .artist(let id):
-                if id < 0 {
-                    AppleMusicArtistView(artistID: String(-id))
-                } else {
-                    ArtistDetailView(artistID: id)
-                }
+                ArtistDetailView(artistID: id)
             case .daily:
                 DailySongsView()
             case .toplists:
