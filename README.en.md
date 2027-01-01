@@ -40,7 +40,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 ## Lyrics
 
-**Lyrics matching**　Line-level lyrics are automatically replaced with word-timed lyrics from QQ Music, Kugou, AMLL TTML or Apple Music, with translations filled in when missing. Note: Apple Music lyrics are a plugin extension and are not provided by this project.
+**Lyrics matching**　Line-level lyrics are automatically replaced with word-timed lyrics from QQ Music, Kugou, AMLL TTML or Apple Music, with translations filled in when missing. Note: Apple Music lyrics work through a third-party plugin. This project does not provide the plugin; it only keeps the entry point and the code that runs it.
 
 **Metal lyrics and playback controls**　Lyrics rendering and playback controls come from [MelismaKit](https://github.com/kmgcc/melismakit): word-timed sync with translation on the same screen, tap a line to seek. In immersive lyrics mode, five seconds without a touch hides the controls and lets the lyrics fill the screen; tap to bring them back.
 
