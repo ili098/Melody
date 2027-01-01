@@ -256,7 +256,7 @@ final class PlayerService: ObservableObject {
     /// The code the service answered with when it gave no URL, named only
     /// when the song itself shows no reason it can't be played.
     private var lastRefusalCode: Int?
-    private static let resolveLog = Logger(subsystem: "sb.moe.kumone", category: "playback")
+    private static let resolveLog = Logger(subsystem: "well.melody", category: "playback")
     private var attemptedUnblockSources: Set<AudioSourceID> = []
     private var currentUnblockSourceID: AudioSourceID?
     private var lxScriptForCurrentItem: String?

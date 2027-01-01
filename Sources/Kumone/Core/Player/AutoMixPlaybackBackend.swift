@@ -176,7 +176,7 @@ final class AutoMixPlaybackBackend {
         var lyricTiming: TransitionPlanner.PlanContext.LyricTiming?
     }
 
-    private static let log = Logger(subsystem: "sb.moe.kumone", category: "automix")
+    private static let log = Logger(subsystem: "well.melody", category: "automix")
 
     weak var host: AutoMixPlaybackHost?
     var settingsProvider: () -> Settings = { Settings.current }

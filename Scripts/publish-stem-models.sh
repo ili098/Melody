@@ -2,7 +2,7 @@
 # Publish the two separation checkpoints as assets of the `stem-models-v1`
 # GitHub release — the route the app itself downloads from.
 #
-# Kumone still does not *distribute* weights inside its own LGPL-3.0-only
+# Melody still does not *distribute* weights inside its own AGPL-3.0-only
 # build: this is a release of two MIT-licensed, upstream-derived files that the
 # app pulls on demand, with the same hardcoded SHA-256 checked on arrival that
 # `Sources/StemKit/Weights/ModelStore.swift` has always pinned. What the release
@@ -36,7 +36,7 @@ VOCALS_BYTES=67402202
 FOUR_STEM_SHA="bc21feafc525b7431d9ad1006c4030b6ea953d0af05b0b5da4ba961eb41da141"
 FOUR_STEM_BYTES=263558304
 
-NOTES="Stem separation checkpoints for Kumone's AutoMix 增强过渡.
+NOTES="Stem separation checkpoints for Melody's AutoMix.
 
 - mel_roformer_vocals.safetensors — Mel-Band RoFormer vocals v1 (ZFTurbo, MIT), fp16 safetensors, 67,402,202 B
   sha256 $VOCALS_SHA
@@ -44,7 +44,7 @@ NOTES="Stem separation checkpoints for Kumone's AutoMix 增强过渡.
   sha256 $FOUR_STEM_SHA
 
 Both digests are hardcoded in the app; a file that does not match is deleted rather than used.
-Weights are MIT and belong to their upstream authors; Kumone itself is LGPL-3.0-only."
+Weights are MIT and belong to their upstream authors; Melody is distributed under AGPL-3.0-only overall (see NOTICE)."
 
 command -v gh >/dev/null || { echo "gh not found — install the GitHub CLI" >&2; exit 1; }
 

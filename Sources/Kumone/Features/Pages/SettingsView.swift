@@ -369,7 +369,7 @@ struct SettingsView: View {
 
             Section {
                 VStack(spacing: 2) {
-                    Text("Kumone")
+                    Text("Melody")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Text(appVersionAndBuild)
@@ -447,9 +447,9 @@ struct SettingsView: View {
 
     private var appVersionAccessibilityLabel: String {
         if let build = appBuild, !build.isEmpty {
-            return "Kumone, version \(appVersion), build \(build)"
+            return "Melody, version \(appVersion), build \(build)"
         }
-        return "Kumone, version \(appVersion)"
+        return "Melody, version \(appVersion)"
     }
 
     private static func artworkOffsetLabel(_ value: Double) -> String {

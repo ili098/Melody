@@ -546,7 +546,7 @@ final class DownloadManager: ObservableObject {
     func exportFiles(trackIDs: [Int]) async -> [URL] {
         guard let scope = accountScope, !trackIDs.isEmpty else { return [] }
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("KumoneExport-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("MelodyExport-\(UUID().uuidString)", isDirectory: true)
         guard (try? FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true)) != nil else { return [] }
         var urls: [URL] = []
@@ -1096,7 +1096,7 @@ final class DownloadManager: ObservableObject {
             let value = DownloadNetworkState(connected: path.status == .satisfied, expensive: path.isExpensive, constrained: path.isConstrained)
             Task { @MainActor in self?.setNetwork(value) }
         }
-        monitor.start(queue: DispatchQueue(label: "sb.moe.kumone.download-network"))
+        monitor.start(queue: DispatchQueue(label: "well.melody.download-network"))
         self.monitor = monitor
     }
 

@@ -821,7 +821,7 @@ final class SettingsManager: ObservableObject {
 }
 
 enum AppleTTMLCardStore {
-    private static let service = "sb.moe.kumone.apple-ttml"
+    private static let service = "well.melody.apple-ttml"
     private static let account = "card"
 
     private static var baseQuery: [String: Any] {

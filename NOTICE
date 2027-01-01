@@ -1,0 +1,24 @@
+Melody
+Copyright (C) 2026 Well
+
+Melody is an unofficial fork of Kumone (https://github.com/missuo/kumone),
+modified by Well. It is not affiliated with NetEase Cloud Music.
+
+License stack
+=============
+
+- Kumone (the upstream project this fork is based on) is licensed under
+  LGPL-3.0-only. See LICENSE (LGPL-3.0) and COPYING (GPL-3.0).
+- The vendored lyrics component in Vendor/melismakit-ios (MelismaKit,
+  derived from AMLL) is licensed under AGPL-3.0-only. Its LICENSE and
+  NOTICE are preserved in that directory.
+- Because the distributed app combines the above, Melody as a whole is
+  distributed under AGPL-3.0-only. When you distribute a build, the
+  corresponding source of that exact version must be available under the
+  same terms.
+- Sparkle (MIT) and mlx-swift (MIT) are used as dependencies;
+  swift-numerics is Apache-2.0 with the Runtime Library Exception.
+- StemKit model code is MIT (see the per-file headers in Sources/StemKit).
+  Model weights are not distributed with this repository or its releases;
+  the app carries only a download manifest with hashes and fetches weights
+  on first use.

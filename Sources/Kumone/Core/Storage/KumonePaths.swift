@@ -16,7 +16,7 @@ enum KumonePaths {
         if isOfflineUITest { return applicationSupport.appendingPathComponent("images", isDirectory: true) }
         #endif
         return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("sb.moe.kumone/images", isDirectory: true)
+            .appendingPathComponent("well.melody/images", isDirectory: true)
     }
 
     static var isOfflineUITest: Bool {
@@ -30,7 +30,7 @@ enum KumonePaths {
 
     static var networkCache: URL {
         if isOfflineUITest { return applicationSupport.appendingPathComponent("network-cache") }
-        let identifier = Bundle.main.bundleIdentifier ?? "sb.moe.kumone"
+        let identifier = Bundle.main.bundleIdentifier ?? "well.melody"
         return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(identifier, isDirectory: true)
     }

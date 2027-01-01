@@ -195,7 +195,7 @@ enum ExportTagger {
 
         if !metadata.title.isEmpty || !metadata.artist.isEmpty || metadata.lyrics?.isEmpty == false {
             var comment = Data()
-            let vendor = Data("Kumone".utf8)
+            let vendor = Data("Melody".utf8)
             comment.append(littleEndian(UInt32(vendor.count)))
             comment.append(vendor)
             var fields: [String] = []

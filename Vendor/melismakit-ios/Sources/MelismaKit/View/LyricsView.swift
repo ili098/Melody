@@ -1468,7 +1468,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                 #if os(macOS)
                 let pillFrame = groupBounds.insetBy(dx: 8, dy: 1)
                 #elseif os(iOS)
-                // Kumone: 12pt 16pt
+                // Melody: the tap highlight pill extends 12pt further on each side than upstream.
                 let pillX = max(2.0, pad - 28.0)
                 let pillFrame = CGRect(
                     x: pillX,

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Kumone with SwiftPM and wraps the product into a .app bundle.
+# Builds Melody with SwiftPM and wraps the product into a .app bundle.
 # Usage: Scripts/build-app.sh [debug|release]
 # Set SIGN_IDENTITY when building for Developer ID distribution. The archived
 # framework keeps that identity; signing only the outer app cannot change it.
@@ -10,8 +10,11 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT"
 
 CONF="${1:-debug}"
-APP_NAME="Kumone"
-BUNDLE_ID="sb.moe.kumone"
+APP_NAME="Melody"
+# Internal SwiftPM executable product name; kept as-is so the module and
+# target layout do not change with the display name.
+PRODUCT_NAME="Kumone"
+BUNDLE_ID="well.melody"
 # Version resolution: environment > version.env > defaults.
 ENV_MARKETING_VERSION="${MARKETING_VERSION:-}"
 ENV_BUILD_NUMBER="${BUILD_NUMBER:-}"
@@ -61,7 +64,7 @@ build_slice() { # [triple] — prints nothing; sets SLICE_BIN_PATH
   local triple_flags=()
   [ -n "${1:-}" ] && triple_flags=(--triple "$1")
   swift build -c "$CONF" ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
-    ${triple_flags[@]+"${triple_flags[@]}"} --product "$APP_NAME"
+    ${triple_flags[@]+"${triple_flags[@]}"} --product "$PRODUCT_NAME"
   SLICE_BIN_PATH="$(swift build -c "$CONF" ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
     ${triple_flags[@]+"${triple_flags[@]}"} --show-bin-path)"
 }
@@ -76,7 +79,7 @@ if [ -n "${ARCHES:-}" ]; then
   mkdir -p "$SLICE_DIR"
   for arch in $ARCHES; do
     build_slice "$arch-apple-macosx"
-    cp "$SLICE_BIN_PATH/$APP_NAME" "$SLICE_DIR/$APP_NAME-$arch"
+    cp "$SLICE_BIN_PATH/$PRODUCT_NAME" "$SLICE_DIR/$APP_NAME-$arch"
     if [ "$(lipo -archs "$SLICE_DIR/$APP_NAME-$arch")" != "$arch" ]; then
       echo "error: the $arch slice holds $(lipo -archs "$SLICE_DIR/$APP_NAME-$arch")" >&2
       exit 1
@@ -89,7 +92,7 @@ if [ -n "${ARCHES:-}" ]; then
 else
   build_slice ""
   BIN_PATH="$SLICE_BIN_PATH"
-  SLICE_BINARIES+=("$BIN_PATH/$APP_NAME")
+  SLICE_BINARIES+=("$BIN_PATH/$PRODUCT_NAME")
 fi
 
 rm -rf "$BUILD_DIR"
@@ -255,7 +258,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
-    <key>NSHumanReadableCopyright</key><string>© 2026 MOE AI LLC</string>
+    <key>NSHumanReadableCopyright</key><string>© 2026 Well</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppTransportSecurity</key>

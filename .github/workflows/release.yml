@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 env:
-  APP_NAME: Kumone
+  APP_NAME: Melody
   SPARKLE_VERSION: "2.9.5"
   SIGN_IDENTITY: "Developer ID Application: MOE AI LLC (NCFNX3LJ83)"
 
@@ -91,8 +91,8 @@ jobs:
       - name: Preserve crash symbols
         uses: actions/upload-artifact@v4
         with:
-          name: Kumone-${{ env.VERSION }}-dSYM
-          path: .build/app/Kumone.app.dSYM
+          name: Melody-${{ env.VERSION }}-dSYM
+          path: .build/app/Melody.app.dSYM
           if-no-files-found: error
 
       - name: Codesign (Developer ID, hardened runtime)

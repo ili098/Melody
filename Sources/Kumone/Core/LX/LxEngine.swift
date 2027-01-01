@@ -14,7 +14,7 @@ final class LxEngine {
                          _ log: String, _ updateURL: String?) -> Void)?
 
     private let context: JSContext
-    private let stateQueue = DispatchQueue(label: "kumone.lx.engine", qos: .userInitiated)
+    private let stateQueue = DispatchQueue(label: "well.melody.lx.engine", qos: .userInitiated)
     private let scriptKey = UUID().uuidString
 
     private var sources: [String: LxSourceInfo] = [:]

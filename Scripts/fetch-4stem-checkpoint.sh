@@ -2,7 +2,7 @@
 # Fetch and convert the BS-RoFormer four-stem checkpoint StemKit's 4-lane
 # separator wants (drums / bass / other / vocals).
 #
-# Kumone ships a manifest, never weights: the binary carries an upstream URL and
+# Melody ships a manifest, never weights: the binary carries an upstream URL and
 # a hardcoded SHA-256, and the file is pulled from its original host on first
 # use (see Sources/StemKit/Weights/ModelStore.swift). The vocals checkpoint is
 # safetensors and `ModelStore` fetches it by itself. This one is not — upstream
@@ -17,7 +17,7 @@
 # Default models-dir: ~/Library/Application Support/Kumone/Models
 #
 # Licence: the checkpoint is MIT, from
-# ZFTurbo/Music-Source-Separation-Training. Kumone itself is LGPL-3.0-only and
+# ZFTurbo/Music-Source-Separation-Training. Melody is distributed under AGPL-3.0-only overall (see NOTICE) and
 # the weights are not part of it — they are downloaded, not distributed.
 
 set -euo pipefail

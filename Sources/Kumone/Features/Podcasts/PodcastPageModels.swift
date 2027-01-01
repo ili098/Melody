@@ -8,7 +8,7 @@ import Foundation
 // - `PodcastText`: the copy both platforms show.
 
 extension Notification.Name {
-    static let podcastSubscriptionsChanged = Notification.Name("Kumone.podcastSubscriptionsChanged")
+    static let podcastSubscriptionsChanged = Notification.Name("Melody.podcastSubscriptionsChanged")
 }
 
 /// `subscribedLimit`) above the recommended and popular podcasts.

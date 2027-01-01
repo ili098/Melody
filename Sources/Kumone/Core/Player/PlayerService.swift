@@ -313,7 +313,7 @@ final class PlayerService: ObservableObject {
     /// Why the last playback URL request failed, when it failed in transit
     /// or the service refused it, rather than answering with no URL.
     private var lastResolveFailure: String?
-    private static let resolveLog = Logger(subsystem: "sb.moe.kumone", category: "playback")
+    private static let resolveLog = Logger(subsystem: "well.melody", category: "playback")
     private var scrobbled = false
     private var startScrobbled = false
 

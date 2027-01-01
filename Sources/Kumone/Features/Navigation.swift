@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension Notification.Name {
-    static let showDownloadedMusic = Notification.Name("Kumone.showDownloadedMusic")
+    static let showDownloadedMusic = Notification.Name("Melody.showDownloadedMusic")
 }
 
 private struct OpenLoginKey: EnvironmentKey {

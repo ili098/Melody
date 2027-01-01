@@ -610,7 +610,7 @@ final class PlaybackEngine: @unchecked Sendable {
     // MARK: - Init
 
     init() {
-        let queue = DispatchQueue(label: "app.kumone.playback-engine")
+        let queue = DispatchQueue(label: "well.melody.playback-engine")
         self.queue = queue
         handoff = EngineQueueHandoff(queue: queue)
         var continuation: AsyncStream<PlaybackEngineEvent>.Continuation!
@@ -1928,7 +1928,7 @@ final class PlaybackEngine: @unchecked Sendable {
         private let lock = NSLock()
         private let file: AVAudioFile
         private let done: @Sendable () -> Void
-        private let writerQueue = DispatchQueue(label: "app.kumone.chain-writer",
+        private let writerQueue = DispatchQueue(label: "well.melody.chain-writer",
                                                 qos: .utility)
         private var ledger: TapWriteLedger
         private var scratch: AVAudioPCMBuffer?
@@ -2352,7 +2352,7 @@ final class PlaybackEngine: @unchecked Sendable {
         private var state = State()
         /// The one place the `AVAudioFile` is written, and the only thread
         /// that touches `scratch`. Utility: nothing is waiting on a capture.
-        private let writerQueue = DispatchQueue(label: "app.kumone.tap-writer",
+        private let writerQueue = DispatchQueue(label: "well.melody.tap-writer",
                                                 qos: .utility)
         /// Reused interleaved staging buffer, so the writer never allocates
         /// and `AVAudioFile` never has to build a converter (see `write`).
@@ -2497,7 +2497,7 @@ final class PlaybackEngine: @unchecked Sendable {
     /// the one thing it must never share a thread with is either a tap block
     /// or a writer queue that still has buffers coming. Utility, because
     /// nothing is waiting: the answer is a journal line.
-    static let tapAnalysisQueue = DispatchQueue(label: "app.kumone.tap-analysis",
+    static let tapAnalysisQueue = DispatchQueue(label: "well.melody.tap-analysis",
                                                 qos: .utility)
 
     /// File settings for a capture, from the node's format.
@@ -2749,7 +2749,7 @@ final class PlaybackEngine: @unchecked Sendable {
     /// source file, plus a few million multiply-accumulates. Utility QoS
     /// because nothing is waiting for it — the answer is a journal line and a
     /// panel row, both of which can arrive a second late.
-    private let seamOffsetQueue = DispatchQueue(label: "app.kumone.seam-offset",
+    private let seamOffsetQueue = DispatchQueue(label: "well.melody.seam-offset",
                                                 qos: .utility)
 
     /// The file a deck's audio can be correlated against, if it has one.

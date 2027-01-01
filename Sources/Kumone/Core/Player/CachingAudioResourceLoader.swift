@@ -238,10 +238,10 @@ final class CachingAudioResourceLoader: NSObject {
         self.assetURL = assetURL
 
         let delegateQueue = OperationQueue()
-        delegateQueue.name = "sb.moe.kumone.CachingAudioResourceLoader"
+        delegateQueue.name = "well.melody.CachingAudioResourceLoader"
         delegateQueue.maxConcurrentOperationCount = 1
         self.delegateQueue = delegateQueue
-        resourceLoaderQueue = DispatchQueue(label: "sb.moe.kumone.CachingAudioResourceLoader.Asset")
+        resourceLoaderQueue = DispatchQueue(label: "well.melody.CachingAudioResourceLoader.Asset")
 
         super.init()
 

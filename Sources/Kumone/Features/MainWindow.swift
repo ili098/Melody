@@ -157,7 +157,7 @@ struct MainWindow: View {
                     // toggle, so it overflows the sidebar and covers the
                     // page title (#188). A Spacer toolbar item is the
                     // system flexible space.
-                    ToolbarItem(id: "kumone.flexibleSpace") {
+                    ToolbarItem(id: "melody.flexibleSpace") {
                         Spacer()
                     }
                 }

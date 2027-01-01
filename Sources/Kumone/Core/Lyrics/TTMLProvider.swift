@@ -25,7 +25,7 @@ enum TTMLProvider {
 
     private static let base = "https://api.amll.dev/v1/lyrics/"
     private static let timeout: TimeInterval = 8
-    private static let userAgent = "Kumone/2.0.0 (iOS)"
+    private static let userAgent = "Melody/2.0.0 (iOS)"
 
 
     static func upgrade(track: Track, baseline: ParsedLyrics?) async -> Upgrade? {

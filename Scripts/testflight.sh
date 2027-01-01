@@ -19,7 +19,7 @@
 #                    App Store Connect API key, used for automatic provisioning
 #                    and for --upload. Without it Xcode's signed-in account is used.
 #
-# Output lands in .build/testflight/: Kumone.xcarchive and, unless uploading,
+# Output lands in .build/testflight/: Melody.xcarchive and, unless uploading,
 # export/KumoneIOS.ipa for Transporter or the Organizer.
 
 set -euo pipefail
@@ -63,7 +63,7 @@ elif [ "$UPLOAD" -eq 1 ]; then
 fi
 
 OUT=".build/testflight"
-ARCHIVE="$OUT/Kumone.xcarchive"
+ARCHIVE="$OUT/Melody.xcarchive"
 EXPORT="$OUT/export"
 rm -rf "$OUT"; mkdir -p "$OUT"
 
@@ -73,7 +73,7 @@ else
   Scripts/configure-ios.sh
 fi
 
-echo "==> Archiving Kumone iOS $VERSION ($BUILD), TestFlight configuration, team $TEAM_ID, CarPlay $([ "$CARPLAY" -eq 1 ] && echo on || echo off)"
+echo "==> Archiving Melody iOS $VERSION ($BUILD), TestFlight configuration, team $TEAM_ID, CarPlay $([ "$CARPLAY" -eq 1 ] && echo on || echo off)"
 xcodebuild archive \
   -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
   -configuration TestFlight -destination 'generic/platform=iOS' \
@@ -108,7 +108,7 @@ xcodebuild -exportArchive \
   | tail -20
 
 if [ "$UPLOAD" -eq 1 ]; then
-  echo "✅ Uploaded Kumone iOS $VERSION ($BUILD) to App Store Connect; it appears in TestFlight after processing."
+  echo "✅ Uploaded Melody iOS $VERSION ($BUILD) to App Store Connect; it appears in TestFlight after processing."
 else
   echo "✅ Archive: $ARCHIVE"
   echo "✅ IPA:     $EXPORT/KumoneIOS.ipa  (upload with Transporter, or rerun with --upload)"

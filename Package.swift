@@ -72,7 +72,10 @@ let package = Package(
         // Revisit the pin only alongside a fresh metallib fetch (and its pinned
         // sha256) and a stem separation run in a release build of the app.
         .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.30.6"),
-        //
+        // MelismaKit (AGPL-3.0-only) is vendored locally (upstream 1.3.0);
+        // because of it, Melody as a whole is distributed under AGPL-3.0-only
+        // (see NOTICE). Appearance differences are configured host-side via
+        // LyricsConfiguration.
         .package(path: "Vendor/melismakit-ios"),
     ],
     targets: [
