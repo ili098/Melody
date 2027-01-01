@@ -300,7 +300,7 @@ struct SettingsView: View {
                     HStack {
                         Text("歌词匹配")
                         Spacer()
-                        Text(settings.smartLyricMatching ? "智能匹配" : "仅网易云")
+                        Text(settings.smartLyricMatching ? "智能匹配" : "仅\(LyricPlatform(rawValue: settings.lyricSourceOrder.first ?? "")?.title ?? "网易云音乐")")
                             .foregroundStyle(.secondary)
                     }
                 }

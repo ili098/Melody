@@ -41,6 +41,11 @@ actor LyricResolver {
         #endif
 
         guard options.enabled else {
+            // Smart matching off: take lyrics from the first platform only.
+            if let first = options.platforms.first, first != .netease,
+               let matched = await match(first, track: track) {
+                return wrap(matched, track: track)
+            }
             if let legacy = await LyricProviders.netease(track: track) {
                 return wrap(legacy, track: track)
             }

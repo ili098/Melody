@@ -14,8 +14,7 @@ struct LyricMatchingSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if settings.smartLyricMatching {
-                Section {
+            Section {
                     ForEach(settings.lyricSourceOrder, id: \.self) { raw in
                         if let platform = LyricPlatform(rawValue: raw) {
                             platformRow(platform)
@@ -28,10 +27,11 @@ struct LyricMatchingSettingsView: View {
                     }
                 } header: {
                     Text("平台顺序")
-                } footer: {
-                    Text("长按拖动排序，越靠上越先用。")
-                }
+            } footer: {
+                Text("长按拖动排序，越靠上越先用。关闭智能匹配后，只用第一个平台取歌词。")
+            }
 
+            if settings.smartLyricMatching {
                 Section {
                     Toggle("优先逐字歌词", isOn: $settings.preferVerbatimLyrics)
                 Text("有逐字歌词就先用逐字的。")
