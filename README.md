@@ -77,6 +77,27 @@ Quality from standard to Hi-Res, with shuffle, repeat and up-next queue. Grayed-
 
 **Bottom bar**　Choose which tabs the bottom bar shows and keep only what you need; tab labels can be turned off for an icon-only bar, and a bottom edge blur fades content softly as it scrolls underneath.
 
+## Features
+
+- Daily recommendations, personal roaming, heartbeat mode and radar playlists
+- Recommended and categorized playlists, charts, new albums and artists
+- Search across all, songs, artists, albums and playlists
+- Liked songs, playlists, saved albums, followed artists, recent plays and cloud drive
+- QR-code login kept locally, iCloud sync for settings and playback handoff
+
+- LX custom sources with automatic switching and update checks
+- Quality from standard to Hi-Res, grayed-out track unblocking and song cache
+- Next-track preload, autoplay on launch and sound-effect presets
+- AutoMix smart mixing, automatic transitions, loudness compensation, mixing rules and settings
+
+- Lyrics matching, merged platform translations and an Apple TTML lyrics entry
+- Metal word-timed lyrics with translation, Japanese romaji and kanji readings
+- Immersive full-screen lyrics and tap-to-seek
+- Animated artwork, flowing-light background, beat vignette and artwork-gradient background
+- Immersive and vinyl player modes, landscape player styles
+- Main-window ambient color, dark / light themes and a VIP badge toggle
+- Customizable bottom bar, optional tab labels and bottom edge blur
+
 ## Differences from upstream
 
 - Lyrics matching (including merged platform translations) and LX custom sources added
