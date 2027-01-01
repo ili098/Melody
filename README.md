@@ -65,7 +65,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
   <a href="docs/showcase/artwork-3.mp4"><img src="docs/showcase/artwork-3.gif" width="240" alt="动态封面效果三"></a>
 </p>
 
-<p align="center">动态封面效果</p>
+<p align="center">动态封面效果（需登录网易云）</p>
 
 <details>
 <summary>音质与灰色歌曲</summary>

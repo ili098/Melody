@@ -65,7 +65,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
   <a href="docs/showcase/artwork-3.mp4"><img src="docs/showcase/artwork-3.gif" width="240" alt="Animated artwork demo 3"></a>
 </p>
 
-<p align="center">Animated artwork in action</p>
+<p align="center">Animated artwork in action (NetEase login required)</p>
 
 <details>
 <summary>Quality and grayed-out tracks</summary>
