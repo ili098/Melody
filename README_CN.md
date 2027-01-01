@@ -26,7 +26,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 - **歌词匹配** — 多平台逐字歌词匹配（网易云 / QQ / 酷狗 / Apple TTML），含合并平台翻译：胜出歌词没有翻译时，自动从其他平台补齐
 - **LX 自定义音源** — 常驻 LX 音源引擎，脚本文件导入；有导入音源时优先走 LX，播不了再回落官方取链，支持自动换源与音源更新检查
-- **Metal 歌词** — iOS 歌词渲染使用 [MelismaKit](https://github.com/kmgcc/melismakit) 的 Metal 组件，旧版歌词组件已删除
+- **MelismaKit 歌词与播放控件** — 引入 [MelismaKit](https://github.com/kmgcc/melismakit) 的 Metal 歌词与播放控件，旧版歌词组件已删除
 - **AutoMix** — 混音规则与混音设置
 - **搜索界面** — 重新做的搜索页样式与交互
 - **播放器样式** — 原版五个播放器样式精简为一个
@@ -70,7 +70,7 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 ## 特别鸣谢
 
 - [missuo/kumone](https://github.com/missuo/kumone)（LGPL-3.0-only）— 上游项目
-- [MelismaKit](https://github.com/kmgcc/melismakit)（AGPL-3.0-only，源自 AMLL）— iOS Metal 歌词组件，LICENSE 与 NOTICE 原样保留在 `Vendor/melismakit-ios/`
+- [MelismaKit](https://github.com/kmgcc/melismakit)（AGPL-3.0-only，源自 AMLL）— Metal 歌词与播放控件，LICENSE 与 NOTICE 原样保留在 `Vendor/melismakit-ios/`
 - [MeloX](https://github.com/youshen2/MeloX)（GPL-3.0）— 流动光影背景
 
 ## 许可证

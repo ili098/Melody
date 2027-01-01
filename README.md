@@ -26,7 +26,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 - **Lyrics matching** — multi-platform word-synced lyrics matching (NetEase / QQ / Kugou / Apple TTML), including merged platform translation
 - **LX custom sources** — resident LX source engine with script-file import; imported sources are tried first, falling back to the official stream, with automatic source switching and update checks
-- **Metal lyrics** — iOS lyrics rendering uses the [MelismaKit](https://github.com/kmgcc/melismakit) Metal component; the legacy lyrics component has been removed
+- **MelismaKit lyrics and playback controls** — the [MelismaKit](https://github.com/kmgcc/melismakit) Metal lyrics and playback controls are integrated; the legacy lyrics component has been removed
 - **AutoMix** — mixing rules and mix settings
 - **Search UI** — redesigned search page layout and interactions
 - **Player style** — the original five player styles are reduced to one
@@ -70,7 +70,7 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 ## Credits
 
 - [missuo/kumone](https://github.com/missuo/kumone) (LGPL-3.0-only) — the upstream project
-- [MelismaKit](https://github.com/kmgcc/melismakit) (AGPL-3.0-only, derived from AMLL) — iOS Metal lyrics component; its LICENSE and NOTICE are preserved in `Vendor/melismakit-ios/`
+- [MelismaKit](https://github.com/kmgcc/melismakit) (AGPL-3.0-only, derived from AMLL) — Metal lyrics and playback controls; its LICENSE and NOTICE are preserved in `Vendor/melismakit-ios/`
 - [MeloX](https://github.com/youshen2/MeloX) (GPL-3.0) — flowing-light background
 
 ## License
