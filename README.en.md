@@ -23,7 +23,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 </div>
 
-> Melody is an unofficial open-source project, not affiliated with NetEase Cloud Music or its affiliates. Updates are irregular, and APIs and features may break as the service changes.
+> Melody is an unofficial open-source project, not affiliated with NetEase Cloud Music or its affiliates. APIs and features may break as the service changes.
 
 ## Screenshots
 
@@ -133,7 +133,7 @@ Check for updates in Settings to get the new build, then reinstall with the same
 
 ## Feedback
 
-Report issues on [GitHub Issues](https://github.com/ili098/Melody/issues) with your device model, iOS version, Melody version and steps to reproduce. Updates are irregular; please do not rush releases.
+Report issues on [GitHub Issues](https://github.com/ili098/Melody/issues) with your device model, iOS version, Melody version and steps to reproduce.
 
 ## Build from source
 

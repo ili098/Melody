@@ -23,7 +23,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 </div>
 
-> Melody 是非官方开源项目，与网易云音乐及其关联公司不存在隶属、合作或授权关系。项目随缘更新，接口和功能可能随网易云音乐服务变化而失效。
+> Melody 是非官方开源项目，与网易云音乐及其关联公司不存在隶属、合作或授权关系。接口和功能可能随网易云音乐服务变化而失效。
 
 ## 应用截图
 
@@ -133,7 +133,7 @@ https://github.com/ili098/Melody/releases/latest/download/altstore.json
 
 ## 问题反馈
 
-在 [GitHub Issues](https://github.com/ili098/Melody/issues) 反馈，请提供设备型号、系统版本、Melody 版本和复现步骤。随缘更新，不保证维护节奏，请勿催更。
+在 [GitHub Issues](https://github.com/ili098/Melody/issues) 反馈，请提供设备型号、系统版本、Melody 版本和复现步骤。
 
 ## 从源码构建
 
