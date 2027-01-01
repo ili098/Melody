@@ -146,7 +146,7 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 ## Notes
 
-- iOS only; no macOS build
+- Currently only the iOS version has been modified
 - NetEase Cloud Music only for now; other platforms may be considered later
 
 ## Credits
