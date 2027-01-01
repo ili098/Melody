@@ -48,11 +48,6 @@ enum LyricPlatform: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// Apple Music 歌词服务端默认地址。导入音源文件时会读取同一个地址。
-enum AppleMusicEndpoint {
-    static let defaultAPIOrigin = "https://source.shiqianjiang.cn"
-}
-
 /// 当前上屏歌词的出处，用于歌词页角标和播放信息。
 struct LyricOrigin: Equatable {
     let platform: LyricPlatform?

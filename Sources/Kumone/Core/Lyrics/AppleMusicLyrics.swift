@@ -169,8 +169,7 @@ enum AppleMusicLyrics {
     }
 
     private static func endpoint(_ path: String, apiOrigin: String) -> URL? {
-        let base = apiOrigin.isEmpty ? AppleMusicEndpoint.defaultAPIOrigin : apiOrigin
-        guard let baseURL = URL(string: base) else { return nil }
+        guard !apiOrigin.isEmpty, let baseURL = URL(string: apiOrigin) else { return nil }
         return URL(string: path, relativeTo: baseURL)?.absoluteURL
     }
 
@@ -332,8 +331,7 @@ struct AppleMusicSourceConfig {
         let manifest = firstMatch(#"exports\.manifest\s*=\s*\{([\s\S]*?)\n\};"#, in: raw) ?? raw
         let name = firstMatch(#"\bname\s*:\s*"([^"]+)""#, in: manifest) ?? "Apple Music"
         let version = firstMatch(#"\bversion\s*:\s*"([^"]+)""#, in: manifest) ?? ""
-        let origin = firstMatch(#"apiOrigin\s*\|\|\s*"([^"]+)""#, in: raw)
-            ?? AppleMusicEndpoint.defaultAPIOrigin
+        guard let origin = firstMatch(#"apiOrigin\s*\|\|\s*"([^"]+)""#, in: raw) else { return nil }
         guard let url = URL(string: origin),
               let scheme = url.scheme,
               scheme == "https" || scheme == "http" else { return nil }

@@ -457,9 +457,7 @@ final class SettingsManager: ObservableObject {
             amllTTML: onlineTTMLLyrics,
             mergeTranslation: mergeAppleTTMLTranslation,
             appleCard: appleTTMLCard,
-            appleAPIOrigin: appleTTMLAPIOrigin.isEmpty
-                ? AppleMusicEndpoint.defaultAPIOrigin
-                : appleTTMLAPIOrigin)
+            appleAPIOrigin: appleTTMLAPIOrigin)
     }
 
     // MARK: - 歌词页外观
