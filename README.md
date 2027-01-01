@@ -25,8 +25,8 @@ Built with SwiftUI · No third-party server
 
 ## About this project
 
-**Melody** is an unofficial fork of [missuo/kumone](https://github.com/missuo/kumone),
-modified by **Well**. The upstream Kumone feature set and design are kept;
+**Melody** is an unofficial fork of [missuo/kumone](https://github.com/missuo/kumone).
+The upstream Kumone feature set and design are kept;
 the changes below are what this fork adds or adjusts.
 
 ### Changes in this fork

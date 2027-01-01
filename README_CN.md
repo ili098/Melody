@@ -25,8 +25,8 @@ SwiftUI 编写 · 无第三方服务器
 
 ## 关于本项目
 
-**Melody** 是基于 [missuo/kumone](https://github.com/missuo/kumone) 的非官方 fork，
-由 **Well** 修改。原项目 Kumone（雲の音）的功能与设计保留在此，下列改动为本 fork 新增或调整。
+**Melody** 是基于 [missuo/kumone](https://github.com/missuo/kumone) 的非官方 fork。
+原项目 Kumone（雲の音）的功能与设计保留在此，下列改动为本 fork 新增或调整。
 
 ### 本 fork 的改动
 
