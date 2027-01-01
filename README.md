@@ -71,6 +71,7 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 - [missuo/kumone](https://github.com/missuo/kumone) (LGPL-3.0-only) — the upstream project
 - [MelismaKit](https://github.com/kmgcc/melismakit) (AGPL-3.0-only, derived from AMLL) — iOS Metal lyrics component; its LICENSE and NOTICE are preserved in `Vendor/melismakit-ios/`
+- [MeloX](https://github.com/youshen2/MeloX) (GPL-3.0) — flowing-light background
 
 ## License
 

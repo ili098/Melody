@@ -71,6 +71,7 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 - [missuo/kumone](https://github.com/missuo/kumone)（LGPL-3.0-only）— 上游项目
 - [MelismaKit](https://github.com/kmgcc/melismakit)（AGPL-3.0-only，源自 AMLL）— iOS Metal 歌词组件，LICENSE 与 NOTICE 原样保留在 `Vendor/melismakit-ios/`
+- [MeloX](https://github.com/youshen2/MeloX)（GPL-3.0）— 流动光影背景
 
 ## 许可证
 
