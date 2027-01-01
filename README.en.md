@@ -57,7 +57,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 **AutoMix**　Added by this fork with reference to upstream Kumone, including mixing rules and mix settings for beat-matched transitions.
 
-**Immersive player**　Adapted from the upstream player interface, with an artwork-tinted background, large artwork and large synced lyrics, with a flowing-light background and beat vignette ported from MeloX. Animated artwork plays along with the music; one player style, kept simple.
+**Immersive player**　Adapted from the upstream player interface, with an artwork-tinted background, large artwork and large synced lyrics, with a flowing-light background and beat vignette ported from MeloX. Animated artwork (NetEase login required) plays along with the music; one player style, kept simple.
 
 <p align="center">
   <a href="docs/showcase/artwork-1.mp4"><img src="docs/showcase/artwork-1.gif" width="240" alt="Animated artwork demo 1"></a>

@@ -57,7 +57,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 **AutoMix 智能混音**　参考上游 Kumone 自行加入，含混音规则与混音设置，歌曲衔接自动对拍淡化。
 
-**沉浸播放页**　根据上游播放器界面修改而来，封面取色背景、大封面与大字同步歌词，流动光影背景与重拍暗角移植自 MeloX。支持动态封面，播放时封面动起来；播放器样式只保留一个。
+**沉浸播放页**　根据上游播放器界面修改而来，封面取色背景、大封面与大字同步歌词，流动光影背景与重拍暗角移植自 MeloX。支持动态封面（需登录网易云），播放时封面动起来；播放器样式只保留一个。
 
 <p align="center">
   <a href="docs/showcase/artwork-1.mp4"><img src="docs/showcase/artwork-1.gif" width="240" alt="动态封面效果一"></a>
