@@ -61,6 +61,9 @@ struct StorageSpaceView: View {
 
             Section {
                 usageRow("歌曲缓存", icon: "music.note", category: .musicCache)
+                #if os(iOS)
+                Toggle("播放缓存", isOn: $settings.enableAudioCache)
+                #endif
                 // 播放链路不再参与歌曲缓存（读也不读），这里只保留清理入口，
                 // 用于冲掉历史版本遗留的缓存文件。
                 Button(role: .destructive) { Task { await model.clear(.musicCache) } } label: {
