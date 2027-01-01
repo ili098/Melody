@@ -27,7 +27,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 - **Lyrics matching** — multi-platform word-synced lyrics matching (NetEase / QQ / Kugou / Apple TTML), including merged platform translation
 - **LX custom sources** — resident LX source engine with script-file import; imported sources are tried first, falling back to the official stream, with automatic source switching and update checks
 - **MelismaKit lyrics and playback controls** — the [MelismaKit](https://github.com/kmgcc/melismakit) Metal lyrics and playback controls are integrated; the legacy lyrics component has been removed
-- **AutoMix** — mixing rules and mix settings
+- **AutoMix** — smart mixing comes from upstream Kumone, with added mixing rules and mix settings
 - **Search UI** — redesigned search page layout and interactions
 - **Player style** — the original five player styles are reduced to one
 - Downloaded-songs entries and the fluid artwork background option are temporarily hidden (code kept, restorable)
