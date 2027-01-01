@@ -71,10 +71,6 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 - [missuo/kumone](https://github.com/missuo/kumone)（LGPL-3.0-only）— 上游项目
 - [MelismaKit](https://github.com/kmgcc/melismakit)（AGPL-3.0-only，源自 AMLL）— iOS Metal 歌词组件，LICENSE 与 NOTICE 原样保留在 `Vendor/melismakit-ios/`
-- [YesPlayMusic](https://github.com/qier222/YesPlayMusic)（MIT，© qier222）— 功能设计参考
-- [kaset](https://github.com/sozercan/kaset)（MIT，© sozercan）— UI 设计系统参考
-- 开源灰色歌曲解锁服务项目（LGPL-3.0-only）— 音源匹配策略参考
-- [LyricsX](https://github.com/ddddxxx/LyricsX)（MPL-2.0，© ddddxxx）— 歌词窗口设计参考
 
 ## 许可证
 

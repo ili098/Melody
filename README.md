@@ -71,10 +71,6 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 - [missuo/kumone](https://github.com/missuo/kumone) (LGPL-3.0-only) — the upstream project
 - [MelismaKit](https://github.com/kmgcc/melismakit) (AGPL-3.0-only, derived from AMLL) — iOS Metal lyrics component; its LICENSE and NOTICE are preserved in `Vendor/melismakit-ios/`
-- [YesPlayMusic](https://github.com/qier222/YesPlayMusic) (MIT, © qier222) — feature design reference
-- [kaset](https://github.com/sozercan/kaset) (MIT, © sozercan) — UI design system reference
-- The open-source gray-track unblock server project (LGPL-3.0-only) — source matching reference
-- [LyricsX](https://github.com/ddddxxx/LyricsX) (MPL-2.0, © ddddxxx) — lyrics window design reference
 
 ## License
 
