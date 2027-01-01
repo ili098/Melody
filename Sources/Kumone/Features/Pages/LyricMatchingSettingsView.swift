@@ -9,6 +9,9 @@ struct LyricMatchingSettingsView: View {
         Form {
             Section {
                 Toggle("智能匹配歌词", isOn: $settings.smartLyricMatching)
+                Text("自动把整行歌词换成逐字歌词。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             if settings.smartLyricMatching {
@@ -25,16 +28,24 @@ struct LyricMatchingSettingsView: View {
                     }
                 } header: {
                     Text("平台顺序")
+                } footer: {
+                    Text("长按拖动排序，越靠上越先用。")
                 }
 
                 Section {
                     Toggle("优先逐字歌词", isOn: $settings.preferVerbatimLyrics)
+                Text("有逐字歌词就先用逐字的。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
             }
 
             #if os(iOS)
             Section {
                 Toggle("允许请求 Apple Music TTML 歌词", isOn: $settings.appleTTMLLyrics)
+                Text("插件扩展，本项目不提供，需自备插件和卡密。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             } header: {
                 Text("Apple Music")
             }
@@ -81,15 +92,24 @@ struct LyricMatchingSettingsView: View {
 
             Section {
                 Toggle("在线 TTML 歌词", isOn: $settings.onlineTTMLLyrics)
+                Text("优先用 AMLL TTML 逐字歌词。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section {
                 Toggle("合并平台翻译", isOn: $settings.mergeAppleTTMLTranslation)
+                Text("没有翻译时，自动从其他平台补上。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             #endif
 
             Section {
                 Toggle("显示歌词来源", isOn: $settings.showsLyricSource)
+                Text("在歌词页显示歌词来自哪个平台。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
