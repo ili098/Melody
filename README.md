@@ -26,7 +26,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 **Lyrics matching**　When NetEase only has line-level lyrics, Melody searches QQ Music and Kugou for the same track, verifies the version, and swaps in word-timed lyrics. Apple TTML lyrics are also supported. If the winning lyrics have no translation, one is merged in from another platform automatically.
 
-**Metal lyrics and playback controls**　Lyrics rendering and playback controls come from [MelismaKit](https://github.com/kmgcc/melismakit): word-timed sync with translation on the same screen, tap a line to seek.
+**Metal lyrics and playback controls**　Lyrics rendering and playback controls come from [MelismaKit](https://github.com/kmgcc/melismakit): word-timed sync with translation on the same screen, tap a line to seek. In immersive lyrics mode, five seconds without a touch hides the controls and lets the lyrics fill the screen; tap to bring them back.
 
 <p align="center">
   <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.gif" width="320" alt="Word-timed lyrics in action, tap for the recording"></a>

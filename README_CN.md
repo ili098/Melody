@@ -26,7 +26,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 **歌词匹配**　网易云只有整行歌词时，自动去 QQ 音乐、酷狗搜同一首，校验版本后再替换为逐字歌词；也支持 Apple TTML 歌词。胜出歌词没有翻译时，自动从其他平台补齐合并。
 
-**Metal 歌词与播放控件**　歌词渲染与播放控件来自 [MelismaKit](https://github.com/kmgcc/melismakit)，逐字同步、翻译同屏，点击歌词跳转到对应位置。
+**Metal 歌词与播放控件**　歌词渲染与播放控件来自 [MelismaKit](https://github.com/kmgcc/melismakit)，逐字同步、翻译同屏，点击歌词跳转到对应位置。沉浸歌词模式下停留 5 秒无操作，控制栏自动隐藏，歌词铺满全屏；轻点屏幕即可唤回。
 
 <p align="center">
   <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.gif" width="320" alt="逐字歌词效果，点击播放录屏"></a>
