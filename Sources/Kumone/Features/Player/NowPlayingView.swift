@@ -775,7 +775,10 @@ struct NowPlayingView: View {
     private func immersiveCompactLayout(size: CGSize) -> some View {
         let horizontalPadding: CGFloat = 32
         let contentWidth = max(size.width - horizontalPadding * 2, 0)
-        let artworkDimension = min(contentWidth, size.height * 0.40, 330)
+        // Scale with the screen so large and small iPhones keep the same
+        // proportions as the reference device (393x852, 330pt artwork).
+        let artworkDimension = min(contentWidth, size.height * 0.387)
+        let artworkTopOffset = -22 * size.height / 852
         let showsExpandedArtwork = !showLyricsOnMobile && !showQueueOnMobile
 
         return VStack(spacing: 0) {
@@ -792,7 +795,7 @@ struct NowPlayingView: View {
 
             ZStack {
                 immersiveArtworkContent(artworkDimension: artworkDimension)
-                    .offset(y: -20)
+                    .offset(y: artworkTopOffset)
                     .padding(.bottom, immersiveChromeHeight)
                     .opacity(showsExpandedArtwork ? 1 : 0)
                     .allowsHitTesting(showsExpandedArtwork)
