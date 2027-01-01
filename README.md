@@ -58,12 +58,15 @@ Quality from standard to Hi-Res, with shuffle, repeat and up-next queue. Grayed-
 
 **Library**　Liked songs, playlists, saved albums, followed artists, recent plays and cloud drive. QR-code login, kept locally.
 
+**Bottom bar**　Choose which tabs the bottom bar shows and keep only what you need; tab labels can be turned off for an icon-only bar, and a bottom edge blur fades content softly as it scrolls underneath.
+
 ## Differences from upstream
 
 - Lyrics matching (including merged platform translations) and LX custom sources added
 - MelismaKit Metal lyrics and playback controls integrated; legacy lyrics component removed
 - AutoMix mixing rules and mix settings added
 - Search UI redesigned; five player styles reduced to one
+- Customizable bottom bar, optional tab labels and bottom edge blur
 - Downloaded / download entries and the fluid artwork background option are temporarily hidden (code retained)
 
 ## Install
