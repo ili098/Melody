@@ -157,7 +157,7 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 ## Credits
 
-- [missuo/kumone](https://github.com/missuo/kumone) (LGPL-3.0-only) — the upstream project; smart mixing comes from upstream
+- [missuo/kumone](https://github.com/missuo/kumone) (LGPL-3.0-only) — the upstream project; the basic interface, playback and smart mixing come from upstream
 - [MelismaKit](https://github.com/kmgcc/melismakit) (AGPL-3.0-only, derived from AMLL) — Metal lyrics and playback controls
 - [MeloX](https://github.com/youshen2/MeloX) (GPL-3.0) — flowing-light background
 - [LX Music](https://github.com/lyswhut/lx-music-mobile) (Apache-2.0) — LX custom-source specification and script environment
