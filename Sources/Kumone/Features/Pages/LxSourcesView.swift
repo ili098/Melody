@@ -26,20 +26,6 @@ struct LxSourcesView: View {
     @State private var isCheckMode = false
     /// 手动检查发现的更新弹窗：挂在音源页上，保证盖在设置 sheet 之上
     @ObservedObject private var updateCenter = LxUpdateCenter.shared
-    #if os(iOS)
-    // EditMode 在 macOS 上不可用；macOS 的 List 行本来就能直接拖动，
-    // 只有 iOS 需要显式进入编辑模式才出现拖动把手。
-    @State private var editMode: EditMode = .inactive
-    #endif
-
-    /// iOS：是否处于拖动排序模式。macOS 始终可以直接拖。
-    private var isSorting: Bool {
-        #if os(iOS)
-        return editMode == .active
-        #else
-        return false
-        #endif
-    }
 
     var body: some View {
         List {
@@ -56,7 +42,6 @@ struct LxSourcesView: View {
         }
         #if os(iOS)
         .listStyle(.insetGrouped)
-        .environment(\.editMode, $editMode)
         #else
         .listStyle(.inset)
         #endif
@@ -78,21 +63,12 @@ struct LxSourcesView: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if !store.scripts.isEmpty {
-                    Button(isCheckMode ? "退出" : "更新") {
+                    Button(isCheckMode ? "退出" : "检查更新") {
                         withAnimation(AppAnimation.standard) {
                             isCheckMode.toggle()
                         }
                         if isCheckMode {
                             showToast("点各行右侧的「更新」按钮检查更新")
-                        }
-                    }
-                    Button(isSorting ? "完成" : "排序") {
-                        withAnimation(AppAnimation.standard) {
-                            editMode = isSorting ? .inactive : .active
-                        }
-                        // 排序与检查互斥：进排序先退出检查模式
-                        if editMode != .inactive {
-                            isCheckMode = false
                         }
                     }
                 }
@@ -116,11 +92,6 @@ struct LxSourcesView: View {
             Text("粘贴音源脚本的下载链接（.js 直链）")
         }
         .onAppear { store.load() }
-        #if os(iOS)
-        .onChange(of: store.scripts.count) { count in
-            if count == 0 { editMode = .inactive }
-        }
-        #endif
     }
 
     // MARK: - 当前播放
@@ -243,7 +214,7 @@ struct LxSourcesView: View {
 
     private var sortHint: String {
         #if os(iOS)
-        return isSorting ? "拖右侧把手调顺序" : "点右上角「排序」可拖动"
+        return "长按拖动排序"
         #else
         return "直接拖动一行排序"
         #endif
@@ -317,7 +288,7 @@ struct LxSourcesView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(checkingScripts.contains(script.id))
-            } else if !isSorting {
+            } else {
                 Toggle("", isOn: Binding(
                     get: { script.enabled },
                     set: { value in
@@ -330,6 +301,20 @@ struct LxSourcesView: View {
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
+        // 长按拖动排序：拖起一行放到目标行上松手即换位，不再进排序模式。
+        .draggable(script.id)
+        .dropDestination(for: String.self) { items, _ in
+            guard let draggedID = items.first,
+                  draggedID != script.id,
+                  let source = store.scripts.firstIndex(where: { $0.id == draggedID }),
+                  let target = store.scripts.firstIndex(where: { $0.id == script.id })
+            else { return false }
+            withAnimation(AppAnimation.standard) {
+                store.move(from: IndexSet(integer: source),
+                           to: target > source ? target + 1 : target)
+            }
+            return true
+        } isTargeted: { _ in }
         #if os(iOS)
         // iOS 上完全不放 contextMenu：长按是拖动排序的入口。停用只走
         // 行上的开关，右滑删除。
