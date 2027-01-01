@@ -29,7 +29,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 **Metal lyrics and playback controls**　Lyrics rendering and playback controls come from [MelismaKit](https://github.com/kmgcc/melismakit): word-timed sync with translation on the same screen, tap a line to seek.
 
 <p align="center">
-  <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.gif" width="320" alt="Word-timed lyrics in action, tap for the recording with sound"></a>
+  <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.gif" width="320" alt="Word-timed lyrics in action, tap for the recording"></a>
 </p>
 
 <p align="center">Word-timed lyrics in action; tap the GIF for the recording with sound</p>
@@ -55,7 +55,7 @@ Apple Music lyrics are an optional entry under Settings → Lyrics Matching and 
   <a href="docs/showcase/artwork-3.mp4"><img src="docs/showcase/artwork-3.gif" width="240" alt="Animated artwork demo 3"></a>
 </p>
 
-<p align="center">Animated artwork in action; tap a GIF for the recording with sound</p>
+<p align="center">Animated artwork in action; tap a GIF for the recording</p>
 
 <details>
 <summary>Quality and grayed-out tracks</summary>
