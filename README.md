@@ -45,10 +45,10 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 **Metal 歌词与播放控件**　歌词渲染与播放控件来自 [MelismaKit](https://github.com/kmgcc/melismakit)，逐字同步、翻译同屏，点击歌词跳转到对应位置。沉浸歌词模式下停留 5 秒无操作，控制栏自动隐藏，歌词铺满全屏；轻点屏幕即可唤回。
 
 <p align="center">
-  <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.gif" width="320" alt="逐字歌词效果，点击播放录屏"></a>
+  <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.gif" width="320" alt="逐字歌词效果"></a>
 </p>
 
-<p align="center">逐字歌词效果，点击动图播放录屏</p>
+<p align="center">逐字歌词效果</p>
 
 <details>
 <summary>Apple Music 歌词入口</summary>
@@ -71,7 +71,7 @@ Apple Music 歌词为可选入口，在「设置 → 歌词匹配」中开启，
   <a href="docs/showcase/artwork-3.mp4"><img src="docs/showcase/artwork-3.gif" width="240" alt="动态封面效果三"></a>
 </p>
 
-<p align="center">动态封面效果，点击动图播放录屏</p>
+<p align="center">动态封面效果</p>
 
 <details>
 <summary>音质与灰色歌曲</summary>
