@@ -43,7 +43,7 @@ struct LyricMatchingSettingsView: View {
             #if os(iOS)
             Section {
                 Toggle("允许请求 Apple Music TTML 歌词", isOn: $settings.appleTTMLLyrics)
-                Text("通过第三方插件扩展，本项目不提供插件，仅保留入口和运行代码，需自备插件和卡密。")
+                Text("插件扩展，本项目不提供，需自备插件和卡密。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } header: {
