@@ -12,15 +12,18 @@
 
 **第三方网易云音乐 iOS 播放器，加入歌词匹配与 LX 自定义音源**
 
+[![License](https://img.shields.io/github/license/ili098/Melody)](LICENSE)
+[![Download](https://img.shields.io/github/v/release/ili098/Melody)](https://github.com/ili098/Melody/releases)
+[![Stars](https://img.shields.io/github/stars/ili098/Melody)](https://github.com/ili098/Melody/stargazers)
 [![Platform](https://img.shields.io/badge/platform-iOS%2018%2B-blue?logo=apple)](#安装)
-[![Swift](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)](Package.swift)
-[![License](https://img.shields.io/badge/license-AGPL--3.0--only-orange)](LICENSE)
 
 [下载 IPA](https://github.com/ili098/Melody/releases/latest) · [问题反馈](https://github.com/ili098/Melody/issues) · [更新记录](https://github.com/ili098/Melody/releases)
 
 Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 </div>
+
+> Melody 是非官方开源项目，与网易云音乐及其关联公司不存在隶属、合作或授权关系。项目随缘更新，接口和功能可能随网易云音乐服务变化而失效。
 
 ## 歌词
 

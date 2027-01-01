@@ -12,15 +12,18 @@
 
 **A third-party NetEase Cloud Music player for iOS, with lyrics matching and LX custom sources**
 
+[![License](https://img.shields.io/github/license/ili098/Melody)](LICENSE)
+[![Download](https://img.shields.io/github/v/release/ili098/Melody)](https://github.com/ili098/Melody/releases)
+[![Stars](https://img.shields.io/github/stars/ili098/Melody)](https://github.com/ili098/Melody/stargazers)
 [![Platform](https://img.shields.io/badge/platform-iOS%2018%2B-blue?logo=apple)](#install)
-[![Swift](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)](Package.swift)
-[![License](https://img.shields.io/badge/license-AGPL--3.0--only-orange)](LICENSE)
 
 [Download IPA](https://github.com/ili098/Melody/releases/latest) · [Issues](https://github.com/ili098/Melody/issues) · [Releases](https://github.com/ili098/Melody/releases)
 
 Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 </div>
+
+> Melody is an unofficial open-source project, not affiliated with NetEase Cloud Music or its affiliates. Updates are irregular, and APIs and features may break as the service changes.
 
 ## Lyrics
 
