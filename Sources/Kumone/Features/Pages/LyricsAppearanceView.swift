@@ -19,7 +19,7 @@ struct LyricsAppearanceView: View {
                     LyricsPageCanvas(
                         fontSize: settings.lyricsFontSize,
                         fontWeight: settings.lyricsFontWeight,
-                        horizontalInset: settings.duetLeftInset,
+                        horizontalInset: SettingsManager.lyricsHorizontalInset,
                         showTranslation: settings.showLyricsTranslation,
                         lines: previewLines,
                         focus: previewFocus,
@@ -68,38 +68,6 @@ struct LyricsAppearanceView: View {
                 )
             }
 
-            Section {
-                slider(
-                    value: $settings.lyricsFocusPosition,
-                    range: SettingsManager.lyricsFocusPositionRange,
-                    step: 0.01,
-                    leading: "arrow.up",
-                    trailing: "arrow.down",
-                    readout: "距顶部 \(Int(settings.lyricsFocusPosition * 100))%"
-                )
-            } header: {
-                Text("播放歌词位置")
-            } footer: {
-                Text("正在唱的那一行落在屏幕多高；控制栏收起时会自动补偿，保持同一高度。只作用于竖屏，横屏保持原来的位置。")
-                    .font(.caption)
-            }
-
-            Section {
-                slider(
-                    value: $settings.duetLeftInset,
-                    range: SettingsManager.duetInsetRange,
-                    step: 1,
-                    leading: "text.alignleft",
-                    trailing: "arrow.left",
-                    readout: "左右 \(Int(settings.duetLeftInset)) pt"
-                )
-            } header: {
-                Text("歌词左右位置")
-            } footer: {
-                Text("控制歌词的左右内边距（普通歌词与对唱两列共用）。默认 5pt。")
-                    .font(.caption)
-            }
-
             if settings.nowPlayingMode == .immersive {
                 Section {
                     Toggle("控制栏自动隐藏", isOn: $settings.autoHideImmersiveControls)
@@ -114,8 +82,6 @@ struct LyricsAppearanceView: View {
                 Button("恢复默认") {
                     settings.lyricsFontSize = 32
                     settings.lyricsFontWeight = 0.8
-                    settings.duetLeftInset = 5
-                    settings.lyricsFocusPosition = 0.27
                 }
             }
         }
@@ -232,7 +198,7 @@ private struct LyricsFullPreview: View {
             LyricsPageCanvas(
                 fontSize: settings.lyricsFontSize,
                 fontWeight: settings.lyricsFontWeight,
-                horizontalInset: settings.duetLeftInset,
+                horizontalInset: SettingsManager.lyricsHorizontalInset,
                 showTranslation: settings.showLyricsTranslation,
                 lines: lines,
                 focus: focus,
@@ -330,23 +296,6 @@ private struct LyricsFullPreview: View {
                     value: $settings.lyricsFontWeight,
                     in: SettingsManager.lyricsFontWeightRange,
                     step: 0.05
-                )
-                .tint(.white)
-            }
-
-            VStack(spacing: 4) {
-                HStack {
-                    Text("左右位置")
-                    Spacer()
-                    Text("\(Int(settings.duetLeftInset)) pt")
-                        .foregroundStyle(.white.opacity(0.6))
-                        .monospacedDigit()
-                }
-                .font(.caption)
-                Slider(
-                    value: $settings.duetLeftInset,
-                    in: SettingsManager.duetInsetRange,
-                    step: 1
                 )
                 .tint(.white)
             }

@@ -170,10 +170,8 @@ final class SettingsManager: ObservableObject {
         static let showsLyricSource = "settings.showsLyricSource"
         static let lyricsFontSize = "settings.lyricsFontSize"
         static let lyricsFontWeight = "settings.lyricsFontWeight"
-        static let lyricsFocusPosition = "settings.lyricsFocusPosition"
         static let animatedArtwork = "settings.animatedArtwork"
         static let autoCheckLxUpdates = "settings.autoCheckLxUpdates"
-        static let duetLeftInset = "settings.lyricsDuetLeftInset"
         static let immersiveControlsOffset = "settings.immersiveControlsOffset"
         static let immersiveArtworkOffset = "settings.immersiveArtworkOffset"
         static let portraitLyricsOffset = "settings.portraitLyricsOffset"
@@ -448,8 +446,11 @@ final class SettingsManager: ObservableObject {
 
     static let lyricsFontSizeRange: ClosedRange<Double> = 16...44
     static let lyricsFontWeightRange: ClosedRange<Double> = 0...1
-    /// 对唱两列各自的边距（pt）。0 = 贴边，80 = 明显内收。
-    static let duetInsetRange: ClosedRange<Double> = 0...80
+    /// 正在播放的那一行落在屏幕多高的位置（比例，距顶部 27%）。
+    /// 固定值，不再提供调整；只作用于竖屏，横屏保持 44%。
+    static let lyricsFocusPosition: Double = 0.27
+    /// 歌词左右内边距（pt），普通歌词与对唱两列共用。固定值，不再提供调整。
+    static let lyricsHorizontalInset: Double = 5
     /// 沉浸页控制栏的上下位置，单位 pt。负值往上、正值往下，
     /// 0 = 默认贴底。只移动控制栏本身，不改变它的高度或字号。
     /// 上限 56：再往下最下面一排按钮就压到 Home Indicator 上了。
@@ -491,37 +492,6 @@ final class SettingsManager: ObservableObject {
     @Published var autoCheckLxUpdates: Bool {
         didSet {
             UserDefaults.standard.set(autoCheckLxUpdates, forKey: Keys.autoCheckLxUpdates)
-        }
-    }
-
-    /// 正在播放的歌词在整页里的垂直位置（0…1，从顶部算）。
-    static let lyricsFocusPositionRange: ClosedRange<Double> = 0.2...0.7
-
-    /// 正在播放的那一行落在屏幕多高的位置（比例）。只作用于沉浸竖屏
-    /// 的整页歌词；控制栏收起时会按高度比反算，保持同一绝对位置。
-    @Published var lyricsFocusPosition: Double {
-        didSet {
-            let clamped = min(max(lyricsFocusPosition, Self.lyricsFocusPositionRange.lowerBound),
-                              Self.lyricsFocusPositionRange.upperBound)
-            guard clamped == lyricsFocusPosition else {
-                lyricsFocusPosition = clamped
-                return
-            }
-            UserDefaults.standard.set(clamped, forKey: Keys.lyricsFocusPosition)
-        }
-    }
-
-    /// 歌词左右内边距（pt）：上游 v1.2 的 `horizontalPadding`，普通歌词与
-    /// 对唱两列共用。沿用旧键名，保留用户已存的偏好值。
-    @Published var duetLeftInset: Double {
-        didSet {
-            let clamped = min(max(duetLeftInset, Self.duetInsetRange.lowerBound),
-                              Self.duetInsetRange.upperBound)
-            guard clamped == duetLeftInset else {
-                duetLeftInset = clamped
-                return
-            }
-            UserDefaults.standard.set(clamped, forKey: Keys.duetLeftInset)
         }
     }
 
@@ -856,7 +826,6 @@ final class SettingsManager: ObservableObject {
             defaults.object(forKey: Keys.autoHideImmersiveControls) as? Bool ?? true
         showsChromeWakeHint =
             defaults.object(forKey: Keys.showsChromeWakeHint) as? Bool ?? true
-        lyricsFocusPosition = defaults.object(forKey: Keys.lyricsFocusPosition) as? Double ?? 0.27
         animatedArtwork =
             defaults.object(forKey: Keys.animatedArtwork) as? Bool ?? false
         autoCheckLxUpdates =
@@ -873,9 +842,11 @@ final class SettingsManager: ObservableObject {
         lyricSourceOrder = usesLegacyOrder ? newDefaultOrder : (savedOrder ?? newDefaultOrder)
         lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 32
         lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.8
-        duetLeftInset = defaults.object(forKey: Keys.duetLeftInset) as? Double ?? 5
         // Metal 旧版歌词已移除：清掉旧偏好，统一使用新版。
         defaults.removeObject(forKey: "settings.lyricsEngine")
+        // 歌词位置 / 左右位置调整已移除，固定 27% / 左右 5pt：清掉旧偏好。
+        defaults.removeObject(forKey: "settings.lyricsFocusPosition")
+        defaults.removeObject(forKey: "settings.lyricsDuetLeftInset")
         let savedOffset = defaults.object(forKey: Keys.immersiveControlsOffset) as? Double
         // 旧版默认 0（贴底、按钮悬空）。没有存过、或仍是旧默认值的，
         // 一律挪到新的默认位置；手动调过的保持不动。

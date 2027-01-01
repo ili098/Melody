@@ -314,7 +314,7 @@ struct SettingsView: View {
                     HStack {
                         Text("播放页功能")
                         Spacer()
-                        Text("\(Int(settings.lyricsFontSize)) pt · 左右 \(Int(settings.duetLeftInset))")
+                        Text("\(Int(settings.lyricsFontSize)) pt")
                             .foregroundStyle(.secondary)
                     }
                 }

@@ -216,9 +216,9 @@ final class MelismaLyricsModel: ObservableObject {
             // 上游 1.2 统一为单侧 horizontalPadding：普通歌词与对唱两列共用。
             // Stage 路径的 lyricsFrame 铺满全屏（不再是 32pt 内缩的内容区），
             // 把沉浸页原来左右各 32pt 的边距折算进内边距，既保持原来
-            // 32 + duetLeftInset 的视觉边距，又避免行首字形被 GPU 裁掉。
-            config.layout.horizontalPadding = settings.duetLeftInset + (stageView != nil ? 32 : 0)
-            let focus = horizontal ? 0.44 : settings.lyricsFocusPosition
+            // 32 + 左右内边距的视觉边距，又避免行首字形被 GPU 裁掉。
+            config.layout.horizontalPadding = SettingsManager.lyricsHorizontalInset + (stageView != nil ? 32 : 0)
+            let focus = horizontal ? 0.44 : SettingsManager.lyricsFocusPosition
             config.layout.focusPosition = focus
             if stageView != nil {
                 // Stage 路径没法再叠 SwiftUI mask：底部让开控制栏的高度用
