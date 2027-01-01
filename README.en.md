@@ -50,12 +50,6 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 <p align="center">Word-timed lyrics in action</p>
 
-<details>
-<summary>Apple Music lyrics entry</summary>
-
-Apple Music lyrics are a plugin extension under Settings → Lyrics Matching and require your own third-party plugin file and key. This project does not provide the plugin or any key.
-
-</details>
 
 ## Playback and sources
 

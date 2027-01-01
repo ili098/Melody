@@ -50,12 +50,6 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 <p align="center">逐字歌词效果</p>
 
-<details>
-<summary>Apple Music 歌词入口</summary>
-
-Apple Music 歌词为插件扩展，在「设置 → 歌词匹配」中开启，需自备第三方插件文件与卡密。本项目不提供插件，也不内置任何卡密。
-
-</details>
 
 ## 播放与音源
 
