@@ -60,27 +60,9 @@ struct StorageSpaceView: View {
             }
 
             Section {
-                usageRow("歌曲缓存", icon: "music.note", category: .musicCache)
                 #if os(iOS)
-                Toggle("播放缓存", isOn: $settings.enableAudioCache)
+                Toggle("歌曲缓存", isOn: $settings.enableAudioCache)
                 #endif
-                // 播放链路不再参与歌曲缓存（读也不读），这里只保留清理入口，
-                // 用于冲掉历史版本遗留的缓存文件。
-                Button(role: .destructive) { Task { await model.clear(.musicCache) } } label: {
-                    HStack {
-                        Text("清除歌曲缓存")
-                        if model.clearingCategory == .musicCache { Spacer(); ProgressView().controlSize(.small) }
-                    }
-                }
-                    .disabled(busy || (model.snapshot?[.musicCache] ?? 0) == 0)
-            } footer: {
-                Text("播放不再写入歌曲缓存；这里是历史版本遗留的条目，可手动清除。已下载的音乐不在此列。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            Section {
                 NavigationLink {
                     CachedMusicView()
                 } label: {
