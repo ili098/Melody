@@ -20,8 +20,14 @@ enum ReleaseChecker {
     static func latest() async throws -> Release {
         var request = URLRequest(url: URL(string: "https://api.github.com/repos/ili098/Melody/releases/latest")!)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("Melody", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 15
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode == 404 {
+            // No release published yet: report current version as latest
+            // instead of surfacing a decoding failure.
+            return Release(version: currentVersion, url: releasesPage, ipaURL: nil)
+        }
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tag = obj["tag_name"] as? String,
               let html = obj["html_url"] as? String, let url = URL(string: html)

@@ -9,9 +9,6 @@ struct LyricMatchingSettingsView: View {
         Form {
             Section {
                 Toggle("智能匹配歌词", isOn: $settings.smartLyricMatching)
-                Text("网易云只有整行歌词时，自动去 QQ 音乐、酷狗搜同一首，校验版本后再替换。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             if settings.smartLyricMatching {
@@ -28,24 +25,16 @@ struct LyricMatchingSettingsView: View {
                     }
                 } header: {
                     Text("平台顺序")
-                } footer: {
-                    Text("长按拖动调整，越靠上越先取词。")
                 }
 
                 Section {
                     Toggle("优先逐字歌词", isOn: $settings.preferVerbatimLyrics)
-                    Text("有逐字时间轴就优先用它，即使来自顺序更靠后的平台。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
 
             #if os(iOS)
             Section {
                 Toggle("允许请求 Apple Music TTML 歌词", isOn: $settings.appleTTMLLyrics)
-                Text("AMLL TTML 取不到时，再请求 Apple Music 的逐字/对唱 TTML；仍未命中才回落到平台匹配。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             } header: {
                 Text("Apple Music")
             }
@@ -71,9 +60,6 @@ struct LyricMatchingSettingsView: View {
                     }
 
                     if settings.appleTTMLSourceName.isEmpty {
-                        Text("先导入聆澜 Apple Music 音源文件（.js），再填写卡密。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     } else {
                         HStack(spacing: 10) {
                             SecureField("聆澜卡密", text: $cardDraft)
@@ -90,31 +76,20 @@ struct LyricMatchingSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                } footer: {
-                    Text("歌词通过聆澜服务端获取，卡密只保存在本机钥匙串；不填卡密时只尝试 Apple 公开目录歌词。")
                 }
             }
 
             Section {
                 Toggle("在线 TTML 歌词", isOn: $settings.onlineTTMLLyrics)
-                Text("开启后优先取 AMLL TTML 库的逐字/对唱歌词；取不到再走 Apple Music 和平台顺序。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             Section {
                 Toggle("合并平台翻译", isOn: $settings.mergeAppleTTMLTranslation)
-                Text("TTML 没有自带翻译时，从网易云 / QQ 音乐同曲的翻译行按时间对齐补进来，最多等 6 秒；取不到就只显示原文。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             #endif
 
             Section {
                 Toggle("显示歌词来源", isOn: $settings.showsLyricSource)
-                Text("在歌词页右上角和播放信息里显示当前歌词来自哪个平台。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
