@@ -193,7 +193,7 @@ struct SettingsView: View {
                 }
                 if settings.playerBackgroundStyle == .flowingLight {
                     Toggle("重拍暗角", isOn: $settings.showBeatVignette)
-                    Text("跟着重拍给流动光影加一层暗角脉冲，默认关闭。")
+                    Text("跟着节拍让背景四周变暗。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if settings.showBeatVignette {
@@ -202,7 +202,7 @@ struct SettingsView: View {
                                 Text(intensity.displayName).tag(intensity)
                             }
                         }
-                        Text("弱 / 中 / 强只改变暗角底子与脉冲幅度，中档为原来的效果。")
+                        Text("越强，四周越暗。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
