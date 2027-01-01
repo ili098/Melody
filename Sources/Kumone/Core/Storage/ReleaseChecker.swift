@@ -18,7 +18,20 @@ enum ReleaseChecker {
     }
 
     static func latest() async throws -> Release {
-        var request = URLRequest(url: URL(string: "https://api.github.com/repos/ili098/Melody/releases/latest")!)
+        if let release = try? await latestFromAPI() {
+            return release
+        }
+        if let release = try? await latestFromRedirect() {
+            return release
+        }
+        throw NSError(
+            domain: "ReleaseChecker", code: -1,
+            userInfo: [NSLocalizedDescriptionKey: String(localized: "检查更新失败，请检查网络后重试")])
+    }
+
+    private static func latestFromAPI() async throws -> Release {
+        var request = URLRequest(
+            url: URL(string: "https://api.github.com/repos/ili098/Melody/releases/latest")!)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Melody", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 15
@@ -37,6 +50,23 @@ enum ReleaseChecker {
         let ipaURL = (ipa?["browser_download_url"] as? String).flatMap(URL.init)
         return Release(version: tag.hasPrefix("v") ? String(tag.dropFirst()) : tag,
                        url: url, ipaURL: ipaURL)
+    }
+
+    /// Fallback when the GitHub API is unreachable or rate-limited:
+    /// github.com/.../releases/latest redirects to .../releases/tag/vX.Y.Z.
+    private static func latestFromRedirect() async throws -> Release {
+        var request = URLRequest(url: releasesPage)
+        request.setValue("Melody", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 15
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let finalURL = response.url,
+              let tag = finalURL.pathComponents.last,
+              tag.hasPrefix("v")
+        else { throw MusicAPIError.decoding("release") }
+        let version = String(tag.dropFirst())
+        let ipaURL = URL(
+            string: "https://github.com/ili098/Melody/releases/download/\(tag)/Melody-iOS-\(version).ipa")
+        return Release(version: version, url: finalURL, ipaURL: ipaURL)
     }
 
     /// True when `remote` is newer than `local` (numeric dotted compare).
