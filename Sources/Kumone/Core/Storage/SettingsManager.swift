@@ -53,21 +53,6 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
-/// 歌词组件版本：新版 Metal 渲染 / 旧版 CoreAnimation 渲染。
-public enum LyricsEngine: String, CaseIterable, Identifiable {
-    case modern
-    case legacy
-
-    public var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .modern: return String(localized: "Metal 新版")
-        case .legacy: return String(localized: "Metal 旧版本")
-        }
-    }
-}
-
 /// 流动光影背景上「重拍暗角」的程度。默认中档，对应加入档位之前的效果。
 public enum BeatVignetteIntensity: String, CaseIterable, Identifiable {
     case low
@@ -189,7 +174,6 @@ final class SettingsManager: ObservableObject {
         static let animatedArtwork = "settings.animatedArtwork"
         static let autoCheckLxUpdates = "settings.autoCheckLxUpdates"
         static let duetLeftInset = "settings.lyricsDuetLeftInset"
-        static let lyricsEngine = "settings.lyricsEngine"
         static let immersiveControlsOffset = "settings.immersiveControlsOffset"
         static let immersiveArtworkOffset = "settings.immersiveArtworkOffset"
         static let portraitLyricsOffset = "settings.portraitLyricsOffset"
@@ -541,11 +525,6 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 歌词组件版本：新版（Metal）/ 旧版（CoreAnimation）。切换后立即生效。
-    @Published var lyricsEngine: LyricsEngine {
-        didSet { UserDefaults.standard.set(lyricsEngine.rawValue, forKey: Keys.lyricsEngine) }
-    }
-
     /// 歌词字重，0 = 常规，1 = 最粗（映射到 CSS 权重 400…900）。
     @Published var lyricsFontWeight: Double {
         didSet {
@@ -890,7 +869,8 @@ final class SettingsManager: ObservableObject {
         lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 32
         lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.8
         duetLeftInset = defaults.object(forKey: Keys.duetLeftInset) as? Double ?? 5
-        lyricsEngine = defaults.string(forKey: Keys.lyricsEngine).flatMap(LyricsEngine.init) ?? .modern
+        // Metal 旧版歌词已移除：清掉旧偏好，统一使用新版。
+        defaults.removeObject(forKey: "settings.lyricsEngine")
         let savedOffset = defaults.object(forKey: Keys.immersiveControlsOffset) as? Double
         // 旧版默认 0（贴底、按钮悬空）。没有存过、或仍是旧默认值的，
         // 一律挪到新的默认位置；手动调过的保持不动。

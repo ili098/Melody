@@ -308,7 +308,6 @@ struct NowPlayingView: View {
         return isCompact
             && settings.playerBackgroundStyle == .fluidArtwork
             && settings.nowPlayingMode == .immersive
-            && settings.lyricsEngine != .legacy
         #else
         return false
         #endif
@@ -2258,8 +2257,6 @@ private struct IOSImmersiveLyricsColumn: View {
     // MelismaKit 的原生逐字歌词：解析、排版、弹簧滚动、模糊与扫光都由它负责，
     // 这里只把 kumone 已解析好的歌词映射过去（见 MelismaLyricsSurface.swift）。
     @StateObject private var melisma: MelismaLyricsModel
-    /// 旧版歌词组件（设置里「歌词组件」切到旧版时用）。
-    @StateObject private var legacy: MelismaLegacyModel
     private let horizontal: Bool
     var chromeHidden: Bool = false
     /// 这一列歌词是否在前台（切到封面/评论页时为 false）。
@@ -2286,9 +2283,6 @@ private struct IOSImmersiveLyricsColumn: View {
         // 本身没有隔离标注，这里显式声明。
         _melisma = StateObject(wrappedValue: MainActor.assumeIsolated {
             MelismaLyricsModel(horizontal: horizontal)
-        })
-        _legacy = StateObject(wrappedValue: MainActor.assumeIsolated {
-            MelismaLegacyModel(horizontal: horizontal)
         })
     }
 
@@ -2330,32 +2324,13 @@ private struct IOSImmersiveLyricsColumn: View {
             // 以前按 `if let lyrics` 装卸这个视图，新歌词到达那一刻视图才
             // 插入，`onAppear` 的 install 跑在布局完成之前，歌词装进去却
             // 看不见——退出播放页重进、布局就绪后才显示出来。
-            //
-            // 组件版本由设置里的「歌词组件」决定：新版 Metal / 旧版 CoreAnimation。
-            // 两个模型都常驻（各自 @StateObject），切换只是换挂哪个视图，
-            // 切回来时歌词立刻在，不用重新解析。
-            Group {
-                if settings.lyricsEngine == .legacy {
-                    MelismaLegacySurface(
-                        model: legacy,
-                        chromeHidden: chromeHidden,
-                        bottomOpaque: fade.opaque,
-                        bottomFadeEnd: fade.end,
-                        onUserScroll: onUserScroll, onLyricTap: onLyricTap,
-                        active: active)
-                        // 旧版歌词组件横向铺满屏幕，32pt 边距由歌词内边距承担，
-                        // 否则内容区左右边界会把行首字母裁一半。
-                        .padding(.horizontal, -32)
-                } else {
-                    MelismaLyricsSurface(
-                        model: melisma,
-                        chromeHidden: chromeHidden,
-                        bottomOpaque: fade.opaque,
-                        bottomFadeEnd: fade.end,
-                        onUserScroll: onUserScroll, onLyricTap: onLyricTap,
-                        active: active)
-                }
-            }
+            MelismaLyricsSurface(
+                model: melisma,
+                chromeHidden: chromeHidden,
+                bottomOpaque: fade.opaque,
+                bottomFadeEnd: fade.end,
+                onUserScroll: onUserScroll, onLyricTap: onLyricTap,
+                active: active)
                 .accessibilityIdentifier("syncedLyricsScroll")
                 .overlay(alignment: .topTrailing) {
                     LyricSourceBadge()
@@ -2374,13 +2349,8 @@ private struct IOSImmersiveLyricsColumn: View {
                 // 流体背景是 Metal 图层，SwiftUI 的 plusLighter 采样不到
                 // 它；那里的混色靠半透明流体露出底层封面渐变，所以这层
                 // 用 normal，避免叠色结果不可控。
-                // 旧版歌词组件（Metal 旧版本 / CoreAnimation 渲染）没法进
-                // MelismaStage 单画布，这里至少让它对流体背景也走 plusLighter，
-                // 能吃到多少背景色就混多少；新版引擎仍由 stage 在片元着色器
-                // 里和实时流体像素混色。
                 .blendMode(
                     settings.playerBackgroundStyle == .fluidArtwork
-                        && settings.lyricsEngine != .legacy
                         ? .normal : .plusLighter
                 )
 

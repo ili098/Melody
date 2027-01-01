@@ -78,8 +78,6 @@ let package = Package(
         // 本地 vendor 与上游 v1.2.0 保持同一份源码，不再叠加自定义补丁；
         // 外观差异全部由 Kumone 侧通过 LyricsConfiguration 配置。
         .package(path: "Vendor/melismakit-ios"),
-        // 旧版歌词组件（0.4.0，CoreAnimation 渲染），与新版并存，设置里实时切换。
-        .package(path: "Vendor/melismakit-legacy"),
     ],
     targets: [
         .target(
@@ -96,8 +94,6 @@ let package = Package(
                 .product(name: "MelismaControls", package: "melismakit-ios",
                          condition: .when(platforms: [.iOS])),
                 .product(name: "MelismaStage", package: "melismakit-ios",
-                         condition: .when(platforms: [.iOS])),
-                .product(name: "MelismaLegacyKit", package: "melismakit-legacy",
                          condition: .when(platforms: [.iOS])),
             ],
             path: "Sources/Kumone",

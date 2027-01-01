@@ -238,11 +238,6 @@ struct SettingsView: View {
                     Text(NowPlayingMode.vinyl.displayName).tag(NowPlayingMode.vinyl)
                     Text(NowPlayingMode.classic.displayName).tag(NowPlayingMode.classic)
                 }
-                Picker("歌词样式", selection: $settings.lyricsEngine) {
-                    ForEach(LyricsEngine.allCases) { engine in
-                        Text(engine.displayName).tag(engine)
-                    }
-                }
                 #else
                 // iPhone 只保留两种真正不同的播放页：黑胶（封面为主）与
                 // 沉浸（歌词/大封面）。经典和简洁跟黑胶共用大部分版面，
@@ -253,11 +248,6 @@ struct SettingsView: View {
                 )) {
                     Text(NowPlayingMode.vinyl.displayName).tag(NowPlayingMode.vinyl)
                     Text(NowPlayingMode.immersive.displayName).tag(NowPlayingMode.immersive)
-                }
-                Picker("歌词样式", selection: $settings.lyricsEngine) {
-                    ForEach(LyricsEngine.allCases) { engine in
-                        Text(engine.displayName).tag(engine)
-                    }
                 }
                 // 「大封面位置」与「底部按钮位置」两个滑杆已隐藏，
                 // 位置由默认值固定（大封面 16，底部按钮 12）。
