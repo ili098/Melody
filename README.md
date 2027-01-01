@@ -28,6 +28,12 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 **Metal lyrics and playback controls**　Lyrics rendering and playback controls come from [MelismaKit](https://github.com/kmgcc/melismakit): word-timed sync with translation on the same screen, tap a line to seek.
 
+<p align="center">
+  <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.jpg" width="320" alt="Word-timed lyrics demo, tap to play the recording"></a>
+</p>
+
+<p align="center">Tap the image to play the word-timed lyrics demo</p>
+
 <details>
 <summary>Apple Music lyrics entry</summary>
 

@@ -28,6 +28,12 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 **Metal 歌词与播放控件**　歌词渲染与播放控件来自 [MelismaKit](https://github.com/kmgcc/melismakit)，逐字同步、翻译同屏，点击歌词跳转到对应位置。
 
+<p align="center">
+  <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.jpg" width="320" alt="逐字歌词演示，点击播放录屏"></a>
+</p>
+
+<p align="center">点击图片播放逐字歌词演示</p>
+
 <details>
 <summary>Apple Music 歌词入口</summary>
 
