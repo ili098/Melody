@@ -29,7 +29,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 **Metal 歌词与播放控件**　歌词渲染与播放控件来自 [MelismaKit](https://github.com/kmgcc/melismakit)，逐字同步、翻译同屏，点击歌词跳转到对应位置。
 
 <p align="center">
-  <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.gif" width="320" alt="逐字歌词效果，点击播放带声音录屏"></a>
+  <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.gif" width="320" alt="逐字歌词效果，点击播放录屏"></a>
 </p>
 
 <p align="center">逐字歌词效果，点击动图播放录屏</p>

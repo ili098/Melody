@@ -32,7 +32,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
   <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.gif" width="320" alt="Word-timed lyrics in action, tap for the recording"></a>
 </p>
 
-<p align="center">Word-timed lyrics in action; tap the GIF for the recording with sound</p>
+<p align="center">Word-timed lyrics in action; tap the GIF for the recording</p>
 
 <details>
 <summary>Apple Music lyrics entry</summary>
