@@ -164,8 +164,6 @@ final class DownloadManager: ObservableObject {
     init(store: OfflineStore, metadata: OfflineMetadataStore, persistence: DownloadCatalogStore,
          transport: any DownloadTransport, accountScope: String?,
          resolver: @escaping Resolver = { track, level, scope in
-             // 和播放同一条音源链：非云盘先问 LX 脚本，拿不到地址才回官方。
-             // 会员歌的官方下载接口不给 URL，这一步是「下载要不要 VIP」的分界。
              if let lx = await LxDownloadResource.make(
                  track: track, level: level, accountScope: scope) {
                  return lx
@@ -544,12 +542,7 @@ final class DownloadManager: ObservableObject {
         await deleteLocalAudio(trackIDs: [trackID])
     }
 
-    /// 把已下载的音频复制到临时目录，按「歌手 - 歌名」命名，供分享面板
-    /// 导出（存到「文件」、发给别的 App 等）。
     ///
-    /// 文件本身跟音源无关：LX 下的和官方下的都走同一份离线库。复制而不是
-    /// 直接分享库里的文件，是因为离线库用内容哈希命名，导出时必须是能认
-    /// 出来的歌名；同一个文件同时被播放租约占用时也不会互相影响。
     func exportFiles(trackIDs: [Int]) async -> [URL] {
         guard let scope = accountScope, !trackIDs.isEmpty else { return [] }
         let directory = FileManager.default.temporaryDirectory
@@ -569,8 +562,6 @@ final class DownloadManager: ObservableObject {
                 .replacingOccurrences(of: ":", with: "_")
             let target = directory.appendingPathComponent("\(base).\(ext)")
             if (try? FileManager.default.copyItem(at: lease.url, to: target)) != nil {
-                // 导出的是「能直接给别的播放器用」的文件：歌名、歌手、专辑、
-                // 封面和已匹配的歌词（逐字优先）都写进标签。
                 urls.append(await ExportTagger.tag(target, track: track, scope: scope))
             }
             try? await OfflineStore.shared.release(lease)

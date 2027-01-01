@@ -59,14 +59,11 @@ struct PlaylistDetailView: View {
     }
 
     #if os(iOS)
-    /// 定位到当前播放的歌：这首歌确实在歌单里才滚动居中，
-    /// 否则提示（比如「我喜欢的音乐」里没有正在播的这首）。
     private func locateCurrentTrack(_ proxy: ScrollViewProxy) {
         guard let current = player.currentTrack else {
             ToastCenter.shared.show("当前没有正在播放的歌曲")
             return
         }
-        // 用未过滤的全量列表比对：搜索过滤中也能定位到这首歌。
         guard model.orderedTracks.contains(where: { $0.id == current.id }) else {
             ToastCenter.shared.show("未找到您收藏的歌曲")
             return

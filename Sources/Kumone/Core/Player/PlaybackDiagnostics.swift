@@ -1,26 +1,16 @@
 import Foundation
 
-/// 一次播放的「音源解析报告」。
 ///
-/// 记录这首歌最终走的哪条链路（官方 / 云盘 / LX 脚本）、实际拿到的音质、
-/// 文件大小、以及换源 / 降质的全过程。播放页的「播放信息」和 LX 音源页
-/// 的状态卡都读它。
 ///
-/// 全部在主线程读写：解析链路本身就在 `@MainActor` 上跑，量也很小。
 @MainActor
 final class PlaybackDiagnostics: ObservableObject {
     static let shared = PlaybackDiagnostics()
 
     enum Route {
-        /// 网易云官方接口。
         case official
-        /// 云盘（官方接口，用户自己上传的文件）。
         case cloud
-        /// LX 脚本。
         case lx
-        /// 本地缓存。
         case cache
-        /// 已下载到本机。
         case download
 
         var title: String {
@@ -34,13 +24,10 @@ final class PlaybackDiagnostics: ObservableObject {
         }
     }
 
-    /// 一次取流尝试。
     struct Attempt: Identifiable {
         let id = UUID()
-        /// nil 表示官方接口。
         let script: String?
         let quality: String
-        /// nil 表示成功。
         let error: String?
     }
 
@@ -54,9 +41,6 @@ final class PlaybackDiagnostics: ObservableObject {
         let durationMS: Int
         let startedAt: Date
         let requestedQuality: String
-        /// 解析阶段。`begin` 之后到 `resolved` / `failed` 之前，`route`
-        /// 还停在默认值 `.official`——界面照它写「官方音源」，就出现了
-        /// 「明明在用导入的音源，播放信息却显示官方」这种误报。
         var phase: Phase = .resolving
         enum Phase { case resolving, resolved, failed }
         var route: Route = .official
@@ -70,15 +54,9 @@ final class PlaybackDiagnostics: ObservableObject {
         var failure: String?
         var isTrial = false
         var probed = false
-        /// 解析链路自己给出的降档结论。LX 取流时就知道档位掉没掉，
-        /// 有它就不必靠 `servedQuality` 反推——官方接口经常不回 level，
-        /// 反推会得出「没降质」，用户却听得出差别。
         var explicitDegraded: Bool?
-        /// 非云盘歌曲本应走 LX，脚本全挂后才回退官方。这里存原因，
-        /// 免得界面只显示「官方音源」让人以为 LX 根本没有被调用。
         var fallbackReason: String?
 
-        /// 实际档位低于设置里的偏好。
         var degraded: Bool {
             if let explicitDegraded { return explicitDegraded }
             guard let served = Self.rank(servedQuality),
@@ -87,25 +65,20 @@ final class PlaybackDiagnostics: ObservableObject {
             return served < wanted
         }
 
-        /// 最终成功之前有过失败——换过脚本或降过档。
         var hadRetries: Bool {
             attempts.contains { $0.error != nil }
         }
 
-        /// 这次解析确实问过 LX 脚本（不论成败）。失败时 route 还停在默认的
-        /// `.official`，界面不能因此写「官方音源」——那会让人以为脚本压根没被调用。
         var attemptedLx: Bool {
             attempts.contains { $0.script != nil }
         }
 
-        /// 已经从别的脚本换过来的（成功项之前出现过不同脚本的失败）。
         var switchedSource: Bool {
             guard let okIndex = attempts.lastIndex(where: { $0.error == nil }) else { return false }
             let successScript = attempts[okIndex].script
             return attempts[..<okIndex].contains { $0.script != successScript }
         }
 
-        /// 把官方的 level 和 LX 的码率标识统一成一个可比较的档位。
         static func rank(_ quality: String?) -> Int? {
             switch quality?.lowercased() {
             case "standard", "128k": return 0
@@ -118,10 +91,7 @@ final class PlaybackDiagnostics: ObservableObject {
             }
         }
 
-        /// 官方接口有时只回码率不回 `level`。用 br 反推档位，
-        /// 免得界面一直写「未知音质」。
         ///
-        /// 官方 API 给的是 bps，探测算出的是 kbps，这里统一按量级兼容。
         static func qualityKey(fromBitrate br: Int?) -> String? {
             guard var br, br > 0 else { return nil }
             if br < 10_000 { br *= 1_000 }
@@ -141,7 +111,6 @@ final class PlaybackDiagnostics: ObservableObject {
 
     private init() {}
 
-    // MARK: - 写入
 
     func begin(track: Track, requestedQuality: AudioQuality) {
         probeTask?.cancel()
@@ -157,7 +126,6 @@ final class PlaybackDiagnostics: ObservableObject {
         )
     }
 
-    /// 记录一次尝试。`trackID` 不匹配当前报告时忽略（预取会走到这里）。
     func note(trackID: Int, script: String?, quality: String, error: String? = nil) {
         guard var current = report, current.trackID == trackID else { return }
         current.attempts.append(Attempt(script: script, quality: quality, error: error))
@@ -188,15 +156,11 @@ final class PlaybackDiagnostics: ObservableObject {
         current.phase = .resolved
         report = current
         announce(current)
-        // 接口已经给了大小就不再发请求；只缺格式也值得探一次，
-        // 但要在后台做，不能挡着播放。
         if let url, current.byteSize == nil || current.format == nil {
             probe(url, for: current.id)
         }
     }
 
-    /// 非云盘歌曲：LX 全部失败，转去官方兜底。原因要留住，
-    /// 否则「当前播放」只会说「官方音源」，看起来像压根没走脚本。
     func fallbackToOfficial(trackID: Int, reason: String?) {
         guard var current = report, current.trackID == trackID else { return }
         current.fallbackReason = reason ?? String(localized: "脚本没有返回播放地址")
@@ -210,7 +174,6 @@ final class PlaybackDiagnostics: ObservableObject {
         report = current
     }
 
-    /// 本地文件 / 缓存播放，没有 URL 可探测，直接按文件大小填。
     func localFile(trackID: Int, route: Route, quality: String?, size: Int?) {
         guard var current = report, current.trackID == trackID else { return }
         current.route = route
@@ -222,18 +185,14 @@ final class PlaybackDiagnostics: ObservableObject {
         report = current
     }
 
-    /// 手动重新探测一次（详情页的刷新按钮）。
     func reprobe() {
         guard let current = report, let url = lastURL else { return }
         probe(url, for: current.id)
     }
 
-    // MARK: - 提示
 
-    /// 已经提示过的报告，避免每次视图刷新都弹一次。
     private var announcedReportID: String?
 
-    /// 换源 / 降质要当场告诉用户，而不是等他点进「播放信息」才发现。
     private func announce(_ report: Report) {
         guard announcedReportID != report.id else { return }
         var notes: [String] = []
@@ -265,7 +224,6 @@ final class PlaybackDiagnostics: ObservableObject {
         }
     }
 
-    // MARK: - 大小探测
 
     private var lastURL: URL?
 
@@ -277,9 +235,6 @@ final class PlaybackDiagnostics: ObservableObject {
             guard !Task.isCancelled, let self else { return }
             guard var current = self.report, current.id == reportID else { return }
             if let size = info.size, size > 0 { current.byteSize = size }
-            // 容器格式以文件头为准。CDN 的 Content-Type 经常把 FLAC 写成
-            // audio/mpeg，只信 mime 会出现「实际音质 无损 · FLAC / 格式 MP3」
-            // 这种自相矛盾的报告。
             if let magic = info.magic {
                 current.format = magic
             } else if let mime = info.mime {
@@ -287,8 +242,6 @@ final class PlaybackDiagnostics: ObservableObject {
             } else if current.format == nil {
                 current.format = Self.formatName(mime: nil, url: url)
             }
-            // 文件头是 MP3/AAC 这类有损容器，档位却写着无损：以实际文件为准
-            // 把档位降回来，别让「无损」骗人。
             if let format = current.format,
                ["MP3", "AAC", "OGG", "OPUS"].contains(format),
                let served = current.servedQuality,
@@ -300,7 +253,6 @@ final class PlaybackDiagnostics: ObservableObject {
             if current.bitrate == nil, let size = current.byteSize, current.durationMS > 0 {
                 current.bitrate = Int(Double(size) * 8 / (Double(current.durationMS) / 1000) / 1000)
             }
-            // 接口没给档位时，用探测出的码率补一个，别一直写「未知音质」。
             if current.servedQuality == nil, let bitrate = current.bitrate,
                let key = Report.qualityKey(fromBitrate: bitrate) {
                 current.servedQuality = key
@@ -308,8 +260,6 @@ final class PlaybackDiagnostics: ObservableObject {
             current.probed = true
             self.report = current
         }
-        // 兜底：某些 CDN 既不回 HEAD 也不回 Range，URLSession 会一直挂着，
-        // 「探测中…」就永远不结束。到点直接收尾，界面显示「未知」。
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             guard let self, var current = self.report, current.id == reportID,
                   !current.probed else { return }
@@ -324,13 +274,10 @@ final class PlaybackDiagnostics: ObservableObject {
     private struct ProbeInfo {
         var size: Int?
         var mime: String?
-        /// 从文件头识别出的真实容器格式，优先于 Content-Type。
         var magic: String?
     }
 
     private static func fetchInfo(_ url: URL) async -> ProbeInfo {
-        // HEAD 和 Range 一起发：有的 CDN 对 HEAD 直接挂起等超时，串行做
-        // 最坏要等两个超时。并行之后最多一个超时的时间。
         async let headInfo = headProbe(url)
         async let rangeInfo = rangeProbe(url)
         let (head, range) = await (headInfo, rangeInfo)
@@ -345,7 +292,6 @@ final class PlaybackDiagnostics: ObservableObject {
         var info = ProbeInfo()
         var head = URLRequest(url: url)
         head.httpMethod = "HEAD"
-        // 2.2 秒：探测只是锦上添花，不该让「文件大小」转十几秒。
         head.timeoutInterval = 3.2
         head.setValue(browserUA, forHTTPHeaderField: "User-Agent")
         if let (_, response) = try? await URLSession.shared.data(for: head),
@@ -358,8 +304,6 @@ final class PlaybackDiagnostics: ObservableObject {
         return info
     }
 
-    /// 只读开头几十个字节：既拿总长度，也看文件头到底是什么容器。
-    /// 用流式请求，服务器忽略 Range 时读到 64 字节就停，不会把整首歌拖下来。
     private static func rangeProbe(_ url: URL) async -> ProbeInfo {
         var info = ProbeInfo()
         var range = URLRequest(url: url)
@@ -374,7 +318,6 @@ final class PlaybackDiagnostics: ObservableObject {
         if let total, let bytes = Int(total.trimmingCharacters(in: .whitespaces)), bytes > 0 {
             info.size = bytes
         } else if http.expectedContentLength > 0, http.statusCode == 200 {
-            // 服务器忽略了 Range，这里只读到的前 64 字节随后会被取消。
             info.size = Int(http.expectedContentLength)
         }
         info.mime = http.mimeType
@@ -385,13 +328,11 @@ final class PlaybackDiagnostics: ObservableObject {
                 head.append(byte)
             }
         } catch {
-            // 流被取消/中断，已有的头字节仍然有效。
         }
         info.magic = sniff(head)
         return info
     }
 
-    /// 按文件魔数识别容器。mime 会撒谎，`fLaC` / `ID3` 不会。
     private static func sniff(_ data: Data) -> String? {
         guard data.count >= 2 else { return nil }
         let bytes = [UInt8](data.prefix(16))
@@ -401,7 +342,6 @@ final class PlaybackDiagnostics: ObservableObject {
         if bytes.count >= 4, ascii(0..<4) == "fLaC" { return "FLAC" }
         if bytes.count >= 3, ascii(0..<3) == "ID3" { return "MP3" }
         if bytes.count >= 2, bytes[0] == 0xFF, bytes[1] & 0xE0 == 0xE0 {
-            // ADTS 的 layer 位是 00，MPEG 音频是 01/10/11。
             return bytes[1] & 0xF6 == 0xF0 ? "AAC" : "MP3"
         }
         if bytes.count >= 12, ascii(4..<8) == "ftyp" { return "M4A" }
@@ -412,7 +352,6 @@ final class PlaybackDiagnostics: ObservableObject {
         return nil
     }
 
-    /// 网易云 / 部分 CDN 对没有浏览器 UA 的探测直接 403 或不回长度。
     private static let browserUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
         + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
@@ -429,7 +368,6 @@ final class PlaybackDiagnostics: ObservableObject {
 }
 
 extension PlaybackDiagnostics.Report {
-    /// 便于界面直接展示：「8.4 MB」「1.2 GB」。
     var sizeText: String? {
         guard let byteSize, byteSize > 0 else { return nil }
         let formatter = ByteCountFormatter()

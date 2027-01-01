@@ -53,8 +53,6 @@ struct OfflineAudioDescriptor: Codable, Equatable {
     let duration: TimeInterval
 
     func validate() throws {
-        // contentMD5 为空表示来源没给校验和（LX 音源的直链就是这样）。
-        // 这时只校验文件大小与完整解码；有 MD5 时仍然是逐字节比对。
         let checksumValid = identity.contentMD5.isEmpty
             || (identity.contentMD5.count == 32
                 && identity.contentMD5.allSatisfy({ $0.isASCII && $0.isHexDigit }))

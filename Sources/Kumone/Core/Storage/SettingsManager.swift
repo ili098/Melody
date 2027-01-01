@@ -53,7 +53,6 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
-/// 流动光影背景上「重拍暗角」的程度。默认中档，对应加入档位之前的效果。
 public enum BeatVignetteIntensity: String, CaseIterable, Identifiable {
     case low
     case medium
@@ -69,7 +68,6 @@ public enum BeatVignetteIntensity: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 暗角底子与脉冲幅度共用的倍率；中档为 1，保持原来的观感。
     var scale: Double {
         switch self {
         case .low: return 0.6
@@ -210,18 +208,13 @@ final class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(audioQuality.rawValue, forKey: Keys.quality) }
     }
 
-    /// 下载音质。nil = 跟随播放音质（默认）。
     ///
-    /// 下载和播放走同一条音源链（先 LX 脚本、拿不到才官方），所以这里只
-    /// 决定向链上下发的档位；LX 按 `LxPlaybackService.lxQuality(from:)` 折算，
-    /// 高解析这类脚本给不了的档位会由取链层自然回退。
     @Published var downloadQuality: AudioQuality? {
         didSet {
             UserDefaults.standard.set(downloadQuality?.rawValue, forKey: Keys.downloadQuality)
         }
     }
 
-    /// 下载实际使用的档位。
     var effectiveDownloadQuality: AudioQuality { downloadQuality ?? audioQuality }
 
     static let audioCacheSizeRangeMB = 100...10_000
@@ -233,8 +226,6 @@ final class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(enableAudioCache, forKey: Keys.enableAudioCache) }
     }
 
-    /// 播到第 10 秒就把下一首的音频抓进缓存，第 15 秒再把下一首的歌词取回来，
-    /// 这样切歌时不用等。关掉之后还是一样会缓存，只是不再提前。
     @Published var preloadsNextTrack: Bool {
         didSet { UserDefaults.standard.set(preloadsNextTrack, forKey: Keys.preloadsNextTrack) }
     }
@@ -279,13 +270,10 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 流动光影背景上的「重拍暗角」：跟着重拍做一次暗角脉冲。默认关闭，
-    /// 只有背景选到流动光影时才在设置里出现。
     @Published var showBeatVignette: Bool {
         didSet { UserDefaults.standard.set(showBeatVignette, forKey: Keys.showBeatVignette) }
     }
 
-    /// 「重拍暗角」的档位：弱 / 中 / 强，默认中档。
     @Published var beatVignetteIntensity: BeatVignetteIntensity {
         didSet {
             UserDefaults.standard.set(
@@ -337,8 +325,6 @@ final class SettingsManager: ObservableObject {
     /// away from the vocal.
     @Published var verbatimLyrics: Bool {
         didSet {
-            // 设置项已移除，固定开启：任何来源（旧偏好、同步）写进来的
-            // false 都立刻纠正回 true。
             guard !verbatimLyrics else {
                 UserDefaults.standard.set(true, forKey: Keys.verbatimLyrics)
                 return
@@ -347,14 +333,11 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    // MARK: - 跨平台歌词匹配
 
-    /// 网易云没有逐字歌词时，去 QQ / 酷狗搜同一首歌并校验版本。
     @Published var smartLyricMatching: Bool {
         didSet { UserDefaults.standard.set(smartLyricMatching, forKey: Keys.smartLyricMatching) }
     }
 
-    /// 沉浸模式竖屏歌词页：5 秒无操作自动收起底部控制栏。
     @Published var autoHideImmersiveControls: Bool {
         didSet {
             UserDefaults.standard.set(
@@ -362,8 +345,6 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 控制栏自动收起后，底部是否浮出 3 秒的「轻点显示控制栏」提示。
-    /// 关掉只影响提示；底部唤醒区照常可以点。
     @Published var showsChromeWakeHint: Bool {
         didSet {
             UserDefaults.standard.set(
@@ -371,35 +352,26 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 在线 TTML 歌词：平台逐字先上屏，后台再去 AMLL TTML 库取一份
-    /// 带声部信息的版本（对唱左右分列、和声独立成行），校验通过才替换。
-    /// 关掉只是不再升级，平台那份逐字照常显示。
     @Published var onlineTTMLLyrics: Bool {
         didSet { UserDefaults.standard.set(onlineTTMLLyrics, forKey: Keys.onlineTTMLLyrics) }
     }
 
-    /// 允许请求 Apple Music TTML 歌词。开启后先向 Apple 取词，取不到再按
-    /// 平台顺序回落；关掉就完全不发 Apple 请求。
     @Published var appleTTMLLyrics: Bool {
         didSet { UserDefaults.standard.set(appleTTMLLyrics, forKey: Keys.appleTTMLLyrics) }
     }
 
-    /// 导入的聆澜音源名称 + 版本，只用于设置页展示。
     @Published var appleTTMLSourceName: String {
         didSet { UserDefaults.standard.set(appleTTMLSourceName, forKey: Keys.appleTTMLSourceName) }
     }
 
-    /// 从音源文件里读出的聆澜服务端地址。
     @Published var appleTTMLAPIOrigin: String {
         didSet { UserDefaults.standard.set(appleTTMLAPIOrigin, forKey: Keys.appleTTMLAPIOrigin) }
     }
 
-    /// 聆澜卡密。只存本机钥匙串，不进 UserDefaults，也不跟随设置同步。
     @Published var appleTTMLCard: String {
         didSet { AppleTTMLCardStore.save(appleTTMLCard) }
     }
 
-    /// Apple / AMLL TTML 没有翻译时，从网易云 / QQ 的翻译行按时间对齐补进来。
     @Published var mergeAppleTTMLTranslation: Bool {
         didSet {
             UserDefaults.standard.set(
@@ -407,26 +379,20 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 有逐字歌词就优先用它，即使它来自来源顺序更靠后的平台。
     @Published var preferVerbatimLyrics: Bool {
         didSet { UserDefaults.standard.set(preferVerbatimLyrics, forKey: Keys.preferVerbatimLyrics) }
     }
 
-    /// 平台优先级，存 rawValue 方便 UserDefaults。
     @Published var lyricSourceOrder: [String] {
         didSet { UserDefaults.standard.set(lyricSourceOrder, forKey: Keys.lyricSourceOrder) }
     }
 
-    /// 歌词页角标显示「当前歌词来自哪个平台」。
     @Published var showsLyricSource: Bool {
         didSet { UserDefaults.standard.set(showsLyricSource, forKey: Keys.showsLyricSource) }
     }
 
-    /// 给歌词解析用的设置快照。
     var lyricMatchOptions: LyricMatchOptions {
         var order = lyricSourceOrder.compactMap(LyricPlatform.init(rawValue:))
-        // 缺的平台补在末尾：旧版本存下来的顺序、或将来新增平台都能用。
-        // Apple 不进这个顺序，由独立开关控制优先级。
         for platform in LyricPlatform.allCases
         where platform != .appleMusic && platform != .amll && !order.contains(platform) {
             order.append(platform)
@@ -442,31 +408,17 @@ final class SettingsManager: ObservableObject {
             appleAPIOrigin: appleTTMLAPIOrigin)
     }
 
-    // MARK: - 歌词页外观
 
     static let lyricsFontSizeRange: ClosedRange<Double> = 16...44
     static let lyricsFontWeightRange: ClosedRange<Double> = 0...1
-    /// 正在播放的那一行落在屏幕多高的位置（比例，距顶部 27%）。
-    /// 固定值，不再提供调整；只作用于竖屏，横屏保持 44%。
     static let lyricsFocusPosition: Double = 0.27
-    /// 歌词左右内边距（pt），普通歌词与对唱两列共用。固定值，不再提供调整。
     static let lyricsHorizontalInset: Double = 5
-    /// 沉浸页控制栏的上下位置，单位 pt。负值往上、正值往下，
-    /// 0 = 默认贴底。只移动控制栏本身，不改变它的高度或字号。
-    /// 上限 56：再往下最下面一排按钮就压到 Home Indicator 上了。
     static let immersiveControlsOffsetRange: ClosedRange<Double> = -90...56
-    /// 沉浸页大封面的上下位置，单位 pt。负值往上、正值往下。
-    /// 只移动封面本身，歌词小窗和底部控制栏不跟着动。
     static let immersiveArtworkOffsetRange: ClosedRange<Double> = -120...120
-    /// 竖屏歌词页整体上下微调，单位 pt。负值往上、正值往下。
-    /// 幅度刻意收小：只是让歌词在视口里挪一点，不移出屏幕。
     static let portraitLyricsOffsetRange: ClosedRange<Double> = -36...36
-    /// 控制栏的默认位置：比贴底再往下 18pt，按钮不再悬在半空。
     static let immersiveControlsDefaultOffset: Double = 12
-    /// 沉浸页大封面的默认位置（正值下移）。
     static let immersiveArtworkDefaultOffset: Double = 16
 
-    /// 歌词页字号（pt）。只作用于整页歌词；大封面下的歌词窗固定 17pt。
     @Published var lyricsFontSize: Double {
         didSet {
             let clamped = min(
@@ -481,21 +433,18 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 播放页大封面用动图短片循环播放。默认关。
     @Published var animatedArtwork: Bool {
         didSet {
             UserDefaults.standard.set(animatedArtwork, forKey: Keys.animatedArtwork)
         }
     }
 
-    /// 每次启动 Kumone 后在后台检查 LX 音源更新。默认关。
     @Published var autoCheckLxUpdates: Bool {
         didSet {
             UserDefaults.standard.set(autoCheckLxUpdates, forKey: Keys.autoCheckLxUpdates)
         }
     }
 
-    /// 歌词字重，0 = 常规，1 = 最粗（映射到 CSS 权重 400…900）。
     @Published var lyricsFontWeight: Double {
         didSet {
             let clamped = min(
@@ -510,8 +459,6 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 沉浸页底部控制栏的上下位置。正数往下、负数往上，
-    /// 拖动时只移动控制栏，不改变它的大小。
     @Published var immersiveControlsOffset: Double {
         didSet {
             let clamped = min(
@@ -526,8 +473,6 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 沉浸页大封面的上下位置。正数往下、负数往上；只在竖屏大封面
-    /// 状态下生效，进入歌词页后由顶部的小封面接管。
     @Published var immersiveArtworkOffset: Double {
         didSet {
             let clamped = min(
@@ -542,8 +487,6 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 竖屏歌词页的上下位置。控制栏收起/展开都按同一个值排版，
-    /// 不会因为控制栏显隐再跳一次。
     @Published var portraitLyricsOffset: Double {
         didSet {
             let clamped = min(
@@ -558,19 +501,14 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 启动后自动续播上一次退出时的歌曲与队列，并向音源重新取一次
-    /// 播放地址。默认关闭：打开软件就出声对很多人是打扰。
     @Published var autoPlayOnLaunch: Bool {
         didSet { UserDefaults.standard.set(autoPlayOnLaunch, forKey: Keys.autoPlayOnLaunch) }
     }
 
-    /// 全局 VIP 角标开关。只影响「VIP」小角标，不影响歌曲的可播性判断。
     @Published var showsVipBadge: Bool {
         didSet { UserDefaults.standard.set(showsVipBadge, forKey: Keys.showsVipBadge) }
     }
 
-    /// 所有非云盘歌曲都走 LX 音源，灰歌不再需要单独的「解锁」开关。
-    /// 保留这个名字给可播性判断用，值恒为 true。
     var canResolveUnblockedTracks: Bool { true }
 
     /// Floating desktop lyrics window (LyricsX-style).
@@ -620,25 +558,18 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// 总是混音：无视分析结论和同专辑无缝规则，每一首接歌都做交叉淡入。
-    /// 关掉时完全遵守上游的规划（有分析按分析，专辑顺序走无缝）。
     @Published var autoMixAlways: Bool {
         didSet {
             UserDefaults.standard.set(autoMixAlways, forKey: Keys.autoMixAlways)
         }
     }
 
-    /// 混音提前量（秒）：0 = 跟随分析自动决定。>0 时把交叉淡入的起点
-    /// 固定在这一秒数之前，方便按自己的听感调「提前多久开始混」。
-    /// 只有「总是混音」打开时才生效。
     @Published var autoMixLeadSeconds: Double {
         didSet {
             UserDefaults.standard.set(autoMixLeadSeconds, forKey: Keys.autoMixLead)
         }
     }
 
-    /// 播放缓存（`EngineAudioCache`）的 LRU 上限，单位字节；0 = 不限。
-    /// 平台共用：iOS 在「缓存管理」页选，macOS 在设置页选。
     @Published var audioCacheLimit: Int64 {
         didSet {
             UserDefaults.standard.set(audioCacheLimit, forKey: Keys.audioCacheLimit)
@@ -754,18 +685,9 @@ final class SettingsManager: ObservableObject {
     private init() {
         let defaults = UserDefaults.standard
         audioQuality = defaults.string(forKey: Keys.quality).flatMap(AudioQuality.init) ?? .exhigh
-        // 没有存过（或存的是空）就跟随播放音质。
         downloadQuality = defaults.string(forKey: Keys.downloadQuality).flatMap(AudioQuality.init)
-        // 音频文件缓存的默认值按平台分开。
         //
-        // iOS 的播放缓存现在是 `EngineAudioCache`（流式镜像、智能混音预取、
-        // 精确拖动都建立在它上面），默认开启；旧的 `AudioCache` 仍然不参与
-        // 播放（见 `PlayerServiceIOS.cacheEnabled`）。macOS 沿用原来的判断：
-        // 旧缓存出过半截文件、坏条目、清理任务长期占住 actor 的问题，默认关。
         #if os(iOS)
-        // iOS 的播放缓存由 `EngineAudioCache` 负责（流式镜像、智能混音预取、
-        // 精确拖动都建立在它上面），默认开启；旧的 `AudioCache` 仍然不参与
-        // 播放（见 `PlayerServiceIOS.cacheEnabled`）。
         let playbackCacheEnabledByDefault = "settings.playbackCache.enabledByDefault.v1"
         if defaults.bool(forKey: playbackCacheEnabledByDefault) {
             enableAudioCache = defaults.object(forKey: Keys.enableAudioCache) as? Bool ?? true
@@ -794,8 +716,6 @@ final class SettingsManager: ObservableObject {
         audioCacheSizeMB = normalizedAudioCacheSizeMB
         defaults.set(normalizedAudioCacheSizeMB, forKey: Keys.audioCacheSizeMB)
         appearance = defaults.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .auto
-        // 「封面流体」暂时移除：已选它的用户本次先回退封面渐变，
-        // 不覆写已存偏好，恢复选项后原选择自动回来。
         let storedPlayerBackgroundStyle = defaults.string(forKey: Keys.playerBackgroundStyle)
             .flatMap(PlayerBackgroundStyle.init) ?? .artworkGradient
         playerBackgroundStyle = storedPlayerBackgroundStyle == .fluidArtwork
@@ -812,7 +732,6 @@ final class SettingsManager: ObservableObject {
         // Carry over the old on/off romaji toggle for anyone who had it on.
         lyricsAnnotation = defaults.string(forKey: Keys.annotation).flatMap(LyricsAnnotation.init)
             ?? (defaults.bool(forKey: Keys.showRomaji) ? .romaji : .furigana)
-        // 逐字（卡拉OK）已锁死开启，不再读旧偏好里的开关值。
         verbatimLyrics = true
         smartLyricMatching = defaults.object(forKey: Keys.smartLyricMatching) as? Bool ?? true
         onlineTTMLLyrics = defaults.object(forKey: Keys.onlineTTMLLyrics) as? Bool ?? true
@@ -832,9 +751,6 @@ final class SettingsManager: ObservableObject {
             defaults.object(forKey: Keys.autoCheckLxUpdates) as? Bool ?? false
         preferVerbatimLyrics = defaults.object(forKey: Keys.preferVerbatimLyrics) as? Bool ?? true
         showsLyricSource = defaults.object(forKey: Keys.showsLyricSource) as? Bool ?? true
-        // 默认顺序把 QQ、酷狗排在网易云前面：这两家的词基本都带逐字时间，
-        // 网易云大量老歌只有整行 LRC。旧版本存下来的默认顺序等于老默认值
-        // （网易云打头），一并迁到新默认，否则老用户永远轮不到逐字词。
         let legacyDefaultOrder = [LyricPlatform.netease, .qqmusic, .kugou].map(\.rawValue)
         let newDefaultOrder = LyricPlatform.defaultOrder.map(\.rawValue)
         let savedOrder = defaults.stringArray(forKey: Keys.lyricSourceOrder)
@@ -842,22 +758,16 @@ final class SettingsManager: ObservableObject {
         lyricSourceOrder = usesLegacyOrder ? newDefaultOrder : (savedOrder ?? newDefaultOrder)
         lyricsFontSize = defaults.object(forKey: Keys.lyricsFontSize) as? Double ?? 32
         lyricsFontWeight = defaults.object(forKey: Keys.lyricsFontWeight) as? Double ?? 0.8
-        // Metal 旧版歌词已移除：清掉旧偏好，统一使用新版。
         defaults.removeObject(forKey: "settings.lyricsEngine")
-        // 歌词位置 / 左右位置调整已移除，固定 27% / 左右 5pt：清掉旧偏好。
         defaults.removeObject(forKey: "settings.lyricsFocusPosition")
         defaults.removeObject(forKey: "settings.lyricsDuetLeftInset")
         let savedOffset = defaults.object(forKey: Keys.immersiveControlsOffset) as? Double
-        // 旧版默认 0（贴底、按钮悬空）。没有存过、或仍是旧默认值的，
-        // 一律挪到新的默认位置；手动调过的保持不动。
         let controlsOffset = (savedOffset == nil || savedOffset == 0)
             ? Self.immersiveControlsDefaultOffset
             : (savedOffset ?? Self.immersiveControlsDefaultOffset)
         immersiveControlsOffset = min(
             max(controlsOffset, Self.immersiveControlsOffsetRange.lowerBound),
             Self.immersiveControlsOffsetRange.upperBound)
-        // 大封面默认位置改为 16（原来 -16）；没存过、或仍是旧默认值的，
-        // 一律迁到新默认，手动调过的保持不动。
         let savedArtworkOffset = defaults.object(forKey: Keys.immersiveArtworkOffset) as? Double
         let artworkOffset = (savedArtworkOffset == nil || savedArtworkOffset == -16)
             ? Self.immersiveArtworkDefaultOffset
@@ -870,7 +780,6 @@ final class SettingsManager: ObservableObject {
             max(savedLyricsOffset, Self.portraitLyricsOffsetRange.lowerBound),
             Self.portraitLyricsOffsetRange.upperBound)
         autoPlayOnLaunch = defaults.object(forKey: Keys.autoPlayOnLaunch) as? Bool ?? false
-        // 旧的「高度倍率」已废除，清掉遗留值，免得下次误读。
         defaults.removeObject(forKey: "settings.immersiveControlsHeight")
         showsVipBadge = defaults.object(forKey: Keys.showsVipBadge) as? Bool ?? false
         autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
@@ -911,7 +820,6 @@ final class SettingsManager: ObservableObject {
     }
 }
 
-/// 聆澜卡密只留在本机钥匙串：不进 UserDefaults，也不跟随设置同步。
 enum AppleTTMLCardStore {
     private static let service = "sb.moe.kumone.apple-ttml"
     private static let account = "card"

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 脚本运行时上报的更新提示（lx 标准 showUpdateAlert）。
 struct LxScriptUpdateReport {
     let scriptID: String
     let scriptName: String
@@ -8,8 +7,6 @@ struct LxScriptUpdateReport {
     let updateURL: String?
 }
 
-/// 检测到的新版本，供更新提示 sheet 展示。
-/// `remoteVersion`/`raw` 为 nil 表示来自脚本上报（远端版本未知、脚本未下载）。
 struct LxPendingUpdate: Identifiable {
     var id: String { scriptID }
     let scriptID: String
@@ -22,19 +19,14 @@ struct LxPendingUpdate: Identifiable {
     let raw: String?
 }
 
-/// LX 音源的更新提示（底部 sheet，样式对齐应用更新提示）：
-/// 图标 + 版本对比（当前 → 最新）、更新日志、更新 / 前往查看 / 取消。
 struct LxUpdateSheet: View {
     let pending: LxPendingUpdate
     @State private var applying = false
-    /// 上报路径脚本只传了日志、远端版本未知；进弹窗后拉更新地址
-    /// 解析头部 @version 补上「最新版本」。
     @State private var detectedVersion: String?
     @State private var detectingVersion = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
-    /// 脚本名常带「[过期: …]」这类尾巴，弹窗里去掉方括号段干净一点。
     private var displayName: String {
         pending.scriptName
             .replacingOccurrences(of: "\\[[^\\]]*\\]", with: "", options: .regularExpression)
@@ -63,7 +55,6 @@ struct LxUpdateSheet: View {
                 }
             }
 
-            // 版本对比：当前版本 → 最新版本
             HStack(spacing: 12) {
                 versionCapsule(label: "当前版本",
                                value: pending.localVersion,
@@ -114,7 +105,6 @@ struct LxUpdateSheet: View {
             .buttonStyle(.pressable)
             .disabled(applying)
 
-            // 「前往查看」：优先脚本头部 @homepage，缺省打开更新链接
             if let link = pending.homepage ?? pending.updateURL.flatMap(URL.init(string:)) {
                 Button {
                     openURL(link)
@@ -163,8 +153,6 @@ struct LxUpdateSheet: View {
         return value.hasPrefix("v") || value.hasPrefix("V") ? value : "v\(value)"
     }
 
-    /// 上报路径远端版本未知：拉更新地址解析头部 @version 用于展示。
-    /// 失败就保持「未知」，不影响更新动作（更新时按地址下载替换）。
     private func detectRemoteVersionIfNeeded() async {
         guard pending.remoteVersion == nil,
               pending.raw == nil,
@@ -187,8 +175,6 @@ struct LxUpdateSheet: View {
         } catch { }
     }
 
-    /// 更新动作：检测路径脚本已下载直接替换；上报路径现场下载
-    /// updateUrl 校验后替换。保留启停/顺位/更新地址，引擎立即重建。
     private func performUpdate() async {
         applying = true
         defer { applying = false }

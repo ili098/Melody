@@ -1,10 +1,6 @@
 import Foundation
 
-/// 跨平台换源时交给 LX 脚本的一条歌曲引用。
 ///
-/// 脚本的 `musicUrl` 只认自己平台的标识：QQ 要数字 songmid（部分源还会读
-/// `strMediaMid`），酷狗要 `FileHash` 和 `albumId`。网易云的 id 在这两家
-/// 没有任何意义，所以必须先用搜索接口换一次主键。
 struct LxTrackRef: Sendable, Hashable {
     let platform: String
     let songmid: String
@@ -17,12 +13,8 @@ struct LxTrackRef: Sendable, Hashable {
     var coverURL: String?
 }
 
-/// 网易云取不到地址时，去 QQ / 酷狗搜同一首歌，把平台主键喂给脚本的
-/// `tx` / `kw` 源。搜索复用歌词链路已经在用的两个接口，不额外引第三方。
 enum LxCrossPlatform {
-    /// 并行搜 QQ 与酷狗，各返回最匹配的一条。
     ///
-    /// 只在网易云失败后才调用：正常播放不该为每首歌多付两次搜索。
     static func search(_ track: Track) async -> [LxTrackRef] {
         async let qq = qqMatch(track)
         async let kugou = kugouMatch(track)
@@ -30,7 +22,6 @@ enum LxCrossPlatform {
         return [tx, kw].compactMap { $0 }
     }
 
-    // MARK: - QQ 音乐
 
     private static func qqMatch(_ track: Track) async -> LxTrackRef? {
         let keyword = keyword(track)
@@ -91,7 +82,6 @@ enum LxCrossPlatform {
         return pick(refs, track: track, platform: .qqmusic)
     }
 
-    // MARK: - 酷狗音乐
 
     private static func kugouMatch(_ track: Track) async -> LxTrackRef? {
         let keyword = keyword(track)
@@ -127,10 +117,7 @@ enum LxCrossPlatform {
         return pick(refs, track: track, platform: .kugou)
     }
 
-    // MARK: - 匹配
 
-    /// 用歌词链路的同一套打分（歌名 / 歌手 / 专辑 / 时长）挑一条，
-    /// 避免把同名翻唱、Live 版的主键交给脚本。
     private static func pick(
         _ refs: [LxTrackRef], track: Track, platform: LyricPlatform
     ) -> LxTrackRef? {

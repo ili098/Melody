@@ -186,7 +186,6 @@ struct SettingsView: View {
             Section("外观") {
                 Toggle("动态封面", isOn: $settings.animatedArtwork)
                 #if os(iOS)
-                // 「封面流体」暂时移除选项（实现代码保留，恢复时去掉过滤即可）。
                 Picker("播放器背景", selection: $settings.playerBackgroundStyle) {
                     ForEach(PlayerBackgroundStyle.allCases.filter { $0 != .fluidArtwork }) { style in
                         Text(style.displayName).tag(style)
@@ -228,9 +227,6 @@ struct SettingsView: View {
                     Text(NowPlayingMode.classic.displayName).tag(NowPlayingMode.classic)
                 }
                 #else
-                // iPhone 只保留两种真正不同的播放页：黑胶（封面为主）与
-                // 沉浸（歌词/大封面）。经典和简洁跟黑胶共用大部分版面，
-                // 四个选项只会让人反复试。
                 Picker("播放页模式", selection: Binding(
                     get: { settings.nowPlayingMode == .vinyl ? .vinyl : .immersive },
                     set: { settings.nowPlayingMode = $0 }
@@ -238,8 +234,6 @@ struct SettingsView: View {
                     Text(NowPlayingMode.vinyl.displayName).tag(NowPlayingMode.vinyl)
                     Text(NowPlayingMode.immersive.displayName).tag(NowPlayingMode.immersive)
                 }
-                // 「大封面位置」与「底部按钮位置」两个滑杆已隐藏，
-                // 位置由默认值固定（大封面 16，底部按钮 12）。
                 Picker("横屏播放页样式", selection: $settings.landscapeNowPlayingStyle) {
                     ForEach(LandscapeNowPlayingStyle.allCases) { style in
                         Text(style.displayName).tag(style)

@@ -10,9 +10,7 @@ import UIKit
 struct ArtworkColors: Equatable {
     var primary: Color
     var secondary: Color
-    /// 3×3 的流动光影调色板（已按 MeloX 的方式压暗、提饱和）。
     var flowing: [SIMD3<Double>] = []
-    /// 光斑用的高亮色。
     var luminous: SIMD3<Double> = SIMD3(0.55, 0.70, 1.0)
 
     static let fallback = ArtworkColors(
@@ -35,8 +33,6 @@ enum ArtworkPalette {
         return colors
     }
 
-    /// 取色要先把整张封面解成 10×10 位图，这一步在主线程上会卡一帧。
-    /// 放到后台线程算，结果再回主线程写缓存。
     @MainActor
     static func extractAsync(from image: PlatformImage, cacheKey: String) async -> ArtworkColors {
         if let cached = cache[cacheKey] { return cached }
@@ -70,8 +66,6 @@ enum ArtworkPalette {
 
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
 
-        // 3×3 分块取平均，喂给流动光影的 MeshGradient。MeloX 用的是同一
-        // 套分区方式，整张封面参与取色，背景才会随封面「流动」而不是两块纯色。
         var grid = [SIMD3<Double>](repeating: .zero, count: 9)
         var gridCounts = [Int](repeating: 0, count: 9)
         for y in 0..<size {
@@ -158,8 +152,6 @@ enum ArtworkPalette {
     }
 }
 
-/// MeloX `ArtworkFlowingLightPalette` 的移植：把封面分区色压到一组
-/// 低明度、高饱和的目标值，背景就不会被浅色封面冲成一片灰白。
 private enum FlowPalette {
     private struct HSV {
         var h: Double
@@ -264,7 +256,6 @@ private enum FlowPalette {
 }
 
 extension ArtworkColors {
-    /// 两种颜色转成 `CGColor`，给 Core Graphics 绘制用（评论分享卡片）。
     var cgColors: (CGColor, CGColor) {
         #if os(iOS)
         return (UIColor(primary).cgColor, UIColor(secondary).cgColor)

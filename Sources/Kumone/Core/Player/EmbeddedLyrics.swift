@@ -3,7 +3,6 @@ import Foundation
 
 /// Lyrics carried in an audio file's own tags (#209).
 ///
-/// Songs a user uploads to their NetEase cloud drive (云盘) often come with
 /// words the service never matched: the file has them, the lyric API answers
 /// with nothing. These are read from the file the player already has — a
 /// cache entry, a download or a temporary playback file — or, when nothing is

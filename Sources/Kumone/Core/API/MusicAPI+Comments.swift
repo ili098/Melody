@@ -40,7 +40,6 @@ struct SortedCommentsPage: Decodable {
     }
 }
 
-/// The replies under one comment (楼层, `/resource/comment/floor/get`), oldest first.
 struct CommentFloorPage: Decodable {
     /// The comment the replies belong to.
     let owner: SongComment?
@@ -114,13 +113,11 @@ extension MusicAPI {
         return try client.decoded(CommentFloorPage.self, from: data)
     }
 
-    /// One entry of the 热搜 list.
     struct HotSearch: Decodable, Hashable {
         let word: String
         let score: Int
         /// A short line about why it is trending; often empty.
         let detail: String?
-        /// The service's marker: 1 热, 2 新, 5 上升 and so on; 0 for none.
         let iconType: Int
 
         init(word: String, score: Int = 0, detail: String? = nil, iconType: Int = 0) {
@@ -148,7 +145,6 @@ extension MusicAPI {
         let data: [HotSearch]?
     }
 
-    /// The 热搜 list shown on the search page (#101 can hide it).
     static func hotSearches(using client: MusicClient = .shared) async throws -> [HotSearch] {
         let data = try await client.eapi("/hotsearchlist/get", [:])
         var seen: Set<String> = []

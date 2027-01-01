@@ -115,8 +115,6 @@ extension Array where Element == Destination {
     }
 }
 
-/// 一个 `Destination` 对应的页面。主窗口的导航栈用这一份映射，
-/// 避免各处各写一遍 switch 后走偏。
 struct DestinationView: View {
     let destination: Destination
 

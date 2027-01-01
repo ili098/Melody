@@ -1,8 +1,6 @@
 import Combine
 import Foundation
 
-/// 我的播客: the podcasts the signed-in listener subscribes to, a page at a
-/// time. Signed out, `load` reports 需要登录.
 @MainActor
 final class MyPodcastsModel: PagedListModel<PodcastRadio> {
     typealias Loader = (_ limit: Int, _ offset: Int) async throws -> MusicAPI.RadioListResponse

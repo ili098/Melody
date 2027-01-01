@@ -1,9 +1,6 @@
 import SwiftUI
 
-/// 「播放信息」：这首歌实际走的哪条链路、拿到了什么音质与多大的文件，
-/// 以及换源 / 降质的全过程。
 ///
-/// 入口在播放页的「更多」菜单里；LX 音源页顶部也会给出最近一次的摘要。
 struct PlaybackInfoView: View {
     @ObservedObject private var diagnostics = PlaybackDiagnostics.shared
     @ObservedObject private var lxStore = LxScriptStore.shared
@@ -17,8 +14,6 @@ struct PlaybackInfoView: View {
                    report.trackID == player.currentTrack?.id {
                     content(report)
                 } else if diagnostics.report != nil, player.currentTrack != nil {
-                    // 报告还停在上一首：这条路径以前会照旧渲染，于是出现
-                    // 「正在放这首，播放信息却是上一首的音源和音质」。
                     resolvingState
                 } else {
                     emptyState
@@ -39,7 +34,6 @@ struct PlaybackInfoView: View {
         }
     }
 
-    // MARK: - 内容
 
     private func content(_ report: PlaybackDiagnostics.Report) -> some View {
         ScrollView {
@@ -290,7 +284,6 @@ struct PlaybackInfoView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    /// 报告还没轮到当前这首歌（或刚 begin、还没拿到地址）。
     private var resolvingState: some View {
         VStack(spacing: 12) {
             ProgressView()
@@ -323,7 +316,6 @@ struct PlaybackInfoView: View {
         .background(Color.gray.opacity(0.08))
     }
 
-    // MARK: - 文案
 
     private func routeIcon(_ report: PlaybackDiagnostics.Report) -> String {
         if report.phase == .resolving { return "hourglass" }
@@ -338,8 +330,6 @@ struct PlaybackInfoView: View {
 
     private func sourceTitle(_ report: PlaybackDiagnostics.Report) -> String {
         if report.phase == .resolving { return "正在解析播放地址" }
-        // 失败时不要写「官方音源」：iOS 上非云盘歌根本不会去请求官方接口，
-        // route 停在 .official 只是默认值。只要导入过脚本，就按 LX 失败来写。
         if report.route == .official, report.failure != nil,
            !LxScriptStore.shared.enabledScripts.isEmpty {
             return "LX 音源 · 未取到地址"
@@ -395,7 +385,6 @@ struct PlaybackInfoView: View {
     }
 }
 
-/// 小圆角标签。
 private struct Pill: View {
     let text: String
     var color: Color = .secondary

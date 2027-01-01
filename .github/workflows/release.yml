@@ -3,7 +3,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  # 手动触发：只产出双端安装包（artifact），不发 Release。
   workflow_dispatch:
     inputs:
       ios_only:
@@ -29,8 +28,6 @@ jobs:
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      # 没配置 Developer ID 证书时走 ad-hoc 分支：照样产出可运行的
-      # universal .app（zip 下载后右键打开 / 去 quarantine 即可）。
       HAS_SIGNING: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
       SIGN_IDENTITY: "${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && 'Developer ID Application: MOE AI LLC (NCFNX3LJ83)' || '' }}"
     steps:
@@ -115,9 +112,6 @@ jobs:
           codesign -f -o runtime -s "$SIGN_IDENTITY" "$APP"
           codesign --verify --deep --strict "$APP"
 
-      # 没有证书时的兜底：主 app 用 ad-hoc 签名（build-app.sh 已签过一次，
-      # 这里确保 bundle 完整）。不用 --deep 重签 Sparkle，保留其上游签名，
-      # 否则 XPC 服务会因 ad-hoc 没有 Team ID 而起不来。
       - name: Codesign (ad-hoc, no Developer ID)
         if: env.HAS_SIGNING != 'true'
         run: |
@@ -165,7 +159,6 @@ jobs:
           rm -f "dist/$APP_NAME-$VERSION.html"
           cat dist/appcast.xml
 
-      # 无证书分支：只打 zip，不生成 appcast（没有 Sparkle 私钥）。
       - name: Package (ad-hoc zip)
         if: env.HAS_SIGNING != 'true'
         run: |
@@ -184,9 +177,6 @@ jobs:
 
   ios:
     # Runs beside the macOS job instead of after it.
-    # 和 macOS 一样用 xcode-27：链接 iOS 27 SDK 后，系统 TabView 底栏与导航栏
-    # 才会按 iOS 27 的液态玻璃绘制（用 26 的 SDK 构建，系统会当旧样式处理）。
-    # xcode-27 是账户级大 runner，额度不足时会被计费直接拦下。
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -207,10 +197,6 @@ jobs:
           echo "VERSION=2.0.0" >> "$GITHUB_ENV"
           echo "BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
 
-      # 只缓存 iOS 的 DerivedData：下一次构建直接复用已编译对象和 SwiftPM
-      # checkout。key 带 xcode27 前缀，不会和 Xcode 26 时代（ios-dd-macOS-*）
-      # 写出的条目混用；restore-keys 仍会先捞一次旧缓存，首次换 Xcode 也能
-      # 省掉依赖解析。
       - name: Restore iOS build cache
         uses: actions/cache@v4
         with:
@@ -243,7 +229,6 @@ jobs:
 
   publish:
     needs: [macos, ios]
-    # 手动触发（非 tag）只出 artifact，不建 Release。
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: macos-26
     env:
@@ -278,10 +263,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ASSETS=("dist/$APP_NAME-$VERSION.zip" "dist/$APP_NAME-iOS-$VERSION.ipa" dist/altstore.json)
-          # 没有签名证书时不会生成 appcast，跳过它。
           if [ -f dist/appcast.xml ]; then ASSETS+=(dist/appcast.xml); fi
-          # 重推同一个 tag 时 Release 可能已经建好（上一次 publish 只差这一步）。
-          # 幂等处理：存在就覆盖上传资产，不存在才创建，免得整条流水线白跑。
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "${ASSETS[@]}" --clobber
           else
@@ -294,7 +276,6 @@ jobs:
       - name: Bump Homebrew cask
         # Best-effort: a missing GH_HOMEBREW_TOKEN (or a brew failure) must not
         # fail the release — the app/IPA/appcast are already published above.
-        # 只有正式签名包才更适合进 cask；ad-hoc 包 Gatekeeper 会拦。
         if: env.HAS_SIGNING == 'true'
         continue-on-error: true
         env:

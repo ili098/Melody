@@ -17,7 +17,6 @@ struct NowPlayingTrackDestinationLinks: View {
             if artists.isEmpty {
                 Text(track.artistNames)
             } else if artists.count == 1, let only = artists.first {
-                // 单歌手：点击直接进主页。
                 Button {
                     onOpenDestination(.artist(only.id))
                 } label: {
@@ -28,9 +27,6 @@ struct NowPlayingTrackDestinationLinks: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("打开歌手：\(only.name)")
             } else {
-                // 多歌手：整段名字变成一个入口，点击弹出选择菜单，
-                // 用户自己挑去哪一位的歌手主页——多位合作曲里直接点
-                // 名字容易点错人，尤其名字被单行截断时。
                 Menu {
                     ForEach(artists, id: \.id) { artist in
                         Button(artist.name) {

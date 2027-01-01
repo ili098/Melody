@@ -37,21 +37,9 @@ public struct IOSMainWindow: View {
     @State private var searchPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
     @State private var iPadPath: [Destination] = []
-    /// 播放页自己的导航路径：点歌手/专辑时在播放页内 push，退出播放页时才
-    /// 清空。这样播放页看起来被新页面盖住（像关闭了），返回一步又回到
-    /// 播放页，播放不中断。
     @State private var playerNavPath: [Destination] = []
-    /// 同一帧内是否还接受新的 push。
     ///
-    /// 横向滚动区里的 `NavigationLink(value:)` 偶发双触发：点一张专辑，
-    /// 专辑和相邻的链接在同一个 runloop 里先后入栈，最上面盖出一张
-    /// 重复的歌手页，左滑返回才看得到真正要去的专辑。这里对「纯追加
-    /// 一页」做帧内合并——一帧里已经 push 过就丢弃后续的；后退（数量
-    /// 减少）、整段替换（状态恢复、popToRoot）不经过这个闸门。
     @State private var acceptsNavigationPush = true
-    /// 上一次真正落栈的时间。SwiftUI 会把同一个手势再派给旁边复用中的
-    /// NavigationLink，第二次 push 有时晚到一两个 RunLoop 之后——只在
-    /// 同一帧内去重挡不住，表现为「进了专辑又盖出一层歌手页」。
     @State private var lastNavigationPushAt = ContinuousClock.now - .seconds(10)
 
     public init() {}
@@ -77,14 +65,11 @@ public struct IOSMainWindow: View {
             .environment(\.presentSettingsSheet, { showSettings = true })
             .environment(\.openDestination, openDestination)
             .modifier(PlaybackLifecycle())
-            // 启动自动检查发现的更新弹窗挂主窗口：任何界面都能看到
             .sheet(item: $updateCenter.pendingGlobal) { pending in
                 LxUpdateSheet(pending: pending)
                     .presentationDetents([.medium, .large])
             }
             .task {
-                // 启动音源自动检查：完全在后台进行（脚本引擎的自有队列 +
-                // actor），不阻塞主线程与启动动画；开关在 LX 音源页。
                 if settings.autoCheckLxUpdates {
                     Task.detached(priority: .utility) {
                         try? await Task.sleep(nanoseconds: 6_000_000_000)
@@ -98,9 +83,6 @@ public struct IOSMainWindow: View {
                         }
                     }
                 }
-                // 启动预热 LX 脚本。脚本初始化要连 token，冷启动三到八秒；
-                // 等用户点播放再跑，表现就是「点了半天不出声」。放到首帧
-                // 之后单独起一个任务，不拖慢主界面和下载恢复。
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(1.2))
                     await LxPlaybackService.shared.warmUp()
@@ -261,12 +243,9 @@ public struct IOSMainWindow: View {
                     .environmentObject(player)
                     .environmentObject(account)
                     .environmentObject(settings)
-                    // 栈内页面（歌手/专辑）里再点别的跳转，也要留在播放页
-                    // 的导航里，不能把播放页关掉跳去主窗口。
                     .environment(\.openDestination, openDestinationInPlayer)
                     .appDestinations()
             }
-            // 播放页真正关闭时清空内部导航，下次打开是干净的。
             .onDisappear { playerNavPath.removeAll() }
         }
         .modifier(NowPlayingLoginPresenter())
@@ -286,8 +265,6 @@ public struct IOSMainWindow: View {
     @ViewBuilder
     private var tabInterface: some View {
         if #available(iOS 26.0, *) {
-            // iOS 26 原生液态玻璃底栏。搜索用 `.search` 角色，和上游一致：
-            // 它固定在右端，下滑收起时左边当前页 + 右边搜索两个圆钮。
             iOS26TabInterface
         } else {
             customTabInterface
@@ -301,10 +278,7 @@ public struct IOSMainWindow: View {
     @available(iOS 26.0, *)
     private var iOS26TabInterface: some View {
         iOS26TabView
-            // 保留 iOS 26 的「下滑收起」：收起后就是用户要的
-            // 左边头像、右边搜索两个圆钮 + 中间迷你播放器。
             .tabBarMinimizeBehavior(.onScrollDown)
-            // 底部边缘渐变模糊（开关在 设置 → 底部栏）
             .modifier(BottomScrollEdgeBlurModifier(tabBar: tabBar, isPageEnabled: true))
             // Apply the accessory through a ViewModifier so the TabView keeps a
             // single identity across the hasCurrentTrack toggle. An if/else here
@@ -366,8 +340,6 @@ public struct IOSMainWindow: View {
         .defaultAdaptableTabBarPlacement(.automatic)
     }
 
-    /// 底部栏 Tab 标签：开关开启时显示「图标 + 文字」，关闭时只显示图标。
-    /// 无文字时图标用 25pt semibold（有文字时系统默认约 22pt），和 cilicili 的无文字图标一样大。
     @ViewBuilder
     private func tabBarLabel(_ tab: IOSTab) -> some View {
         if tabBar.showsTabBarLabels {
@@ -434,8 +406,6 @@ public struct IOSMainWindow: View {
         path.wrappedValue = destinations
     }
 
-    /// 播放页内部导航：不退出播放页，直接在它自己的 NavigationStack 里 push。
-    /// 返回时回到播放页，而不是主窗口列表。
     private func openDestinationInPlayer(_ destination: Destination) {
         playerNavPath.appendIfNotCurrent(destination)
     }
@@ -477,7 +447,6 @@ public struct IOSMainWindow: View {
         }
     }
 
-    /// 纯追加一页时做帧内合并；其余写法（pop、整段恢复）原样放行。
     private func pushGated(_ base: Binding<[Destination]>) -> Binding<[Destination]> {
         Binding(
             get: { base.wrappedValue },
@@ -487,9 +456,6 @@ public struct IOSMainWindow: View {
                     && newValue.prefix(old.count).elementsEqual(old)
                 if isSingleAppend {
                     guard acceptsNavigationPush else { return }
-                    // 一次跳转后的 0.6 秒内不再接受新的追加：页面切换动画
-                    // 本来就要 0.35 秒左右，真人不可能在这段时间里点开
-                    // 下一页，晚到的追加只可能是同一个手势的幽灵回放。
                     guard ContinuousClock.now - lastNavigationPushAt > .milliseconds(600)
                     else { return }
                     acceptsNavigationPush = false
@@ -548,8 +514,6 @@ private struct MiniPlayerAccessoryModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.1, *) {
-            // iOS 26.1+：modifier 常驻，用 isEnabled 控制显隐，避免拆装
-            // modifier 导致的底栏重排与转场锚点丢失。
             content.tabViewBottomAccessory(isEnabled: isActive) {
                 IOSMiniPlayerAccessory(transitionNamespace: transitionNamespace)
                     // Pin the scheme so the search-active tab environment
@@ -661,7 +625,6 @@ struct IOSMiniPlayerBar: View {
         }
     }
 
-    /// 正常（未收起）的迷你播放器：保持原来的三键弹簧控件和字号。
     private var expandedContent: some View {
         HStack(spacing: 4) {
             Button(action: showNowPlaying) {
@@ -672,9 +635,6 @@ struct IOSMiniPlayerBar: View {
             .accessibilityHint("打开正在播放")
             .accessibilityIdentifier("mini-player-now-playing")
 
-            // 上游 1.0 的物理弹簧控件：按压回弹、播放/暂停形变、
-            // 上一首/下一首三箭头接力全部在 Core Animation 渲染服务器
-            // 执行。热区 44pt、图标大小和旧版一致（播放 15、切歌 14）。
             TransportControls(
                 isPlaying: player.isPlaying,
                 canSkipPrevious: !player.isFMMode,
@@ -690,7 +650,6 @@ struct IOSMiniPlayerBar: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// 下滑收起（inline）的迷你播放器：只留封面 + 歌名 + 播放键，控件 36pt。
     private var inlineContent: some View {
         HStack(spacing: 8) {
             Button(action: showNowPlaying) {
@@ -703,14 +662,12 @@ struct IOSMiniPlayerBar: View {
 
             playPauseButton
         }
-        // 收起态封面比展开态稍向右一点（leading 14 / trailing 8）。
         .padding(.leading, 14)
         .padding(.trailing, 8)
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity)
     }
 
-    /// 收起态也复用同一份 MelismaControls 播放/暂停弹簧控件（和未收起时一致）。
     private var playPauseButton: some View {
         PlayPauseButton(
             isPlaying: player.isPlaying,
@@ -720,14 +677,11 @@ struct IOSMiniPlayerBar: View {
         }
     }
 
-    /// 未收起和收起态共用的控件配置（热区 44pt、播放 15、切歌 34）。
     private var transportConfiguration: ControlConfiguration {
         ControlConfiguration(
             metrics: ControlMetrics(
                 hitSize: 44,
                 playSymbolSize: 15,
-                // 同样按 1/3 箭头比例换算：34 的舞台约 11pt 高，
-                // 比播放/暂停略小，和旧版 14pt 的切歌图标接近。
                 skipSymbolSize: 34,
                 spacing: 0
             ),
@@ -745,7 +699,6 @@ struct IOSMiniPlayerBar: View {
     }
 
     private var trackSummary: some View {
-        // 收起态只有歌名一行，垂直居中对齐封面；展开态保持顶部对齐（歌名 + 歌手两行）。
         HStack(alignment: presentation.isInline ? .center : .top, spacing: 8) {
             CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(128))
                 .frame(width: artworkSize, height: artworkSize)
@@ -768,8 +721,6 @@ struct IOSMiniPlayerBar: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// 收起后字号不缩小；标题超过 15 个字时只把尾部渐隐掉，
-    /// 而不是先把整行字压小。
     private var titleLabel: some View {
         let name = player.currentTrack?.name ?? ""
         return Text(name)
@@ -981,7 +932,6 @@ struct IOSLibraryView: View {
             }
         }
         .pageLargeTitle("我的")
-        // 让顶部账号区与「推荐」页的每日推荐卡片同高，整体内容上移一点。
         .contentMargins(.top, Theme.Layout.pageTopPadding + 8, for: .scrollContent)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -1016,11 +966,7 @@ struct IOSLibraryView: View {
 #endif
 
 
-// MARK: - 底部边缘渐变模糊
 
-/// 对应 cilicili 的 BottomScrollEdgeBlurPolicy / NativeBottomScrollEdgeBlurModifier：
-/// 开关打开时用系统 `.soft` 样式的底部滚动边缘效果，关闭时隐藏底部边缘效果。
-/// 仅在 iOS 26+ 有意义，更早的系统直接原样返回。
 private struct BottomScrollEdgeBlurModifier: ViewModifier {
     @ObservedObject var tabBar: TabBarSettings
     let isPageEnabled: Bool

@@ -1,8 +1,5 @@
 #if os(iOS)
-// 播客 on iOS: 我的播客 — a grid of the podcasts the listener subscribes to
-// (a sign-in prompt signed out) — then shelves of 精选播客 and 热门播客, as one
 // compositional collection view. Pull to refresh; signing in or out and
-// subscribing elsewhere reload 我的播客. Data: `PodcastsPageModel`.
 //
 // Ported from the upstream project's native page; the only adaptation is
 // that opening a podcast pushes the page onto the hosting navigation
@@ -33,15 +30,12 @@ final class PodcastsViewController: UIViewController, UICollectionViewDelegate {
     private var shelvesStateKey: String?
     /// Asks the host to show the sign-in sheet.
     var onLoginRequired: (() -> Void)?
-    /// 打开某一档播客。宿主用 SwiftUI 导航 push（这样左滑返回、导航栏
-    /// 都由系统统一管）；没设时退回自带的导航控制器。
     var onOpenRadio: ((Int) -> Void)?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationItem.title = String(localized: "播客")
         navigationItem.largeTitleDisplayMode = .always
-        // 和 App 其他列表页一致：分组背景，避免上下露出纯白色。
         view.backgroundColor = .systemGroupedBackground
 
         collectionView = ShelfCollectionView(frame: .zero, collectionViewLayout: makeLayout())

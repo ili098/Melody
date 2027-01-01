@@ -24,7 +24,6 @@ struct SongComment: Decodable, Hashable, Identifiable {
     var liked: Bool
     let ipLocation: String?
     let reply: Reply?
-    /// Replies in this comment's thread (楼层); only some listings send it.
     let replyCount: Int
 
     init(id: Int, userID: Int = 0, nickname: String = "", avatarURL: String? = nil,
@@ -181,6 +180,5 @@ private struct Lossy<Value: Decodable>: Decodable {
 }
 
 extension Track {
-    /// 有公开评论的歌：云上传没有自己的评论串。
     var hasPublicComments: Bool { id > 0 && !isCloud }
 }

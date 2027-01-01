@@ -2,13 +2,7 @@ import AVFoundation
 import Combine
 import SwiftUI
 
-/// 动态封面播放控制器。
 ///
-/// 线程规划：解析全部在 `MotionCoverService`（actor，后台执行），
-/// 这里只在主线程持有 `AVPlayer`；视频画面由 `AVPlayerLayer` 走 GPU
-/// 合成，不参与 SwiftUI 重绘，不会拖累界面动画掉帧。
-/// 可见性：只有大封面状态（`isActive`）才显示并播放；离开立即隐藏并
-/// 暂停解码，回到大封面 1 秒后再恢复，避免翻页时视频反复闪烁。
 @MainActor
 final class MotionCoverController: NSObject, ObservableObject {
     enum Phase: Equatable {
@@ -19,7 +13,6 @@ final class MotionCoverController: NSObject, ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .idle
-    /// 视频层是否可见（`isVisible` 成立后延迟 0.2 秒才置真）
     @Published private(set) var showsVideo = false
 
     private(set) var avPlayer: AVPlayer?
@@ -40,7 +33,6 @@ final class MotionCoverController: NSObject, ObservableObject {
         cancelShow()
         let id = track.id
         Task { [weak self] in
-            // 解析与下载在后台 actor；迟到结果按 trackID 丢弃
             let url = await MotionCoverService.shared.resolve(track: track)
             guard let self, self.currentTrackID == id else { return }
             guard let url else {
@@ -55,7 +47,6 @@ final class MotionCoverController: NSObject, ObservableObject {
         isVisible = visible
         cancelShow()
         if visible {
-            // 回到大封面：稍等 0.2 秒再恢复，避开翻页动画的前半程
             guard phase == .ready else { return }
             scheduleShow()
         } else {
@@ -87,7 +78,6 @@ final class MotionCoverController: NSObject, ObservableObject {
         avPlayer = newPlayer
 
         statusObserver?.cancel()
-        // KVO 回调线程不保证主线程，先切回主线程再碰 UI 状态
         statusObserver = item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
@@ -100,7 +90,6 @@ final class MotionCoverController: NSObject, ObservableObject {
                             if self.isVisible { self.scheduleShow() }
                         }
                     case .failed:
-                        // 解码失败：保持静态封面，等切歌重试
                         self.phase = .failed
                         self.showsVideo = false
                     default:
@@ -118,11 +107,8 @@ final class MotionCoverController: NSObject, ObservableObject {
                 self?.avPlayer?.seek(to: .zero)
                 self?.avPlayer?.play()
             }
-            // 循环依赖播放结束通知回卷；结束后 AVPlayer 自动停在末尾，
-            // 通知里 seek 到 0 再 play 即可无缝衔接。
         }
 
-        // 缓存命中时已经 ready：挂上就能安排显示
         if item.status == .readyToPlay {
             phase = .ready
             if isVisible { scheduleShow() }
@@ -146,13 +132,10 @@ final class MotionCoverController: NSObject, ObservableObject {
     }
 }
 
-/// 动态封面视频层。静态封面打底，视频淡入盖上去；失败或关闭时只剩静态图。
 struct AnimatedArtwork: View {
     @EnvironmentObject private var player: PlayerService
     @ObservedObject private var settings = SettingsManager.shared
     @StateObject private var controller = MotionCoverController()
-    /// 是否处于「可以显示视频」的状态：沉浸竖屏的大封面。歌词页、
-    /// 缩小封面等状态传 false，视频立即隐藏并暂停解码。
     var isActive: Bool = true
     var cornerRadius: CGFloat = 18
 
@@ -171,7 +154,6 @@ struct AnimatedArtwork: View {
             controller.setVisible(isActive)
         }
         .onDisappear {
-            // 播放页收起：暂停解码，省电防发热；回来 onAppear 恢复
             controller.setVisible(false)
         }
         .onChange(of: player.currentTrack?.id) { _ in
@@ -213,7 +195,6 @@ struct MotionCoverVideoLayer: NSViewRepresentable {
     let player: AVPlayer
 
     final class LayerView: NSView {
-        // AppKit 没有 layerClass：自定义 backing layer 走 makeBackingLayer
         override func makeBackingLayer() -> CALayer {
             let layer = AVPlayerLayer()
             layer.videoGravity = .resizeAspectFill

@@ -161,8 +161,6 @@ struct IOSNowPlayingPresentation<Content: View>: View {
                         dismissDragAction(usesCustomDrag: usesCustomDrag)
                     )
 
-                // 播放页里 push 了歌手 / 专辑页时，顶部横条是给播放页下拉关闭用的，
-                // 不该跟着盖到详情页上（还会占住导航栏的返回区域）。
                 if isInteractive && showsDragIndicator {
                     dragIndicator
                 }

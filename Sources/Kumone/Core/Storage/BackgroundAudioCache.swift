@@ -1,16 +1,8 @@
 #if os(iOS)
 import Foundation
 
-/// 后台音频缓存队列。
 ///
-/// 对齐 WellMusic 的 `AudioCacheManager`：播放链路只负责「入队」，不碰
-/// 磁盘；真正的下载由这里串行完成，并且**延迟 30 秒才开始**——起播那几秒
-/// 网络最脆弱，缓存下载一抢带宽，播放器的时间戳就会抖，逐字歌词跟着掉帧。
 ///
-/// 三条硬规则，逐条对应 WellMusic 的校验：
-/// 1. 已在下载 / 已在队列：同一首不重复下；
-/// 2. 本地已有完整文件：直接跳过；
-/// 3. 最近失败过：冷却期内不再白跑（试听流、半截响应）。
 @MainActor
 final class BackgroundAudioCache {
     static let shared = BackgroundAudioCache()
@@ -23,13 +15,9 @@ final class BackgroundAudioCache {
         let enqueuedAt: Date
     }
 
-    /// 起播后等这么久再开始下载，避免和播放抢带宽。
     private let startDelay: TimeInterval = 30
-    /// 失败后的冷却时间。
     private let failureCooldown: TimeInterval = 10 * 60
-    /// 待处理队列上限，满了丢最旧的（正在下的不受影响）。
     private let maxPending = 20
-    /// 小于这个体积视为坏响应（试听流、错误页）。
     private let minValidBytes: Int64 = 512 * 1024
 
     private var pending: [Job] = []
@@ -39,7 +27,6 @@ final class BackgroundAudioCache {
 
     private init() {}
 
-    /// 播放成功时调用。只入队，不做任何 IO。
     func enqueue(track: Track, url: URL, quality: String?, source: AudioCacheSource) {
         guard SettingsManager.shared.enableAudioCache else { return }
         guard !track.isCloud else { return }
@@ -70,12 +57,9 @@ final class BackgroundAudioCache {
         Task { await drain() }
     }
 
-    /// 串行消费：一次只下一首，同一时刻只有一条缓存连接。
     private func drain() async {
         while !pending.isEmpty {
             guard let next = pending.first else { break }
-            // 每个任务从**自己的入队时刻**起算；睡醒后重新取队首，
-            // 期间被清空或已失效的任务自然不会再执行。
             let remain = startDelay - Date().timeIntervalSince(next.enqueuedAt)
             if remain > 0 {
                 try? await Task.sleep(for: .seconds(min(remain, startDelay)))
@@ -142,7 +126,6 @@ final class BackgroundAudioCache {
             )
             return true
         } catch {
-            // byteCount 0 会让缓存层扔掉半截文件并清掉这次写入会话。
             _ = try? await AudioCache.shared.commitAndRetain(
                 session,
                 byteCount: 0,

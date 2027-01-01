@@ -5,39 +5,27 @@ import FoundationNetworking
 import CryptoKit
 import KumoneCrypto
 
-/// 某个平台解析出来的一份歌词（已解析成统一结构）。
 struct ProviderLyric {
     let platform: LyricPlatform
     let format: LyricTextFormat
     let lyrics: ParsedLyrics
     let rawLRC: String
-    /// 网易云原始响应留着做离线缓存；其它平台没有对应结构。
     let neteaseResponse: LyricResponse?
-    /// 与基准比对后整体平移的秒数，0 表示没动。
     var timeShift: TimeInterval = 0
     var providerName: String? = nil
-    /// Apple Music 的原始 TTML。上屏时交给 MelismaKit，保留对唱、伴唱和
-    /// ruby；其它平台没有这个字段。
     var rawTTML: String? = nil
 
     var isVerbatim: Bool { format.isVerbatim }
 }
 
-/// 三个平台的歌词搜索 / 抓取。
 ///
-/// 逻辑对齐 splayer-next：先搜索候选，用 `LyricMatching.pickBest` 挑同一首，
-/// 再只请求这一条的歌词。QQ 的 QRC、酷狗的 KRC 都要解密后才能看到逐字时间。
 enum LyricProviders {
-    // MARK: - 网易云
 
     static func netease(track: Track) async -> ProviderLyric? {
         guard let response = try? await MusicAPI.lyric(id: track.id) else { return nil }
         let yrc = (response.yrc?.lyric ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let parsed = LyricsParser.parse(response)
         guard !parsed.lines.isEmpty || parsed.isInstrumental else { return nil }
-        // 只有解析出来真的带逐字时间，才算逐字。`yrc` 字段非空但内容
-        // 只有行时间时，`parse(response:)` 会回退到 `lrc`——此时若仍标
-        // `.yrc`，上层会以为已经拿到逐字，不再去 QQ / 酷狗找。
         let format: LyricTextFormat = !yrc.isEmpty && parsed.hasWordTiming ? .yrc : .lrc
         return ProviderLyric(
             platform: .netease,
@@ -75,7 +63,6 @@ enum LyricProviders {
             neteaseResponse: response)
     }
 
-    // MARK: - QQ 音乐
 
     static let qqCommon: [String: Any] = [
         "ct": 11, "cv": 14_090_008, "v": 14_090_008,
@@ -145,9 +132,6 @@ enum LyricProviders {
             translation: raw.translation,
             romaji: raw.romaji)
 
-        // QRC 偶尔只覆盖前半首（副歌段落、版权段落不给逐字，甚至整段没有
-        // 行）。这时再要一份行级 LRC，把缺的行补到逐字歌词后面，别让
-        // 歌词唱到一半就断。QRC 完整时不发这次请求。
         if declared == .qrc {
             let total = Double(durationMS) / 1000
             let lastTime = parsed.lines.last?.time ?? 0
@@ -165,8 +149,6 @@ enum LyricProviders {
         }
 
         guard !parsed.lines.isEmpty else { return nil }
-        // QQ 也会对一部分歌只给行级 LRC。按实际解析结果标格式，
-        // 否则排序时会把它当成逐字，压过真正的 QRC。
         let format: LyricTextFormat = declared == .qrc && parsed.hasWordTiming ? .qrc : .lrc
         return ProviderLyric(
             platform: .qqmusic,
@@ -176,7 +158,6 @@ enum LyricProviders {
             neteaseResponse: nil)
     }
 
-    /// 取一份 QQ 歌词并解密。`qrc: true` 要逐字，`false` 要行级 LRC。
     private static func qqLyricPayload(
         songID: Int, title: String, artist: String, album: String,
         durationMS: Int, qrc: Bool
@@ -221,7 +202,6 @@ enum LyricProviders {
     }
 
     static func qqPost(_ payload: Data, signed: Bool) async -> [String: Any]? {
-        // 搜索必须走带 zzc 签名的 musics.fcg 网关；歌词接口留在 musicu.fcg。
         var urlString = signed
             ? "https://u.y.qq.com/cgi-bin/musics.fcg"
             : "https://u.y.qq.com/cgi-bin/musicu.fcg"
@@ -240,7 +220,6 @@ enum LyricProviders {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
-    /// zzc 签名：SHA1(payload) 取固定位置拼前后缀，中间 20 字节与掩码异或后 base64。
     static func qqSign(_ payload: String) -> String {
         let digest = Insecure.SHA1.hash(data: Data(payload.utf8))
             .map { String(format: "%02x", $0) }
@@ -305,10 +284,7 @@ enum LyricProviders {
         return String(data: Data(bytes: output, count: length), encoding: .utf8)
     }
 
-    // MARK: - 酷狗
 
-    /// 查询参数用的转义：`urlQueryAllowed` 不转义 `&` `+` `=`，歌名里带这些
-    /// 字符会把参数拆坏。
     private static let queryAllowed: CharacterSet = {
         var set = CharacterSet.urlQueryAllowed
         set.remove(charactersIn: "&+=")
@@ -352,9 +328,6 @@ enum LyricProviders {
         guard let (searchData, _) = try? await URLSession.shared.data(for: search),
               let searchJSON = (try? JSONSerialization.jsonObject(with: searchData)) as? [String: Any],
               let candidates = searchJSON["candidates"] as? [[String: Any]] else { return nil }
-        // 歌词搜索会给一堆同名版本（Live / 翻唱 / 伴奏）。以前直接拿第一条，
-        // 常常拿到时长差一大截的版本，跨平台校验把它判成「不同版本」丢掉，
-        // 最后只剩网易云。这里按时长差挑最接近的，并优先带 KRC 的候选。
         func score(_ item: [String: Any]) -> Int {
             let distance = abs((item["duration"] as? Int ?? 0) - max(durationMS, 0))
             let krc = (item["krctype"] as? Int) == 1 ? 0 : 2_000
@@ -395,7 +368,6 @@ enum LyricProviders {
             neteaseResponse: nil)
     }
 
-    /// 酷狗 KRC：base64 去掉头 4 字节，与 16 字节固定 key 循环异或，再 zlib。
     private static func krcDecrypt(_ content: String) -> String? {
         guard let data = Data(base64Encoded: content, options: .ignoreUnknownCharacters),
               data.count > 4 else { return nil }

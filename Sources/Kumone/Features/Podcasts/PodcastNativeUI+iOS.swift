@@ -1,6 +1,5 @@
 #if os(iOS)
 // UIKit pieces the ported podcast pages need: the native shelf/card/state
-// views the upstream app draws with, reduced to what the 播客 pages use.
 // All of it is adapted from the upstream project, not redesigned.
 import Combine
 import SwiftUI
@@ -858,7 +857,6 @@ extension CoverCardModel {
     }
 }
 
-/// ▶︎ 1.2万 on a dark translucent capsule.
 final class PlayCountBadgeView: UIView {
     var count = 0 {
         didSet {

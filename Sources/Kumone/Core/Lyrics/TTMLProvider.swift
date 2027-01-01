@@ -2,34 +2,20 @@
 import Foundation
 import MelismaKit
 
-/// 在线 TTML 歌词（AMLL TTML 库）。
 ///
-/// 和 splayer-next 的 `resolveTTMLOverlay` 同一条思路，但**不参与首屏竞速**：
-/// 平台的逐字歌词先上屏，这份在后台静默取回、解码、校验，通过才热替换。
-/// 没有条目、版本对不上、网络失败，全部静默放弃——屏幕上那份歌词不受影响。
 ///
-/// 之所以值得单独一路：TTML 是唯一带声部信息（`ttm:agent`）的格式，
-/// 对唱歌词能左右分列，伴唱 `x-bg`、ruby、间奏也能一起还原。yrc / qrc /
-/// krc 都只有一条时间轴，做不到这些。
 enum TTMLProvider {
-    /// 一份通过校验、可以直接装的 TTML。
     struct Upgrade {
         let document: LyricsDocument
-        /// 文档时间相对播放时间的偏移（秒）。TTML 与基准整体差一个前奏时
-        /// 用它对齐，装载后由歌词层加到播放时间上，逐字时间一起走。
         let shift: TimeInterval
         let origin: LyricOrigin
     }
 
-    /// 作为「第一优先源」取回的 TTML：文档和原始文本都要，后者要交给
-    /// MelismaKit 上屏并保留对唱 / 伴唱。
     struct Resolution {
         let document: LyricsDocument
         let text: String
     }
 
-    /// 不依赖基准歌词，直接按当前歌曲取一份 TTML。给歌词匹配的优先级
-    /// 链路用；取不到返回 nil，不影响后续 Apple / 平台兜底。
     static func resolve(track: Track) async -> Resolution? {
         guard let text = await fetch(track: track), !text.isEmpty,
               let document = try? await TTMLDecoder().decodeAsync(Data(text.utf8)),
@@ -38,14 +24,10 @@ enum TTMLProvider {
     }
 
     private static let base = "https://api.amll.dev/v1/lyrics/"
-    /// 对齐 LX 取链的 8 秒硬超时：歌词是锦上添花，不能拖住任何东西。
     private static let timeout: TimeInterval = 8
     private static let userAgent = "Kumone/2.0.0 (iOS)"
 
-    // MARK: - 对外入口
 
-    /// 取这首歌的 TTML，解码并校验。`baseline` 是当前已上屏的歌词，
-    /// 用来判断是不是同一个版本；没有基准时只信 id / 打分结果。
     static func upgrade(track: Track, baseline: ParsedLyrics?) async -> Upgrade? {
         guard let raw = await fetch(track: track), !raw.isEmpty else { return nil }
         guard let document = try? await TTMLDecoder().decodeAsync(Data(raw.utf8)),
@@ -53,8 +35,6 @@ enum TTMLProvider {
 
         var shift: TimeInterval = 0
         if let baseline, !baseline.lines.isEmpty {
-            // TTML 的伴唱行是独立 group，不参与版本比对，否则基准里没有
-            // 对应行，命中比例会被无谓拉低。
             let candidate = parsed(from: document)
             guard let checked = LyricMatching.verify(baseline: baseline, candidate: candidate)
             else { return nil }
@@ -72,12 +52,8 @@ enum TTMLProvider {
         return Upgrade(document: document, shift: shift, origin: origin)
     }
 
-    // MARK: - 取词
 
-    /// 先按网易云 id 直取（精确），未命中再按歌名搜索。
     ///
-    /// 云盘歌的 id 是上传条目，不能拿去撞公开曲库的 id——那种命中是
-    /// 「同 id 不同歌」，校验也救不回来。云盘歌直接走搜索。
     private static func fetch(track: Track) async -> String? {
         let idKey = "id:\(track.id)"
 
@@ -94,8 +70,6 @@ enum TTMLProvider {
                     await TTMLCache.shared.store(text, for: idKey)
                     return text
                 }
-                // 只有「明确没有」才记负缓存。超时 / 502 记进去等于
-                // 这首歌 6 小时内都别再想升级，网络抖一下就永久错过。
                 if result.definitive {
                     await TTMLCache.shared.store(nil, for: idKey)
                 }
@@ -120,7 +94,6 @@ enum TTMLProvider {
         }
     }
 
-    /// 按歌名 + 歌手搜候选，用和平台歌词同一套打分挑同一首，再按条目 id 取。
     private static func search(track: Track) async -> LyricResult {
         let keyword = ([track.name] + track.artists.map(\.name))
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -137,8 +110,6 @@ enum TTMLProvider {
               let page = try? JSONDecoder().decode(SearchResponse.self, from: data)
         else { return .failed }
 
-        // 一个条目可能挂了多个歌名（中/日/英），每个都当成候选，
-        // 让 `pickBest` 用当前歌名去对。
         let candidates: [LyricCandidate] = page.data.items.flatMap { item in
             item.musicNames.map { name in
                 LyricCandidate(
@@ -150,7 +121,6 @@ enum TTMLProvider {
                     durationMS: 0)
             }
         }
-        // 搜到了但一首都不像：这是明确结论，可以记负缓存。
         guard let best = LyricMatching.pickBest(candidates, for: track) else { return .none }
         return await get(["id": best.identifier])
     }
@@ -197,8 +167,6 @@ enum TTMLProvider {
         return .ok(data)
     }
 
-    /// 一次查询的结论。`definitive` 区分「确实没有」和「这次没问到」：
-    /// 只有前者能写负缓存，后者必须留给下次播放重试。
     private struct LyricResult {
         let text: String?
         let definitive: Bool
@@ -212,17 +180,11 @@ enum TTMLProvider {
         static let failed = LyricResult(text: nil, definitive: false)
     }
 
-    // MARK: - 校验用映射
 
-    /// 把 TTML 文档摊平成 `ParsedLyrics`，用于版本校验；Apple Music 的
-    /// TTML 也走这里做同一套校验。
-    /// 对唱信息、逐字时间一概不丢——真正的渲染仍用原始 `LyricsDocument`。
     static func parsed(from document: LyricsDocument) -> ParsedLyrics {
         var out = ParsedLyrics()
         out.lines = document.groups.enumerated().compactMap { index, group in
             let line = group.main
-            // 多出来的伴唱被解码器提升成独立 group，比对时跳过：
-            // 基准歌词里本来就没有它们。
             guard !line.isBackground, !line.text.isEmpty else { return nil }
             return LyricLine(
                 id: index,
@@ -237,7 +199,6 @@ enum TTMLProvider {
         return out
     }
 
-    // MARK: - 接口结构
 
     private struct GetResponse: Decodable {
         struct Payload: Decodable { let lyrics: String }
@@ -258,16 +219,12 @@ enum TTMLProvider {
     }
 }
 
-/// TTML 正负缓存：命中过的歌不再发请求，确认没有条目的歌短期内也不再问。
 ///
-/// 和 `MusicURLCache` 不同，这里放在 actor 里：TTML 单条 20 KB 上下，
-/// 首次读盘和写盘都不该压在主线程上。
 actor TTMLCache {
     static let shared = TTMLCache()
 
     enum Lookup {
         case hit(String)
-        /// 明确查过、没有条目。TTL 内直接放弃，避免每首歌都白跑一次搜索。
         case negative
         case miss
     }
@@ -277,7 +234,6 @@ actor TTMLCache {
         var savedAt: Date
     }
 
-    /// 有词的留一周；没词的留 6 小时（新投稿随时可能补上）。
     private let positiveTTL: TimeInterval = 7 * 24 * 3600
     private let negativeTTL: TimeInterval = 6 * 3600
     private let limit = 200

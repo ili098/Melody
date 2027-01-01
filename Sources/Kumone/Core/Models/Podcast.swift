@@ -1,24 +1,18 @@
 import Foundation
 
-// MARK: - 播客（网易云电台 / djradio）
 
-/// 一档播客，列表、搜索和详情页共用。
 struct PodcastRadio: Decodable, Hashable, Identifiable {
     let id: Int
     let name: String
     let picUrl: String?
-    /// 详情页的完整简介。
     let description: String?
-    /// 列表里的一句话推荐语。
     let recommendText: String?
     let category: String?
     let categoryId: Int
     let programCount: Int
     let subCount: Int
     let playCount: Int
-    /// 主播。
     let dj: PlaylistCreator?
-    /// 是否已订阅；只有详情页会给。
     let subscribed: Bool
     let radioFeeType: Int
     let lastProgramName: String?
@@ -58,7 +52,6 @@ struct PodcastRadio: Decodable, Hashable, Identifiable {
     }
 }
 
-/// 一期节目。音频本体是 `mainSong`，走官方音源播放。
 struct PodcastProgram: Decodable, Hashable, Identifiable {
     let id: Int
     let name: String
@@ -66,7 +59,6 @@ struct PodcastProgram: Decodable, Hashable, Identifiable {
     let coverUrl: String?
     let durationMS: Int
     let createTime: Int
-    /// 节目在播客内的序号。
     let serialNum: Int
     let listenerCount: Int
     let likedCount: Int
@@ -115,8 +107,6 @@ struct PodcastProgram: Decodable, Hashable, Identifiable {
         dj = try? c.decode(PlaylistCreator.self, forKey: .dj)
     }
 
-    /// 交给播放器的 `Track`。id 用 `mainSong.id`（官方取链按它播放），
-    /// 名称/封面/时长用节目自己的；`programID` 让播放层强制走官方音源。
     var track: Track? {
         guard let song = mainSong, song.id > 0 else { return nil }
         let host = (dj ?? radio?.dj)?.nickname

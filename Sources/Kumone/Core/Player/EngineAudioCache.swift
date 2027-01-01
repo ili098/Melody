@@ -40,8 +40,6 @@ actor EngineAudioCache {
     }
 
     private static let partSuffix = ".part"
-    /// 缓存上限的默认值键。SettingsManager 里同名键只在 macOS 暴露，
-    /// 引擎缓存是跨平台的，所以这里自带一份。
     static let cacheLimitKey = "settings.audioCacheLimit"
     static let defaultCacheLimit: Int64 = 2_147_483_648
     /// Timed lyrics, written by `LyricsSidecar` for the hand-over picker. It
@@ -184,10 +182,7 @@ actor EngineAudioCache {
             || VocalStemCache.isSidecar(url)
     }
 
-    // MARK: - 缓存管理
 
-    /// 一首缓存的完整音频。文件名里带着 `trackID-档位-来源.扩展名`，
-    /// 「缓存管理」页据此分组；歌名/歌手另由 `PlaybackCacheCatalog` 记。
     struct CachedFile: Identifiable, Hashable, Sendable {
         let url: URL
         let trackID: Int
@@ -200,7 +195,6 @@ actor EngineAudioCache {
         var id: String { url.path }
     }
 
-    /// 所有可复用的整首音频（不含 `.part`、歌词与音轨侧车）。
     func cachedFiles() -> [CachedFile] {
         lookupDirectories
             .flatMap { files(in: $0) }
@@ -210,7 +204,6 @@ actor EngineAudioCache {
             }
     }
 
-    /// 某首歌最新的一份缓存文件。
     func cachedFile(trackID: Int) -> CachedFile? {
         lookupDirectories
             .flatMap { files(in: $0) }
@@ -219,8 +212,6 @@ actor EngineAudioCache {
             .flatMap(Self.cachedFile)
     }
 
-    /// 删掉某首歌的全部缓存（所有档位/来源），连同紧随音频的 `.lrc`。
-    /// 正在写的 `.part` 不动：那是当前播放的流镜像。
     @discardableResult
     func removeCachedFiles(trackID: Int) -> Int {
         var removed = 0
@@ -240,7 +231,6 @@ actor EngineAudioCache {
         return removed
     }
 
-    /// 文件名前半段就是 trackID，第 2 段是档位，其余是来源。
     private static func trackID(of url: URL) -> Int? {
         Int(url.lastPathComponent.prefix { $0 != "-" })
     }

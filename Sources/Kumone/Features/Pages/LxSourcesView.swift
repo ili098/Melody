@@ -4,27 +4,19 @@ import UniformTypeIdentifiers
 import UIKit
 #endif
 
-/// 「自定义音源」管理页。
 ///
-/// 播放时按列表从上到下依次尝试；每个脚本内部再按偏好音质逐档下降。
-/// 顶部的「当前播放」卡片直接给出最近一次解析的实际音源、音质与文件大小。
 struct LxSourcesView: View {
     @StateObject private var store = LxScriptStore.shared
     @ObservedObject private var diagnostics = PlaybackDiagnostics.shared
     @State private var importing = false
     @State private var errorMessage: String?
     @State private var showPlaybackInfo = false
-    /// 「从 URL 导入」弹窗：很多音源以链接分享（gist / 网盘直链），
-    /// 粘一个地址就能装，不必先下载成文件再走文件选择器。
     @State private var showURLImport = false
     @State private var urlText = ""
     @State private var isFetchingURL = false
     @ObservedObject private var settings = SettingsManager.shared
-    /// 正在检查更新的音源（按钮上显示进度）
     @State private var checkingScripts: Set<String> = []
-    /// 检查更新模式：每行右侧的启停开关临时换成「更新」按钮
     @State private var isCheckMode = false
-    /// 手动检查发现的更新弹窗：挂在音源页上，保证盖在设置 sheet 之上
     @ObservedObject private var updateCenter = LxUpdateCenter.shared
 
     var body: some View {
@@ -51,8 +43,6 @@ struct LxSourcesView: View {
         #else
         .fileImporter(
             isPresented: $importing,
-            // `UTType.javascript` 在 macOS 的 UniformTypeIdentifiers 里也不存在，
-            // 用纯文本 + 任意文件，选完再按内容校验。
             allowedContentTypes: [.plainText, .data],
             allowsMultipleSelection: false
         ) { result in
@@ -96,7 +86,6 @@ struct LxSourcesView: View {
         .onAppear { store.load() }
     }
 
-    // MARK: - 当前播放
 
     private var nowPlayingSection: some View {
         Section {
@@ -148,8 +137,6 @@ struct LxSourcesView: View {
         case .cloud:
             return "云盘 · \(qualityLabel(report.servedQuality))"
         case .official:
-            // 非云盘歌本不该走官方。走到这里说明 LX 全挂了在兜底，
-            // 标题要写清楚，否则看起来像「LX 根本没被调用」。
             if report.fallbackReason != nil {
                 return "官方兜底 · \(qualityLabel(report.servedQuality))"
             }
@@ -180,7 +167,6 @@ struct LxSourcesView: View {
         return parts.joined(separator: " · ")
     }
 
-    // MARK: - 音源链
 
     private var scriptsSection: some View {
         Section {
@@ -268,8 +254,6 @@ struct LxSourcesView: View {
             Spacer(minLength: 4)
 
             if isCheckMode {
-                // 检查模式：启停开关临时换成更新按钮（胶囊样式，与更新
-                // 弹窗主按钮一致）
                 Button {
                     Task { await checkUpdate(script) }
                 } label: {
@@ -303,7 +287,6 @@ struct LxSourcesView: View {
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
-        // 长按拖动排序：拖起一行放到目标行上松手即换位，不再进排序模式。
         .draggable(script.id)
         .dropDestination(for: String.self) { items, _ in
             guard let draggedID = items.first,
@@ -318,8 +301,6 @@ struct LxSourcesView: View {
             return true
         } isTargeted: { _ in }
         #if os(iOS)
-        // iOS 上完全不放 contextMenu：长按是拖动排序的入口。停用只走
-        // 行上的开关，右滑删除。
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
                 delete(script)
@@ -370,7 +351,6 @@ struct LxSourcesView: View {
             .background(color.opacity(0.14), in: Capsule())
     }
 
-    // MARK: - 导入
 
     private var importSection: some View {
         Section {
@@ -395,19 +375,11 @@ struct LxSourcesView: View {
         }
     }
 
-    // MARK: - 检查更新
 
-    /// 单个音源检查更新：拉它的更新地址（raw .js），比对远端 `@version`。
-    /// 10 秒封顶，超时/失败立即出结果，不排队。
-    /// 检查单个音源的更新。两条路径：
-    /// ① 脚本头部有 `@updateUrl`：直接拉远端比对 `@version`（快，结果即时）；
-    /// ② lx 标准机制：重新加载脚本，脚本 init 时自带的检查逻辑会跑，
-    ///    发现新版本通过 showUpdateAlert 上报宿主，自动弹提示。
     private func checkUpdate(_ script: LxScript) async {
         checkingScripts.insert(script.id)
         defer { checkingScripts.remove(script.id) }
 
-        // 兜底路径：头部写了解析得到的更新地址才走直接比对
         if let address = store.updateURL(for: script.id),
            let url = URL(string: address),
            url.scheme == "http" || url.scheme == "https" {
@@ -425,7 +397,6 @@ struct LxSourcesView: View {
                     return
                 }
                 let meta = LxScript.parseMeta(raw)
-                // 更新地址指向其它音源时拒绝，防止误更新
                 guard !meta.name.isEmpty, meta.name == script.name else {
                     showToast("「\(script.name)」检查失败：更新地址指向其它音源")
                     return
@@ -451,12 +422,10 @@ struct LxSourcesView: View {
             return
         }
 
-        // lx 标准路径：重载脚本，让它跑自带的检查并上报
         await LxPlaybackService.shared.reloadAndWarmup(scriptID: script.id, mode: .manual)
         showToast("「\(script.name)」已开始检查，若发现新版本会自动弹出提示")
     }
 
-    /// 粘贴音源链接直接导入：下载正文按 `.js` 存档，名字取自链接末段。
     private func importFromURL() async {
         let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), url.scheme == "http" || url.scheme == "https" else {
@@ -490,8 +459,6 @@ struct LxSourcesView: View {
 
     private func startImport() {
         #if os(iOS)
-        // 设置页本身就是一个 sheet，SwiftUI 的 .fileImporter 挂在
-        // NavigationStack 子页里不会弹出，这里直接用 UIKit 选择器。
         LxScriptImporter.present { url in
             importFile(at: url)
         }
@@ -557,10 +524,7 @@ struct LxSourcesView: View {
 }
 
 #if os(iOS)
-/// 用 UIKit 的文件选择器直接 present。
 ///
-/// 设置页本身是 sheet，`.fileImporter` 挂在其 NavigationStack 子页上时
-/// 不会弹出（iOS 18 的嵌套呈现限制），所以这里绕过 SwiftUI 的呈现层。
 @MainActor
 enum LxScriptImporter {
     static func present(onPick: @escaping (URL) -> Void) {
@@ -574,8 +538,6 @@ enum LxScriptImporter {
             top = presented
         }
 
-        // `.item` 而不是 `.javascript`：文件 App 里 .js 的类型标识并不统一，
-        // 限得太死会把脚本显示成灰色不可选。
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
         picker.allowsMultipleSelection = false
         picker.shouldShowFileExtensions = true
@@ -586,7 +548,6 @@ enum LxScriptImporter {
         top.present(picker, animated: true)
     }
 
-    /// UIDocumentPickerViewController 的 delegate 是 weak，得自己拿住。
     private static var holder: Delegate?
 
     private final class Delegate: NSObject, UIDocumentPickerDelegate {

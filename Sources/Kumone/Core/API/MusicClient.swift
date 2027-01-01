@@ -44,9 +44,6 @@ final class MusicClient: @unchecked Sendable {
     private static let eapiAppVersion = "3.1.17.204416"
     private static let eapiOSVersion = "Microsoft-Windows-10-Professional-build-19045-64bit"
     private static let eapiChannel = Upstream.tag
-    /// 手机客户端（网易云 App）的伪装参数：个性化推荐类接口的内容池按
-    /// 客户端类型下发——官方 App 是 iphone 端，之前全走 pc，返回的推荐
-    /// 歌单、雷达歌单与官方 App 同账号下不一致。
     private static let iphoneOSVersion = "16.2"
     private static let iphoneAppVersion = "9.0.90"
 
@@ -275,8 +272,6 @@ final class MusicClient: @unchecked Sendable {
         let now = Date().timeIntervalSince1970
         var header: [String: String]
         if clientOS == "iphone" {
-            // 网易云 App 同款（对齐开源 NeteaseCloudMusicApi 的 eapi 移动端
-            // 伪装）：个性化推荐、雷达歌单按它渲染，与官方 App 内容一致。
             header = [
                 "osver": Self.iphoneOSVersion,
                 "deviceId": Self.deviceID,

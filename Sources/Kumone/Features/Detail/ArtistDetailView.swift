@@ -102,9 +102,6 @@ struct ArtistDetailView: View {
                                     .frame(width: isCompact ? 80 : 100)
                                 }
                                 .buttonStyle(.interactiveCard)
-                                // 和专辑卡一样：横向滚动复用单元格时，
-                                // 不绑定稳定身份会让点击落到复用前的旧
-                                // 视图上，触发相邻/过期链接。
                                 .id(sim.id)
                             }
                             Spacer().frame(width: (isCompact ? 16 : Theme.Layout.contentInset) - 16)
@@ -299,8 +296,6 @@ struct ArtistDetailView: View {
             )
         }
         .buttonStyle(.interactiveCard)
-        // 横向滚动会复用单元格；不绑定稳定身份时，点击命中可能落到
-        // 复用前的旧视图上，触发相邻链接的跳转。
         .id(album.id)
     }
 

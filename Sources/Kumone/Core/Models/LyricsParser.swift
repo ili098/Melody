@@ -40,16 +40,8 @@ struct ParsedLyrics: Hashable {
 
     var isEmpty: Bool { lines.isEmpty }
 
-    /// 是否真的带逐字时间轴：至少一行被切成两个以上、时间不同的词。
     ///
-    /// 光看 `format` 不可靠：平台常常返回一个非空的 `yrc` 字段，里面却
-    /// 只有整行时间（甚至是空的 JSON 头），解析时会回退成 `lrc`。这时
-    /// 若还按「逐字」处理，解析器就会跳过 QQ / 酷狗的逐字搜索，渲染器
-    /// 也会把整行当成一个词去扫光。
     var hasWordTiming: Bool {
-        // 过半的行都带逐字时间才算「逐字歌词」。只有零星一两行带词
-        // （平台偶尔给半份 yrc）不值得当成逐字——那份歌词通常还不如
-        // QQ / 酷狗的完整逐字，应该继续去搜。
         guard !lines.isEmpty else { return false }
         let timed = lines.filter { ($0.words?.count ?? 0) > 1 }.count
         return timed * 2 >= lines.count
@@ -72,22 +64,16 @@ struct ParsedLyrics: Hashable {
     }
 }
 
-/// 歌词原始的逐字格式。`yrc` 来自网易云，`qrc` 来自 QQ 音乐，`krc` 来自
-/// 酷狗；三者都能给出每个字的时间，`lrc` 只有整行时间。
 enum LyricTextFormat: String, Codable, CaseIterable {
     case yrc
     case qrc
     case krc
     case lrc
-    /// 在线 TTML（AMLL TTML 库）。原文由 MelismaKit 的 `TTMLDecoder` 解码，
-    /// 不经过下面这套平台格式解析器；这里只用于来源标记和「是不是逐字」。
     case ttml
 
     var isVerbatim: Bool { self != .lrc }
 }
 
-/// 歌词当前处于哪一步。播放页用它区分「还在加载」和「确实没有歌词」。
-/// 没有这个区分时，取不到歌词只能一直转圈，看起来像卡死。
 enum LyricsLoadPhase: Equatable {
     case idle
     case loading
@@ -160,8 +146,6 @@ enum LyricsParser {
             }
             words.removeAll { $0.text.isEmpty }
             if words.isEmpty {
-                // 这一行有行级时间、却没有逐字元组：之前直接 continue，
-                // 整行被丢掉，歌词唱到后半段就一片空白。按整行保留。
                 let plain = String(line[head.range.upperBound...])
                     .trimmingCharacters(in: .whitespaces)
                 guard !plain.isEmpty else { continue }
@@ -178,14 +162,9 @@ enum LyricsParser {
         return lines
     }
 
-    /// QQ 音乐的 QRC：行首 `[start,dur]`，行内 `(start,dur[,?])字`，时间轴是
-    /// 全曲绝对毫秒。云端返回的是包在 XML 里的转义文本，先剥壳再按字切。
     static func parseQRC(_ qrc: String) -> [LyricLine] {
         let body = strippingQRCWrapper(qrc)
         let timed = parseTimedWords(body, relative: false)
-        // QRC 有时后半段退回成普通的 `[00:12.34]词`：`[起始,时长]` 解析器
-        // 一行都认不出来，歌词就断在半路。把这类行按 LRC 读出来补进去，
-        // 逐字部分保持原样。
         let plain = parseLRC(body)
         guard !plain.isEmpty else { return timed }
         if timed.isEmpty {
@@ -211,13 +190,10 @@ enum LyricsParser {
         return base.lines
     }
 
-    /// 酷狗的 KRC：行首 `[start,dur]`，行内 `<offset,dur,0>字`，offset 相对
-    /// 本行起点。
     static func parseKRC(_ krc: String) -> [LyricLine] {
         parseTimedWords(krc, relative: true)
     }
 
-    /// Shared parser for the two 逐字 formats. Everything before the first
     /// tuple, and between two tuples, is the previous word's text — so literal
     /// parentheses in the lyric survive (QRC does not escape them).
     private static func parseTimedWords(_ body: String, relative: Bool) -> [LyricLine] {
@@ -234,11 +210,6 @@ enum LyricsParser {
             let content = String(line[head.range.upperBound...])
             var words: [LyricWord] = []
             var segmentStart = content.startIndex
-            // 文本写在时间元组前面，所以第一个元组前的那段字属于第一个字。
-            // 之前的写法只会把它拼到「上一个字」上，而第一个字还没有上一个，
-            // 于是每行开头都被吞掉——「Oh my she's a long way」变成
-            // 「my she's a long way」，「Self-love he don't…」变成
-            // 「love he don't…」。先攒着，等第一个字建出来再放进去。
             var pending = ""
             for match in content.matches(of: tuple) {
                 let text = String(content[segmentStart..<match.range.lowerBound])
@@ -274,9 +245,6 @@ enum LyricsParser {
             }
             words.removeAll { $0.text.isEmpty }
             if words.isEmpty {
-                // 同 parseYRC：只有行级时间、没有逐字元组的行（QRC 的
-                // 副歌/尾声段落很常见）以前会被整行丢掉，听感上就是
-                // 「后半段没有歌词」。按整行保留，至少能正常显示。
                 let plain = content.trimmingCharacters(in: .whitespaces)
                 guard !plain.isEmpty else { continue }
                 let end = lineDuration > 0 ? lineStart + lineDuration : lineStart + 4
@@ -292,14 +260,9 @@ enum LyricsParser {
         return lines
     }
 
-    /// QRC 的云端文本是 `<QrcInfos><Lyric_1 LyricContent="…"/>`，属性里再套一层
-    /// HTML 实体。取出内容并还原换行，否则一个 `[0,2250]` 都匹配不到。
     private static func strippingQRCWrapper(_ body: String) -> String {
         guard let marker = body.range(of: "LyricContent=\"") else { return body }
         let rest = body[marker.upperBound...]
-        // 结束位置要认真正的 `" />`，不能只找第一个引号：歌词里出现一个
-        // 没转义的英文引号（`"Gotta"` 之类），按第一个引号截断就会把
-        // 那一句之后的整段歌词切掉，表现就是后半段全没了。
         let end = rest.range(of: #""\s*/>"#, options: .regularExpression)
             ?? rest.range(of: "\"", options: .backwards)
         let content = end.map { String(rest[..<$0.lowerBound]) } ?? String(rest)
@@ -317,7 +280,6 @@ enum LyricsParser {
         return text
     }
 
-    /// 把任意来源的歌词解析成统一的 `ParsedLyrics`，并合入翻译 / 罗马音。
     static func parse(
         format: LyricTextFormat,
         content: String,
@@ -325,8 +287,6 @@ enum LyricsParser {
         romaji: String? = nil
     ) -> ParsedLyrics {
         var out = ParsedLyrics()
-        // TTML 走自己的解码器（MelismaKit），这里不重复实现。真把原文
-        // 喂给 LRC / YRC 解析器只会得到一堆带尖括号的乱行。
         if format == .ttml { return out }
         var lines: [LyricLine]
         switch format {
@@ -335,8 +295,6 @@ enum LyricsParser {
         case .qrc:
             lines = parseQRC(content)
             if lines.isEmpty {
-                // 一部分歌只给行级 LRC，外面仍然套着 `<QrcInfos>` 壳。
-                // 先剥壳再按普通 LRC 读，别把这份歌词丢掉。
                 lines = lineLevelLines(
                     from: strippingQRCWrapper(content), isInstrumental: &out.isInstrumental)
             }
@@ -368,9 +326,6 @@ enum LyricsParser {
             out = parse(format: .lrc, content: lrc, translation: translation, romaji: romaji)
         } else {
             out = parse(format: .yrc, content: yrc, translation: translation, romaji: romaji)
-            // 有些歌的 yrc 只覆盖前半段（平台对副歌/版权段落只给整行时间），
-            // 只读 yrc 的话歌词播到一半就没了。用同一份 lrc 把缺的行补回来，
-            // 逐字部分保留，补进来的是整行高亮。
             if !lrc.isEmpty {
                 let full = parse(
                     format: .lrc, content: lrc, translation: translation, romaji: romaji)
@@ -387,21 +342,11 @@ enum LyricsParser {
         return out
     }
 
-    /// 把整行歌词里 yrc 没有覆盖到的行补进逐字歌词。
     ///
-    /// 只补「时间上确实空着」的行：同一句在 yrc 里已经存在（时间差 0.35 秒
-    /// 以内），或者落在某条逐字行的演唱区间里，都不重复添加。补进来的行
-    /// 没有逐字时间，渲染器会按整行点亮，听感上仍然对得上。
     static func appendMissingLines(_ full: ParsedLyrics, into partial: inout ParsedLyrics) {
         let existing = partial.lines
         guard !existing.isEmpty, !full.lines.isEmpty else { return }
-        // 两个格式的时间轴未必同源：不少歌的 lrc 带自己的 offset，拿它的
-        // 绝对时间去补 yrc 的后半段，补进来的整段会和逐字部分错开半拍。
-        // 用两边文字相同的行估一个中位偏差，把补的行对齐到 yrc 的基准。
         let shift = lrcShift(full: full.lines, yrc: existing)
-        // 逐字里已经有的句子，lrc 里同名的行不再补。两份歌词对同一句的
-        // 起点能差好几秒，只靠时间窗挡不住；按文字出现次数配对：逐字里
-        // 出现几次，就跳过 lrc 里的前几次，多出来的（真副歌重复）照补。
         var verbatimCounts: [String: Int] = [:]
         for line in existing {
             let key = dedupeKey(line.text)
@@ -417,16 +362,12 @@ enum LyricsParser {
             if !key.isEmpty { occurrences[key] = occurrence + 1 }
 
             if existing.contains(where: { abs($0.time - line.time) < 0.35 }) { continue }
-            // 行尾以最后一个字真正唱完的时间为准。QQ 的 yrc 有时把整行的
-            // duration 写成「一直到曲末」，拿 $0.end 判断会把后面所有行
-            // 都当成落在这句里，补完全被跳过——歌词播到一半就没了。
             if existing.contains(where: {
                 let realEnd = $0.words?.last?.end ?? $0.end
                 return line.time >= $0.time && line.time < min($0.end, realEnd) - 0.1
             }) {
                 continue
             }
-            // 同上：这一句逐字里已经有了，跳过 lrc 里的同序出现。
             if !key.isEmpty, occurrence < (verbatimCounts[key] ?? 0) { continue }
             extra.append(LyricLine(
                 id: nextNegativeID,
@@ -443,14 +384,10 @@ enum LyricsParser {
         partial.lines = (existing + extra).sorted { $0.time < $1.time }
     }
 
-    /// 比对重复行用的规范化文本：忽略大小写、空白和标点，
-    /// 两份歌词的同一句常常只差一个引号或空格。
     private static func dedupeKey(_ text: String) -> String {
         String(text.lowercased().filter { !$0.isWhitespace && !$0.isPunctuation })
     }
 
-    /// 用文本相同的行估算 lrc 相对 yrc 的整体偏移。样本太少、或者偏差
-    /// 大到不像「同一份歌词错了个基准」时返回 0，宁可不移。
     private static func lrcShift(full: [LyricLine], yrc: [LyricLine]) -> TimeInterval {
         var deltas: [TimeInterval] = []
         for line in full {
@@ -470,7 +407,6 @@ enum LyricsParser {
         return median
     }
 
-    /// 把歌词行还原成标准 LRC，供 AutoMix 的歌词时序和离线缓存使用。
     static func lrcText(from lines: [LyricLine]) -> String {
         lines.map { line in
             let minutes = Int(line.time) / 60
@@ -480,9 +416,6 @@ enum LyricsParser {
         }.joined(separator: "\n")
     }
 
-    /// 带逐字时间的行还原成 `yrc` 文本（毫秒）：
-    /// `[行起,行时长](词起,词时长,0)词…`。解析器读回来是同一份逐字，
-    /// 离线侧车和导出都用它。
     static func yrcText(from lines: [LyricLine]) -> String {
         lines.compactMap { line -> String? in
             guard let words = line.words, words.count > 1 else { return nil }
@@ -499,7 +432,6 @@ enum LyricsParser {
         }.joined(separator: "\n")
     }
 
-    /// LRC 头部的 `[offset:毫秒]`。正数让歌词提前，负数延后。
     private static func lrcOffset(in text: String) -> TimeInterval {
         let tag = #/\[offset:\s*([+-]?\d+)\s*\]/#
         guard let match = text.firstMatch(of: tag),
@@ -511,9 +443,6 @@ enum LyricsParser {
     private static func lineLevelLines(from content: String, isInstrumental: inout Bool) -> [LyricLine] {
         var main = parseLRC(content)
 
-        // LRC 的 `[offset:+/-毫秒]`：正值表示歌词提前显示，整个时间轴要
-        // 一起减掉。以前完全没读这个标签，凡是带 offset 的歌词都会整体
-        // 偏一首歌——逐字和逐行都会出现「人声和字错开半拍」。
         let offset = lrcOffset(in: content)
         if offset != 0 {
             main = main.map { (time: max(0, $0.time - offset), text: $0.text) }
@@ -575,8 +504,6 @@ enum LyricsParser {
         }
     }
 
-    /// QQ 音乐在没有翻译的行上会返回 `//`、`—` 这类占位符，网易云偶尔也会给
-    /// `//`。它们不是歌词，直接丢掉，免得歌词下面多出一行斜杠。
     private static func isPlaceholderSecondary(_ text: String) -> Bool {
         let compact = text.filter { !$0.isWhitespace }
         guard !compact.isEmpty else { return true }

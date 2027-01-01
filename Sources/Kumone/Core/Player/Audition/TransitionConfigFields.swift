@@ -324,7 +324,6 @@ extension TransitionPlanner.Config {
                   + "补偿到顶（+6 dB）之后人声还是会跟着推子一起走。",
               0, 20, 0.5, 1, \.vocalCarryWindowSeconds),
 
-        // --- 专辑连播（#263）。默认开，不归意图层管。
         boolField("albumSequentialGapless", "intent",
                   "开（默认）= 同专辑且在原队列里相邻的一对，直接按没有 AutoMix 的方式"
                       + "无缝交接，不叠加、不淡出——专辑里歌与歌之间的衔接本来就是作品的一部分。"

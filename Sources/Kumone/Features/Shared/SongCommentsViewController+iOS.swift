@@ -11,8 +11,6 @@ import UIKit
 ///   right column. Add it as a child controller anywhere; set `isActive` when
 ///   it is on screen so the first page loads only when the comments are looked at.
 ///
-/// Both offer 推荐 / 最热 / 最新, page as the list scrolls, like comments,
-/// and open a comment's replies (楼层) in place.
 final class SongCommentsViewController: UIViewController, UISheetPresentationControllerDelegate {
     enum Style { case sheet, embedded }
 
@@ -24,9 +22,6 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
     var isActive = false {
         didSet { if isActive { loadIfNeeded() } }
     }
-    /// 「查看更多回复」交给外层 SwiftUI 用同一个弹窗壳去展示，
-    /// 保证楼层和评论区是同一套 detent / 把手 / 液态玻璃 / 配色。
-    /// 没设时（内嵌列）退回 UIKit 自己 present。
     var onOpenReplies: ((CommentFloorTarget) -> Void)?
 
     private let account = AccountStore.shared
@@ -54,8 +49,6 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
         view.addPinnedSubview(stack)
         switch style {
         case .sheet:
-            // iOS 26 的 medium detent 自带原生液态玻璃底，内容层必须留空
-            // 才能透出来；以前铺不透明 systemBackground，整张弹窗就是一块白板。
             if #available(iOS 26.0, *) {
                 view.backgroundColor = .clear
             } else {
@@ -218,7 +211,6 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
 
         var sections: [CommentListController.Section] = []
         // No title over the first group: the order already says what it is.
-        // 推荐 lists 热门 then 最新, so the second group keeps its divider.
         switch content.sort {
         case .recommended:
             sections.append(.init(id: "hot", title: nil, comments: content.hot))
@@ -234,9 +226,6 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
         list.apply(.init(phase: content.phase, sections: sections, isLoadingMore: content.isLoadingMore,
                          loadMoreError: content.loadMoreError, showsEnd: !content.hasMore && !paged.isEmpty,
                          pending: content.pendingLikes, canLike: account.authenticatedAccountID != nil,
-                         // 推荐、最热、最新三档都能点进楼层：楼层接口只认
-                         // 歌曲 threadID 和评论 ID，推荐流里的热门/最新评论
-                         // 一样是顶层评论，没有理由把它关掉。
                          showsReplyLinks: true))
     }
 
@@ -261,20 +250,17 @@ final class SongCommentsViewController: UIViewController, UISheetPresentationCon
     private func openReplies(_ comment: SongComment) {
         guard presentedViewController == nil else { return }
         let target = CommentFloorTarget(threadID: content.threadID, parent: comment)
-        // 评论区弹窗走 SwiftUI，楼层也交给它用同一套壳来开。
         if let onOpenReplies {
             onOpenReplies(target)
             return
         }
         let floor = CommentFloorViewController(track: track, threadID: target.threadID, parent: target.parent)
         floor.modalPresentationStyle = .pageSheet
-        // 内嵌评论列本身固定深色，楼层跟着固定深色，不跟随系统浅色底。
         floor.overrideUserInterfaceStyle = .dark
         if let sheet = floor.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
             sheet.selectedDetentIdentifier = .medium
             sheet.prefersGrabberVisible = true
-            // 楼层列表自己滚动，不靠上滑把弹窗顶到全屏。
             sheet.prefersScrollingExpandsWhenScrolledToEdge = false
         }
         SongCommentsPresenter.presenter(for: self)?.present(floor, animated: true)
@@ -300,7 +286,6 @@ enum SongCommentsPresenter {
             sheet.detents = isPad ? [.large()] : [.medium(), .large()]
             sheet.selectedDetentIdentifier = isPad ? .large : .medium
             sheet.prefersGrabberVisible = true
-            // 列表自己滚动，不靠上滑把弹窗顶到全屏；只有拖把手才升降。
             sheet.prefersScrollingExpandsWhenScrolledToEdge = false
             sheet.delegate = controller
         }
@@ -316,9 +301,7 @@ enum SongCommentsPresenter {
     }
 }
 
-// MARK: - Replies (楼层)
 
-/// 「查看 N 条回复」要打开的那一条楼。SwiftUI 侧拿它当 sheet(item:) 的标识。
 struct CommentFloorTarget: Identifiable, Hashable {
     let threadID: String
     let parent: SongComment
@@ -346,7 +329,6 @@ final class CommentFloorViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // iOS 26 原生玻璃底由 sheet 自己画；这里铺白会把玻璃盖住。
         if #available(iOS 26.0, *) {
             view.backgroundColor = .clear
         } else {
@@ -354,8 +336,6 @@ final class CommentFloorViewController: UIViewController {
         }
         view.accessibilityIdentifier = "commentFloor"
 
-        // 楼层是独立的系统底部弹窗：不再放左上角返回，改成右上角
-        // 「完成」。iOS 26 用原生液态玻璃按钮，低于 26 退回普通按钮。
         let done = UIButton(type: .system)
         if #available(iOS 26.0, *) {
             var configuration = UIButton.Configuration.glass()
@@ -382,7 +362,6 @@ final class CommentFloorViewController: UIViewController {
         bar.addSubview(titleLabel)
         view.addSubview(bar)
         NSLayoutConstraint.activate([
-            // 让出把手的高度，标题和「完成」不会被抓手盖住。
             bar.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
             bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -418,8 +397,6 @@ final class CommentFloorViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // 再关一次：sheet 在展示过程中会重新同步一次滚动与 detent 的
-        // 关系，提前设好的值偶尔会被顶回去，表现就是「有概率」上滑变全屏。
         sheetPresentationController?.prefersScrollingExpandsWhenScrolledToEdge = false
     }
 
@@ -516,10 +493,6 @@ final class CommentListController: UIViewController, UICollectionViewDelegate {
         collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: UICollectionViewCompositionalLayout(section: section))
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .clear
-        // 评论很少时内容撑不满，scroll view 不能滚，向上拖会被 sheet 当成
-        // 拉伸手势直接顶到全屏。打开回弹后拖动始终由列表接收；配合
-        // `prefersScrollingExpandsWhenScrolledToEdge = false`，只有把手
-        // 才能把弹窗拉到 large。
         collectionView.alwaysBounceVertical = true
         collectionView.delegate = self
         view.addSubview(collectionView)
@@ -863,7 +836,6 @@ private final class CommentAvatarView: UIView {
     }
 }
 
-/// 热门评论 / 最新评论.
 private final class CommentSectionTitleCell: UICollectionViewCell {
     private let label = UILabel()
 
@@ -881,7 +853,6 @@ private final class CommentSectionTitleCell: UICollectionViewCell {
     func configure(_ title: String) { label.text = title }
 }
 
-/// Paging footer: a spinner, the error with 重试, or 没有更多评论了.
 private final class CommentFooterCell: UICollectionViewCell {
     var onRetry: (() -> Void)?
     private let spinner = UIActivityIndicatorView(style: .medium)

@@ -178,9 +178,7 @@ final class PlayerService: ObservableObject {
     /// surfaced as "Recently Played" in the Dock menu.
     @Published private(set) var recentContexts: [PlayContext] = []
     @Published private(set) var lyrics: ParsedLyrics?
-    /// 歌词加载阶段：播放页据此在「加载中」和「暂无歌词」之间分流。
     @Published private(set) var lyricsPhase: LyricsLoadPhase = .idle
-    /// 当前歌词来自哪个平台、是不是逐字，歌词页角标和播放信息读它。
     @Published private(set) var lyricOrigin: LyricOrigin?
     @Published var activePanel: RightPanel?
     @Published var showNowPlaying = false
@@ -231,8 +229,6 @@ final class PlayerService: ObservableObject {
         return t.isFinite ? t : progress
     }
 
-    /// 桌面端的 deck 在暂停/未装载时本来就不前进，不需要再区分
-    /// 「按了播放」和「真的在出声」；保留同名接口让共享视图能编译。
     var isAudiblyPlaying: Bool { isPlaying }
     private var resolveGeneration = 0
     private var sourceTask: Task<Void, Never>?
@@ -321,7 +317,6 @@ final class PlayerService: ObservableObject {
     private var scrobbled = false
     private var startScrobbled = false
 
-    /// 当前这条流是哪个 LX 脚本给的；打不开时要靠它把脚本排除掉换下一个。
     private var lxScriptForCurrentItem: String?
     private var lxFailedScriptIDs: Set<String> = []
 
@@ -1084,8 +1079,6 @@ final class PlayerService: ObservableObject {
         lastResolveFailure = nil
         guard !Task.isCancelled else { return nil }
 
-        // 除云盘外，所有歌曲走 LX 音源；官方地址只服务云盘。
-        // 按「这首歌是不是云盘文件」判断，不看播放队列从哪进来。
         if !track.isCloud {
             LxScriptStore.shared.load()
             guard LxPlaybackService.shared.hasEnabledScript else {
@@ -1104,7 +1097,6 @@ final class PlayerService: ObservableObject {
                     trackID: track.id, route: .lx, script: lx.scriptName,
                     quality: lx.quality, degraded: lx.degraded, url: lx.url
                 )
-                // 只有真的跨到 QQ / 酷狗时才提示；正常走网易云脚本不打扰。
                 let crossPlatform: String?
                 switch lx.platform {
                 case "tx": crossPlatform = "QQ"
@@ -1125,9 +1117,6 @@ final class PlayerService: ObservableObject {
                     durationMS: nil
                 )
             }
-            // 不回退官方。非云盘歌的官方地址只对会员开放，一旦回退，用户
-            // 拿到的就是 30 秒试听或「VIP 歌曲」提示——而他明明导入了音源。
-            // 直接失败，把脚本的真实原因留给界面。
             lastResolveFailure = LxPlaybackService.shared.lastError
                 ?? String(localized: "所有音源均不可用")
             PlaybackDiagnostics.shared.failed(
@@ -1136,15 +1125,12 @@ final class PlayerService: ObservableObject {
         }
 
         var data: SongURLData?
-        /// 偏好档位拿不到地址、退到标准音质才成功。官方响应有时不带
-        /// `level`，不显式记下来的话界面会写「未知」，也不会提示降质。
         var fellBackToStandard = false
         do {
             data = try await MusicAPI.songURLRetrying(ids: [track.id], level: quality).first
             guard !Task.isCancelled else { return nil }
             if data?.url == nil, quality != AudioQuality.standard.rawValue {
                 data = try await MusicAPI.songURLRetrying(ids: [track.id], level: AudioQuality.standard.rawValue).first
-                // 云盘文件只有一份，接口按 level 拒绝不代表音质下降。
                 fellBackToStandard = data?.url != nil && !track.isCloud
             }
         } catch {
@@ -1157,12 +1143,10 @@ final class PlayerService: ObservableObject {
         }
         guard !Task.isCancelled else { return nil }
         var url: URL?
-        // 解灰下线后不再有第三方来源；字段保留给缓存 key 与界面展示。
         let unblock: String? = nil
         if let urlString = data?.url {
             url = URL(string: urlString.replacingOccurrences(of: "http://", with: "https://"))
         }
-        // 解灰已下线：非云盘在上面的 LX 分支就返回了，云盘不需要第三方源。
         guard !Task.isCancelled, let url else { return nil }
         let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
         let served = data?.level
@@ -1227,8 +1211,6 @@ final class PlayerService: ObservableObject {
             PlaybackDiagnostics.shared.failed(trackID: track.id, reason: reason)
             ToastCenter.shared.show(
                 String(localized: "《\(track.name)》无法播放：\(reason)"))
-            // 停在当前歌，不自动跳。连续几首取不到地址时自动跳，用户只会
-            // 看到画面不停切歌，反而看不到失败原因。
             isPlaying = false
             return
         }
@@ -2823,8 +2805,6 @@ final class PlayerService: ObservableObject {
             if lyrics?.isEmpty != false { lyricsPhase = .empty }
             return
         }
-        // 智能匹配：网易云只有整行 LRC 时，去 QQ / 酷狗找逐字版本并校验。
-        // 十秒拿不到结果就交给空态，别让播放页无限转圈。
         guard let resolved = await Self.resolveLyrics(
             track: track, options: SettingsManager.shared.lyricMatchOptions
         ) else {
@@ -2848,8 +2828,6 @@ final class PlayerService: ObservableObject {
         persistCurrentLyricsSidecar()
     }
 
-    /// 歌词解析十秒上限。智能匹配要串网易云、并行搜 QQ / 酷狗、再逐条
-    /// 校验，接口一慢就是几十秒；播放页不能一直转圈。
     private static func resolveLyrics(
         track: Track, options: LyricMatchOptions
     ) async -> ResolvedLyric? {
@@ -2867,7 +2845,6 @@ final class PlayerService: ObservableObject {
         }
     }
 
-    /// 歌词页「重试」按钮。
     func retryLyrics() {
         guard let track = currentTrack else { return }
         lyricsTask?.cancel()

@@ -31,47 +31,28 @@ struct NowPlayingView: View {
     @State private var isUserScrolling = false
     @State private var showLyricsOnMobile = false
     @State private var showQueueOnMobile = false
-    /// 播放页这一次打开是否已经做过「进入即大封面」的复位。
     ///
-    /// 不能只用 onAppear：播放页里点歌手/专辑会 push 新页面，返回时
-    /// onAppear 会再触发一次，把用户刚切到的歌词页又打回大封面。
     @State private var preparedEntryState = false
     /// Lyrics or comments in the regular page's right column (macOS, iPad).
     @State private var regularColumnPage = RegularColumnPage.lyrics
     #if os(iOS)
     @State private var showSoundEffects = false
-    /// 控制栏位置调节面板。面板浮在页面上方，拖动滑块时能直接看到
-    /// 底部控制栏跟着上下走。
     @State private var showsControlsTuner = false
-    /// 沉浸竖屏歌词页：控制栏 5 秒无操作自动收起，点歌词/上滑唤出。
     @State private var showsImmersiveControls = true
     @State private var immersiveActivity = 0
-    /// 控制栏浮层的实际高度：歌词底部渐隐区按它计算，收起后底部
-    /// 点击唤醒区也按它铺满。
     @State private var immersiveChromeHeight: CGFloat = 0
-    /// 控制栏自动收起后，底部浮出的「轻点显示控制栏」提示。
     @State private var showsChromeWakeHint = false
-    /// 提示文字的呼吸动画相位。
     @State private var chromeWakeHintBreathing = false
-    /// 提示的 3 秒计时代号：再次收起/唤出时作废旧计时。
     @State private var chromeWakeHintGeneration = 0
-    /// 底部功能键里的评论入口。
     @State private var showsImmersiveComments = false
-    /// 上次控制栏交互的时间：拖动的高频 onChanged 只触发节流重排
     @State private var lastControlInteraction = Date.distantPast
-    /// 上滑累计，避免一指轻微抖动就收起。
     @State private var lyricsScrollUpAccum: CGFloat = 0
     /// Held here rather than by the controls so the panel can sit above the
     /// whole page, with a catcher that closes it on a tap anywhere else.
     @State private var showsVolumeControl = false
-    /// 沉浸页大封面左右拖动时的水平位移，松手回弹。
     @State private var artworkSwipeOffset: CGFloat = 0
-    /// 流体 Stage 路径下歌词区域的全局矩形（占位视图上报，传给 stage 的 lyricsFrame）。
     @State private var fluidLyricsFrame: CGRect? = nil
-    /// 流体 Stage 路径下歌词区域底部实际让开的控制栏高度（pt）。
-    /// 控制栏可见时让歌词在进度条上方淡出；拖动歌词期间冻结，松手后再同步。
     @State private var fluidLyricsAppliedInset: CGFloat = 0
-    /// 用户正在拖动歌词（Stage 路径）：拖动中改 lyricsFrame 高度会打断滚动。
     @State private var fluidLyricsDragging = false
     #endif
 
@@ -100,10 +81,6 @@ struct NowPlayingView: View {
             // stretch the ZStack and push the corner overlays off-screen.
             .frame(width: geo.size.width)
             #if os(iOS)
-            // 不透明黑底：播放页做交互式返回、或者流体背景的 Metal
-            // 图层在转场里被提前移除时，plusLighter 的歌词不能直接
-            // 叠到后面的发现页上——那会让歌词颜色在滑动过程中变一次、
-            // 回来又变一次。黑底保证转场全程歌词的混色对象不变。
             .background(Color.black)
             #endif
             #if os(iOS)
@@ -195,20 +172,13 @@ struct NowPlayingView: View {
         #endif
         #if os(iOS)
         .onAppear {
-            // 进播放页先给大封面：沉浸模式的主角是封面，用户想看歌词
-            // 再点一下（或上滑）进去。以前一进来就是歌词，等于跳过了封面。
             //
-            // 只在本次打开时做一次。从歌词页点进专辑、再返回时 onAppear
-            // 会重新触发，若无条件复位，用户会看到歌词页莫名其妙变回
-            // 大封面。
             guard !preparedEntryState else { return }
             preparedEntryState = true
             showLyricsOnMobile = false
             showQueueOnMobile = false
         }
         .onDisappear {
-            // 只有播放页真的关闭（不是被 push 的页面盖住）才清掉标记，
-            // 下次打开仍然从大封面开始。
             if !player.showNowPlaying { preparedEntryState = false }
         }
         .onChange(of: settings.nowPlayingMode) { _ in
@@ -302,7 +272,6 @@ struct NowPlayingView: View {
         #endif
     }
 
-    /// 流体封面 + 沉浸竖屏：改用 MelismaStage 单画布，背景和歌词同层混色。
     private func usesFluidStage(isCompact: Bool) -> Bool {
         #if os(iOS)
         return isCompact
@@ -330,11 +299,6 @@ struct NowPlayingView: View {
             case .fluidArtwork:
                 #if os(iOS)
                 if usesFluidStage(isCompact: isCompact) {
-                    // 流体 + 沉浸竖屏：背景和歌词走 MelismaStage 同一画布，
-                    // 歌词的 plusLighter 才能和实时背景像素混色。
-                    // 切到封面 / 播放队列时把歌词区域收成零矩形：Stage 画布
-                    // 常驻绘制背景，单靠 contentOpacity 藏不干净间奏点等附加
-                    // 图层（旧版是直接移除歌词列视图），零矩形会被 GPU 裁掉。
                     let lyricsActive = showLyricsOnMobile && !showQueueOnMobile
                     MelismaLyricsStageBackdrop(
                         artwork: artworkImage?.cgImage,
@@ -345,15 +309,9 @@ struct NowPlayingView: View {
                         onUserScrollEnded: { fluidLyricsDragging = false }
                     )
                 } else {
-                // 只垫一层纯黑，不再叠封面渐变：底下的渐变色会让流体
-                // 看起来发灰，也不参与歌词混色。纯黑只负责挡住 Metal
-                // 首帧和切歌交叉淡入时的透明，不改变流体的颜色。
                 ZStack {
                     Color.black
                     if let cgImage = artworkImage?.cgImage {
-                        // 上游 MelismaBackground 的音频响应：逐帧从 AudioSpectrum
-                        // 拉四个频段（60-250 / 250-800 / 800-2.5k / 2.5k-8k），
-                        // 驱动背景呼吸缩放和色彩起伏；不放进 @State 避免每帧重建视图。
                         MelismaBackdropView(
                             artwork: cgImage,
                             isPlaying: player.isPlaying,
@@ -385,7 +343,6 @@ struct NowPlayingView: View {
         .animation(.easeInOut(duration: 0.8), value: colors)
     }
 
-    /// 取不到封面时的底：原来的封面渐变。
     private var artworkGradientFallback: some View {
         ZStack {
             LinearGradient(
@@ -478,9 +435,6 @@ struct NowPlayingView: View {
                         CompactQueueContent()
                             .transition(.opacity)
                     } else {
-                        // 横屏不再自绘一套 KTV 行：那套的扫光和配色都跟竖屏
-                        // 的 MelismaKit 面板不一样，同一首歌横过来像换了个
-                        // 播放器。这里直接用同一块面板，只把字号收小。
                         IOSImmersiveLyricsColumn(horizontal: true)
                         .transition(.opacity)
                     }
@@ -755,10 +709,6 @@ struct NowPlayingView: View {
                     #endif
                 } else {
                     #if os(iOS)
-                    // 不要在这里再包一层 onTapGesture：它和渲染器自己的
-                    // 「点行跳转」抢手势，用户点歌词想跳到那一句，结果要么
-                    // 被外层当成「收起歌词」，要么两边都不响应。
-                    // 收起歌词用顶部的封面小图（collapseImmersiveArtwork）。
                     IOSImmersiveLyricsColumn()
                         .transition(.opacity.combined(with: .scale(scale: 1.05)))
                     #else
@@ -823,8 +773,6 @@ struct NowPlayingView: View {
 
     #if os(iOS)
     private func immersiveCompactLayout(size: CGSize) -> some View {
-        // 封面尺寸固定，和歌词是否显示无关：藏歌词只是少渲染一块，
-        // 不重排版面，否则控制栏和封面会一起跳。
         let horizontalPadding: CGFloat = 32
         let contentWidth = max(size.width - horizontalPadding * 2, 0)
         let artworkDimension = min(contentWidth, size.height * 0.40, 330)
@@ -844,8 +792,6 @@ struct NowPlayingView: View {
 
             ZStack {
                 immersiveArtworkContent(artworkDimension: artworkDimension)
-                    // 控制栏是浮层，封面内容区让出同样高度，展开的大封面
-                    // 不会被进度条 / 播放键压住。
                     .padding(.bottom, immersiveChromeHeight)
                     .opacity(showsExpandedArtwork ? 1 : 0)
                     .allowsHitTesting(showsExpandedArtwork)
@@ -856,16 +802,8 @@ struct NowPlayingView: View {
                         .padding(.bottom, immersiveChromeHeight + 12)
                         .transition(.opacity)
                 } else if usesFluidStage(isCompact: true) {
-                    // 流体 + 沉浸竖屏走 MelismaStage：歌词由 stage 画在背景画布上，
-                    // 这里只占位并上报歌词区域的全局矩形（stage 的 lyricsFrame）。
-                    // 歌词来源角标与空态仍由 SwiftUI 叠在占位上（它们不属于
-                    // Melisma 画布，之前整块歌词列被替换成 Color.clear 后丢了）。
                     Color.clear
                         .onGeometryChange(for: CGRect.self) { proxy in
-                            // 只记录内容区的原始全局矩形；横向铺满全屏、底部让开
-                            // 控制栏的换算放在 fluidStageLyricsFrame 里随状态实时算，
-                            // 不能写进 transform 闭包——闭包捕获的 inset 变化时
-                            // onGeometryChange 不会重算，导致渐隐和让位失效。
                             proxy.frame(in: .global)
                         } action: { frame in
                             if fluidLyricsFrame != frame { fluidLyricsFrame = frame }
@@ -891,18 +829,8 @@ struct NowPlayingView: View {
                         active: showLyricsOnMobile,
                         bottomInset: immersiveChromeHeight,
                         onUserScroll: handleLyricsScroll,
-                        // 点歌词只跳句，不再顺带唤出控制栏：控制栏的
-                        // 出现会改变歌词区高度，和刚起跳的弹簧抢布局。
                         onLyricTap: nil)
-                        // 歌词视口不再随控制栏收起/展开改变高度：控制栏
-                        // 改成浮层，底部渐隐区由 `bottomInset` 计算。尺寸
-                        // 恒定，渲染器就不会逐帧重排上百行歌词。
-                        // 歌词位置固定距顶部 27%（alignPosition）；
-                        // 这里不再叠加第二层整体偏移。
                         .opacity(showLyricsOnMobile ? 1 : 0)
-                        // 封面缩小是 0.42s 的 frame 动画，歌词如果同一帧淡入，
-                        // 两套重活叠在一起会明显卡、还会互相透出重影。等封面
-                        // 完全缩完再让歌词出来（退出时立刻淡出，不拖延）。
                         .animation(
                             .easeOut(duration: 0.20).delay(showLyricsOnMobile ? 0.42 : 0),
                             value: showLyricsOnMobile
@@ -913,18 +841,12 @@ struct NowPlayingView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
-            // MeloX 式：控制栏浮在内容上方，不占歌词高度；收起时
-            // 进度条 / 播放键 / 功能键三层错峰下滑淡出，歌词视口
-            // 全程不变，既不会重排，也不会在底部空出一块。
             .overlay(alignment: .bottom) {
                 immersiveControls
                     .padding(.bottom, 12)
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.size.height
                     } action: { height in
-                        // 控制栏本体只有两百多点高。测量偶尔会把整块内容
-                        // 的高度带进来（歌词渐隐区被撑到半屏、提示跟着跑到
-                        // 歌词中间就是它干的），这里夹住上限。
                         immersiveChromeHeight = min(height, 260)
                     }
                     .allowsHitTesting(
@@ -932,9 +854,6 @@ struct NowPlayingView: View {
                     .accessibilityHidden(
                         !(showsImmersiveControls || !immersiveAutoHidesChrome))
             }
-            // 控制栏收起后，底部渐隐区整块就是唤醒区：点一下控制栏
-            // 原地分层滑回来。刚收起的前 3 秒在这里浮一条呼吸提示，
-            // 提示可在「播放页功能」里关掉，但点击唤醒始终有效。
             .overlay(alignment: .bottom) {
                 if immersiveAutoHidesChrome, !showsImmersiveControls {
                     chromeWakeCatcher
@@ -946,31 +865,20 @@ struct NowPlayingView: View {
         .padding(.horizontal, horizontalPadding)
         .sheet(isPresented: $showsImmersiveComments) {
             if let track = player.currentTrack {
-                // 播放页固定深色，评论弹窗跟着深色，展开到 large 才不会白底。
                 SongCommentsView(track: track, scheme: .dark)
             }
         }
-        // 空白处不再响应「点两下唤出控制栏」：那条手势会把歌词自己的
-        // 单点跳句拖慢，而且随手一点就容易误触。唤出只保留下滑歌词
-        // 或点底部的唤醒区。
-        // 每次交互把 activity 加一，task 重排 5 秒倒计时。
         .task(id: immersiveActivity) {
             guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
-            // 先等歌词真的上屏，才开始算 5 秒；没词的时候控制栏不动。
-            // 不能只看 `player.lyrics`：Apple Music 这类只有 TTML 的歌曲，
-            // 基准 LRC 可能是空的，歌词由 `lyricTTML` 单独送进渲染器，
-            // 只盯着 `lyrics` 会永远卡在等待里，控制栏就再也不收起了。
             while (player.lyrics?.isEmpty ?? true) && player.lyricTTML == nil {
                 try? await Task.sleep(for: .milliseconds(400))
                 guard !Task.isCancelled, immersiveAutoHidesChrome else { return }
             }
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled, immersiveAutoHidesChrome, showsImmersiveControls else { return }
-            // 音效面板开着说明用户还在操作：这次不收，关闭面板后重新计时。
             guard !showSoundEffects else { return }
             hideImmersiveControls()
         }
-        // 歌词上屏 / 被清掉时重排一次倒计时。
         .onChange(of: player.lyricsPhase) { phase in
             guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
             if phase == .loaded { immersiveActivity &+= 1 }
@@ -992,7 +900,6 @@ struct NowPlayingView: View {
                 dismissChromeWakeHint()
             }
         }
-        // 均衡器面板打开期间视为持续操作：不参与倒计时，关闭后重新计时。
         .onChange(of: showSoundEffects) { open in
             guard immersiveAutoHidesChrome else { return }
             if open {
@@ -1039,7 +946,6 @@ struct NowPlayingView: View {
             }
             .allowsHitTesting(false)
         }
-        // 调节面板浮在顶部：不遮底下的控制栏，拖动时能直接看到它移动。
         .overlay(alignment: .top) {
             if showsControlsTuner {
                 controlsTunerPanel
@@ -1056,8 +962,6 @@ struct NowPlayingView: View {
         if let buttonAnchor {
             GeometryReader { proxy in
                 let button = proxy[buttonAnchor]
-                // 图标排在沉浸页会整体下移，anchor 是布局位置、不跟着走，
-                // 这里补上同样的位移，否则音量面板会浮在按钮上方一截。
                 let secondaryShift = settings.nowPlayingMode == .immersive
                     ? CGFloat(settings.immersiveControlsOffset)
                     : 0
@@ -1081,7 +985,6 @@ struct NowPlayingView: View {
                         }
                         .position(x: button.midX, y: button.midY + secondaryShift)
                 }
-                // 音量浮层里的滑杆拖动也算控制栏操作，别拖到一半被收走。
                 .simultaneousGesture(immersiveInteractionGestures())
             }
         }
@@ -1093,15 +996,12 @@ struct NowPlayingView: View {
         }
     }
 
-    /// 控制栏位置读数：「默认」「上移 20」「下移 35」。
-    /// 基准是设置里的默认下移量，不是 0——0 只是坐标系原点。
     private var controlsOffsetLabel: String {
         let value = settings.immersiveControlsOffset - SettingsManager.immersiveControlsDefaultOffset
         if abs(value) < 1 { return "默认" }
         return value < 0 ? "上移 \(Int(-value.rounded()))" : "下移 \(Int(value.rounded()))"
     }
 
-    /// 控制栏位置调节面板：拖动时底部控制栏实时跟着上下走。
     private var controlsTunerPanel: some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
@@ -1146,8 +1046,6 @@ struct NowPlayingView: View {
         .padding(.horizontal, 20)
     }
 
-    /// 只有「沉浸模式 + 竖屏 + 正在看歌词」才自动收起；黑胶、经典布局、
-    /// 横屏都不参与。
     private var immersiveAutoHidesChrome: Bool {
         settings.nowPlayingMode == .immersive
             && settings.autoHideImmersiveControls
@@ -1158,16 +1056,12 @@ struct NowPlayingView: View {
         guard immersiveAutoHidesChrome else { return }
         lyricsScrollUpAccum = 0
         dismissChromeWakeHint()
-        // 歌词底部渐隐区和唤醒区的显隐跟着一起过渡；三层控制栏
-        // 各自的位移/透明度由层内的 `.animation` 接管，不会叠加。
         withAnimation(.easeInOut(duration: 0.24)) {
             showsImmersiveControls = true
         }
         immersiveActivity &+= 1
     }
 
-    /// 控制栏交互重排倒计时。拖动（进度条 / 音量滑杆）的 onChanged 是
-    /// 高频事件，节流到 0.5 秒一次，避免 task 被拖动手势反复重建。
     private func noteImmersiveInteraction() {
         let now = Date()
         guard now.timeIntervalSince(lastControlInteraction) > 0.5 else { return }
@@ -1175,8 +1069,6 @@ struct NowPlayingView: View {
         immersiveActivity &+= 1
     }
 
-    /// 控制栏上的任何触摸（拖进度条、拖音量、点均衡器 / 隔空播放 /
-    /// 播放键）都重排自动隐藏倒计时：正在操作绝不消失，松手后重新等 5 秒。
     private func immersiveInteractionGestures() -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { _ in noteImmersiveInteraction() }
@@ -1185,22 +1077,17 @@ struct NowPlayingView: View {
 
     private func hideImmersiveControls() {
         guard immersiveAutoHidesChrome, showsImmersiveControls else { return }
-        // 分层收起的动画由每层自己的 `.animation` 驱动，这里只切状态；
-        // 外层这一下是为了让歌词底部渐隐区和唤醒区一起过渡。
         withAnimation(.easeInOut(duration: 0.24)) {
             showsImmersiveControls = false
         }
         scheduleChromeWakeHint()
     }
 
-    /// 收起后 3 秒的呼吸提示；关闭设置只是不显示提示，唤醒区仍可点。
     private func scheduleChromeWakeHint() {
         guard settings.showsChromeWakeHint else { return }
         chromeWakeHintGeneration &+= 1
         let generation = chromeWakeHintGeneration
         showsChromeWakeHint = true
-        // 先置 false，等提示真正挂上去后再打开呼吸动画，否则
-        // repeatForever 的初值在插入时就已到位，不会开始循环。
         chromeWakeHintBreathing = false
         Task {
             try? await Task.sleep(for: .seconds(3))
@@ -1218,9 +1105,6 @@ struct NowPlayingView: View {
         chromeWakeHintBreathing = false
     }
 
-    /// 流体 Stage 路径实际传给 stage 的歌词区域：横向铺满全屏（左右各 32pt
-    /// 边距折算进歌词内边距，避免 GPU 在内容区边界裁字），控制栏可见时底边
-    /// 抬到控制栏上沿，让歌词在进度条上方淡出。
     private var fluidStageLyricsFrame: CGRect? {
         guard let base = fluidLyricsFrame else { return nil }
         var frame = base
@@ -1231,12 +1115,10 @@ struct NowPlayingView: View {
         return frame
     }
 
-    /// 流体 Stage 路径下播放器手上有歌词（行级或 TTML 任一份）。
     private var fluidStageHasLyrics: Bool {
         player.lyrics?.isEmpty == false || player.lyricTTML != nil
     }
 
-    /// Stage 路径没有歌词列视图，空态 / 纯音乐 / 加载中的占位要自己画。
     @ViewBuilder
     private func fluidStageEmptyState(viewportHeight: CGFloat) -> some View {
         let offset = viewportHeight * 0.30 - viewportHeight / 2
@@ -1282,12 +1164,7 @@ struct NowPlayingView: View {
         }
     }
 
-    /// 控制栏显隐/高度变化后同步 Stage 歌词区域底部让开的高度。
-    /// 拖动中不执行：拖动时改 lyricsFrame 高度会中断惯性滚动，等松手再同步。
     private func syncFluidStageInset() {
-        // 拖动歌词期间不改 lyricsFrame 高度：MelismaKit 在尺寸变化时会
-        // 中断拖动/惯性滚动。等松手（fluidLyricsDragging 变 false）再同步；
-        // 自动收起/点击唤出等非拖动场景立即同步，渐隐跟着控制栏一起动。
         guard !fluidLyricsDragging else { return }
         let desired = showsImmersiveControls ? min(max(immersiveChromeHeight, 0), 260) : 0
         if abs(desired - fluidLyricsAppliedInset) > 0.5 {
@@ -1295,7 +1172,6 @@ struct NowPlayingView: View {
         }
     }
 
-    /// 手指向上滑（delta < 0，往后面的歌词翻）→ 收起；向下滑 → 唤出。
     private func handleLyricsScroll(_ delta: CGFloat) {
         if !fluidLyricsDragging { fluidLyricsDragging = true }
         guard immersiveAutoHidesChrome else { return }
@@ -1311,8 +1187,6 @@ struct NowPlayingView: View {
     }
 
     private var immersiveControls: some View {
-        // MeloX 式分层错峰：进度条滑得最远、播放键居中、功能键最近，
-        // 显示/收起各有自己的延迟，整块不再做弹簧位移。
         let visible = showsImmersiveControls || !immersiveAutoHidesChrome
         return VStack(spacing: 17) {
             immersiveChromeLayer(.progress, visible: visible) {
@@ -1334,9 +1208,6 @@ struct NowPlayingView: View {
                     onOpenComments: { showsImmersiveComments = true },
                     onOpenSoundEffects: { showSoundEffects = true }
                 )
-                // 设置里的「底部按钮位置」只针对最下面这排功能按钮，
-                // 而且只在沉浸页生效：进度条和播放键保持固定，不然整块
-                // 控制区一起飘；黑胶页沿用原来的位置。
                 .offset(
                     y: settings.nowPlayingMode == .immersive
                         ? CGFloat(settings.immersiveControlsOffset)
@@ -1346,15 +1217,8 @@ struct NowPlayingView: View {
             }
         }
         .padding(.top, 14)
-        // 页面忽略了安全区。留出 16pt 正好压住 Home Indicator 上方那点空隙：
-        // 再多留就会像悬在半空，再少就会被指示条切到。
-        // 从 2 加到 16，整条控制栏（进度条 / 播放键 / 最下面五个按钮）一起上移。
         .padding(.bottom, 16)
-        // 控制栏先拿高度：歌词那层再怎么长也不能把它挤出屏幕。
         .layoutPriority(1)
-        // 整块控制栏都要吃触摸，包括层与层之间的空隙、进度条两侧的
-        // 空白。以前只有实际控件参与命中测试，点在空白处会穿透到后面
-        // 的歌词上，直接把歌跳走。
         .contentShape(Rectangle())
         .simultaneousGesture(immersiveInteractionGestures())
         .accessibilityIdentifier("immersiveControls")
@@ -1375,9 +1239,6 @@ struct NowPlayingView: View {
             )
     }
 
-    /// 控制栏收起后的底部唤醒区：只覆盖歌词最底下那条渐隐带（视图高度
-    /// 的 96%–98.5% 已经淡到看不见），几十点高，点歌词本体不会误触。
-    /// 以前是 180pt，把还能看见的歌词也罩住了，点歌词等于点唤醒区。
     private var chromeWakeCatcher: some View {
         Color.clear
             .frame(maxWidth: .infinity)
@@ -1413,13 +1274,7 @@ struct NowPlayingView: View {
             Spacer(minLength: 12)
             Color.clear
                 .frame(width: artworkDimension, height: artworkDimension)
-                // 封面本体画在上面那层 matched-geometry overlay 里（不接收点击），
-                // 上下位置也在那一层加偏移：这里的 `.offset` 只影响渲染，
-                // anchor 取到的仍是布局 frame，加了也不会让封面动。
-                // 手势只能挂在这块同尺寸的占位上：左右滑切歌，上下拖调位置。
                 .contentShape(Rectangle())
-                // 大封面状态下点一下封面 → 直接进歌词页；拖动（≥12pt）
-                // 仍走切歌手势，两者不冲突。
                 .onTapGesture { showImmersiveLyrics() }
                 .accessibilityLabel("显示歌词")
                 .accessibilityAddTraits(.isButton)
@@ -1432,10 +1287,7 @@ struct NowPlayingView: View {
         }
     }
 
-    /// 大封面手势：左右拖动切歌，纵向一概不管。
     ///
-    /// 封面位置只在设置里用滑杆调，页面上不接纵向拖动——一张封面能被
-    /// 手指推来推去很怪，也和页面本身的上下滑动抢手势。
     private func artworkGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
@@ -1468,8 +1320,6 @@ struct NowPlayingView: View {
                 Image(platformImage: artworkImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    // 动态封面只在展开的大封面显示；进歌词页立即回到静态图，
-                    // 回到大封面 1 秒后再恢复。手势都在占位层，视频不接收点击。
                     .overlay {
                         AnimatedArtwork(
                             isActive: isExpanded,
@@ -1492,11 +1342,7 @@ struct NowPlayingView: View {
                 style: .continuous
             )
         )
-        // 阴影参数不参与动画：radius 在 36↔10 之间变化时，Core Animation
-        // 每一帧都要重算高斯模糊，是这次缩放里最贵的一笔。固定在中间值，
-        // 只让颜色深浅随尺寸走。
         .shadow(color: .black.opacity(isExpanded ? 0.38 : 0.24), radius: 18, y: 8)
-        // 让圆角 + 阴影先在离屏合成好，缩放时只搬运纹理，不重绘封面本身。
         .compositingGroup()
     }
 
@@ -1979,10 +1825,6 @@ struct NowPlayingView: View {
                         .padding(.top, 52)
                         .transition(.opacity)
                 } else if hasLyricsColumn {
-                    // 和「沉浸歌词」横屏、以及竖屏播放页用同一块 MelismaKit
-                    // 面板：同样的字号曲线、同样的弹簧滚动和逐字扫光。
-                    // 以前这里自绘列表，横过来像换了个播放器。
-                    // 那块面板只有 iOS 有，macOS 继续走原来的自绘列表。
                     regularLyricsColumn
                         .transition(.opacity)
                 } else {
@@ -2254,15 +2096,10 @@ struct LyricMainText: View {
 private struct IOSImmersiveLyricsColumn: View {
     @EnvironmentObject private var player: PlayerService
     @EnvironmentObject private var settings: SettingsManager
-    // MelismaKit 的原生逐字歌词：解析、排版、弹簧滚动、模糊与扫光都由它负责，
-    // 这里只把 kumone 已解析好的歌词映射过去（见 MelismaLyricsSurface.swift）。
     @StateObject private var melisma: MelismaLyricsModel
     private let horizontal: Bool
     var chromeHidden: Bool = false
-    /// 这一列歌词是否在前台（切到封面/评论页时为 false）。
     var active: Bool = true
-    /// 底部浮层（控制栏）占掉的高度。大于 0 时按实际视口高度换算
-    /// 底部渐隐区，控制栏浮在上面也不会压住正在唱的那几行。
     var bottomInset: CGFloat = 0
     var onUserScroll: ((CGFloat) -> Void)? = nil
     var onLyricTap: (() -> Void)? = nil
@@ -2279,8 +2116,6 @@ private struct IOSImmersiveLyricsColumn: View {
         self.onUserScroll = onUserScroll
         self.onLyricTap = onLyricTap
         self.horizontal = horizontal
-        // LyricsView 是 UIKit 视图，必须在主线程构造；SwiftUI 的 View init
-        // 本身没有隔离标注，这里显式声明。
         _melisma = StateObject(wrappedValue: MainActor.assumeIsolated {
             MelismaLyricsModel(horizontal: horizontal)
         })
@@ -2299,8 +2134,6 @@ private struct IOSImmersiveLyricsColumn: View {
         }
     }
 
-    /// 控制栏可见时，歌词底部在控制栏上沿之前就淡到全透明；
-    /// 收起后渐隐区下移，多出的几句保持全亮，只在最底边淡出。
     private func bottomFade(for viewportHeight: CGFloat?) -> (opaque: CGFloat, end: CGFloat) {
         guard !chromeHidden else { return (0.96, 0.985) }
         guard bottomInset > 0, let height = viewportHeight, height > 1 else {
@@ -2310,8 +2143,6 @@ private struct IOSImmersiveLyricsColumn: View {
         return (clear * 0.84, clear)
     }
 
-    /// 无歌词 / 加载中占位固定在视口 30% 高度，和真正唱的那一行同一个
-    /// 锚点，不居中浮在屏幕中间。
     private func emptyStateOffset(_ viewportHeight: CGFloat?) -> CGFloat {
         guard let height = viewportHeight, height > 1 else { return 0 }
         return height * 0.30 - height / 2
@@ -2320,10 +2151,6 @@ private struct IOSImmersiveLyricsColumn: View {
     private func column(viewportHeight: CGFloat?) -> some View {
         let fade = bottomFade(for: viewportHeight)
         return ZStack {
-            // 渲染器必须常驻：切歌时 `lyrics` 先变 nil、等解析完再变新歌词。
-            // 以前按 `if let lyrics` 装卸这个视图，新歌词到达那一刻视图才
-            // 插入，`onAppear` 的 install 跑在布局完成之前，歌词装进去却
-            // 看不见——退出播放页重进、布局就绪后才显示出来。
             MelismaLyricsSurface(
                 model: melisma,
                 chromeHidden: chromeHidden,
@@ -2337,18 +2164,7 @@ private struct IOSImmersiveLyricsColumn: View {
                         .padding(.top, 4)
                         .padding(.trailing, 6)
                 }
-                // 不要把可见性绑在 `hasLyrics` 上。词是异步匹配出来的，切歌
-                // 瞬间为 nil；这一层的 body 在分页容器里不一定跟着刷新，
-                // 透明度会永久停在 0——渲染器据此判定「祖先不可见」，停掉
-                // 帧循环、手势也不响应，表现就是整首空白、滑不动，直到页面
-                // 被重建。没有词时下面的空态会盖在上面，歌词层保持可见即可。
                 .allowsHitTesting(hasLyrics)
-                // 和 MeloX 一样整层走 plusLighter：歌词是「发光」叠在
-                // 背景上，逐字扫过时亮度和背景的流动光影互相叠加，才有
-                // 那种比纯白更亮、又带着背景色的融合感。
-                // 流体背景是 Metal 图层，SwiftUI 的 plusLighter 采样不到
-                // 它；那里的混色靠半透明流体露出底层封面渐变，所以这层
-                // 用 normal，避免叠色结果不可控。
                 .blendMode(
                     settings.playerBackgroundStyle == .fluidArtwork
                         ? .normal : .plusLighter
@@ -2397,23 +2213,15 @@ private struct IOSImmersiveLyricsColumn: View {
                 }
             }
         }
-        // 新歌词到达时补一次装载：切歌时这一列可能正被转场跳过，
-        // 订阅链漏掉也能靠这里补上。内部会按内容判重，重复调用无副作用。
         .onReceive(player.$lyrics) { lyrics in
             melisma.reload(lyrics, duration: player.duration)
         }
-        // TTML 是同一首歌的二次装载，可能发生在页面已经稳定显示之后。
-        // 不加 force：内层已经装过时 reload 会按内容判重直接返回，
-        // 只有内层被 TabView 跳过时才在这里补装，不会连续装两遍。
         .onReceive(player.$lyricTTML) { ttml in
             melisma.reload(player.lyrics, ttml: ttml, duration: player.duration)
         }
     }
 
     private var hasLyrics: Bool {
-        // TTML 也可能先于平台歌词单独到达（Apple 卡密直接返回 TTML 时
-        // 基准解析结果可能是空的）。只看 lyrics 会让渲染层整体 opacity 0，
-        // 表现就是「角标已经在，屏幕整首空白」。
         player.lyrics?.isEmpty == false
             || player.lyricTTML?.document.groups.isEmpty == false
     }
@@ -2430,8 +2238,6 @@ private enum ImmersiveArtworkTransition {
         1,
         duration: 0.42
     )
-    /// 进入歌词页后左上角那张封面。84pt 在真机上偏大、压住了标题行，
-    /// 收到 68pt；比最初的 62pt 略大，视觉上仍然是一张图而不是头像。
     static let compactArtworkDimension: CGFloat = 68
     static let compactHeaderSpacing: CGFloat = 14
     static let expandedMetadataOffset = -(
@@ -2439,8 +2245,6 @@ private enum ImmersiveArtworkTransition {
     )
 }
 
-/// 控制栏三层各自的收起位移与错峰延迟，数值取自 MeloX（进度条 180 /
-/// 播放键 165 / 功能键 148）。越靠上的层滑得越远，收起时像依次沉下去。
 private enum ImmersiveChromeLayer {
     case progress
     case transport
@@ -2540,8 +2344,6 @@ private struct CompactTrackHeader: View {
                     ? ImmersiveArtworkTransition.expandedMetadataOffset
                     : 0
             )
-            // 让位是纯位移，先把标题/歌手整块合成到一张层上：动画期间只搬
-            // 纹理，不再每帧重新测量、重绘两行文字（歌名长的尤其明显）。
             .compositingGroup()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("immersiveTrackMetadata")
@@ -2643,22 +2445,15 @@ private struct CompactTransportControls: View {
     var body: some View {
         Group {
             if player.isFMMode {
-                // 私人 FM 的「上一首」是垃圾桶，上游控件只画箭头，退回旧实现。
                 legacyBody
             } else {
                 GeometryReader { proxy in
-                    // 比旧的四个等宽空隙再往外放一点点，切歌键不会被
-                    // 放大的箭头视觉上贴住暂停；3.5 是折中值。
                     let spacing = max(0, (proxy.size.width - 72 * 3) / 3.5)
                     TransportControls(
                         isPlaying: player.isPlaying,
                         configuration: ControlConfiguration(
                             metrics: ControlMetrics(
                                 hitSize: 72,
-                                // 上游箭头的字形只占舞台的一半左右，暂停
-                                // 占九成，两者不能直接填同一个数。切歌再
-                                // 大一档：58 调到 64，视觉约 32pt，仍比
-                                // 暂停的 34pt 小一点。
                                 playSymbolSize: 38,
                                 skipSymbolSize: 64,
                                 spacing: spacing
@@ -2696,8 +2491,6 @@ private struct CompactTransportControls: View {
                 Image(systemName: player.isFMMode ? "trash" : "backward.fill")
                     .font(.system(size: 30, weight: .semibold))
                     .frame(width: 72, height: 72)
-                    // 只让图标附近可以点：整框都是热区的话，离按钮很远
-                    // 的误触也会触发切歌（Yingxia #4064 同款修法）。
                     .contentShape(Rectangle().inset(by: 14))
             }
             .accessibilityLabel(player.isFMMode ? "不喜欢" : "上一首")
@@ -2707,10 +2500,6 @@ private struct CompactTransportControls: View {
                     .font(.system(size: 44, weight: .semibold))
                     .frame(width: 72, height: 72)
                     .contentShape(Rectangle().inset(by: 14))
-                    // 对齐 Yingxia：SF Symbol 替换动画。以前手写 ZStack
-                    // 双图标叠透明度，是为了绕开旧 contentTransition 的
-                    // 重影；symbolEffect(.replace) 是专门的替换动画，
-                    // 不会出现两套字形同帧叠加。
                     .contentTransition(.symbolEffect(.replace))
                     .animation(.smooth(duration: 0.12), value: player.isPlaying)
             }
@@ -2727,7 +2516,6 @@ private struct CompactTransportControls: View {
         }
         .frame(height: 84)
         .foregroundStyle(.white)
-        // 只变暗、不缩放：缩放中的白色图标会拖出一层半透明的外轮廓。
         .buttonStyle(ImmersiveTransportButtonStyle())
     }
 }
@@ -2849,8 +2637,6 @@ private struct CompactSecondaryControls: View {
             )
             .frame(maxWidth: .infinity)
 
-            // 音量入口不再占底部这一格，换成评论区（音量面板与按钮
-            // 代码保留在 `volumeButton` 里，需要时换回来即可）。
             secondaryButton(
                 icon: "text.bubble",
                 label: "查看评论"
@@ -2866,7 +2652,6 @@ private struct CompactSecondaryControls: View {
         }
     }
 
-    /// 原来的音量入口，暂时不上屏。
     private var volumeButton: some View {
         secondaryButton(
             icon: volumeIcon,
@@ -2963,8 +2748,6 @@ private struct CompactQueueContent: View {
                 Text("\(player.upcomingTracks.count) 首")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.46))
-                    // 系统编辑模式下把手区域约 44pt 宽、三横杠图形居中，
-                    // 图形右缘距行右缘约 13pt，计数按这个值缩进才真对齐。
                     .padding(.trailing, 13)
             }
 
@@ -2985,8 +2768,6 @@ private struct CompactQueueContent: View {
         .padding(.top, 6)
     }
 
-    /// 队列交给系统 `List` 的 `onMove`：长按一行抬起来、上下拖就换位，
-    /// 让位动画和抬起的浮层都是系统行为，不再自己拼一套拖放手势。
     private var queueList: some View {
         List {
             PlaybackHandoffList()
@@ -2996,7 +2777,6 @@ private struct CompactQueueContent: View {
 
             ForEach(queueEntries) { entry in
                 CompactQueueRow(track: entry.track, upcomingIndex: entry.index)
-                    // 插播行（playNextList）钉在正在播放的那首后面，不参与排序。
                     .moveDisabled(entry.index < player.playNextList.count)
                     .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
                     .listRowBackground(Color.clear)
@@ -3010,12 +2790,9 @@ private struct CompactQueueContent: View {
         .scrollContentBackground(.hidden)
         .scrollIndicators(.hidden)
         #if os(iOS)
-        // 不用点「编辑」：常驻可重排状态，长按行就能拖。
         .environment(\.editMode, .constant(.active))
         #endif
         .mask(
-            // 只在最后几十点收掉：默认三色停靠点会把整个下半屏都
-            // 淡进去，最后一首看起来像被切掉一大块。
             LinearGradient(
                 stops: [
                     .init(color: .black, location: 0),
@@ -3028,8 +2805,6 @@ private struct CompactQueueContent: View {
         )
     }
 
-    /// 队列里同一首歌可能出现两次，用「歌曲 + 第几次出现」做行身份，
-    /// 系统拖动时才能稳定跟踪每一行。
     private var queueEntries: [CompactQueueEntry] {
         var occurrences: [Int: Int] = [:]
         return Array(player.upcomingTracks.prefix(100)).enumerated().map { index, track in
@@ -3068,7 +2843,6 @@ private struct CompactQueueContent: View {
     }
 }
 
-/// 队列里的一行。`id` 用「歌曲 + 第几次出现」，既稳定又允许同一首歌重复。
 private struct CompactQueueEntry: Identifiable {
     let id: String
     let track: Track
@@ -3103,8 +2877,6 @@ private struct CompactQueueRow: View {
 
                 Spacer(minLength: 4)
 
-                // 这里不再放时长：列表常驻可重排状态，行尾那段位置
-                // 留给系统 List 的拖动把手，两个挤在一起会很难看。
             }
             .padding(.vertical, 4)
             .contentShape(Rectangle())
@@ -3745,21 +3517,14 @@ struct NowPlayingScrubber: View {
     @EnvironmentObject private var player: PlayerService
     @ObservedObject private var clock = PlayerService.shared.clock
 
-    /// 拖动中的位置（比例 0…1）。松手前不写回播放器，避免每次移动都触发 seek。
     @State private var dragging: Double?
-    /// 一次拖动的起点：当时的比例和手指的 x。拖动按位移算；点击（位移
-    /// 小于 6pt）才直接跳到落点。
     @State private var origin: (fraction: Double, x: CGFloat)?
-    /// seek 的目标位置。松手后进度条停在这里，等播放器报告的位置追上来
-    /// 再交还显示权——AVPlayer 在 seek 落定前的采样不可信，直接照它显示，
-    /// 进度条会先跳满（采样把条目时长当成当前时间）再弹回原处。
     @State private var seekingTo: Double?
 
     private var total: Double { max(player.duration, 0) }
     private var position: Double {
         if let dragging { return dragging * total }
         if let seekingTo { return seekingTo }
-        // 时长未知（total = 0）时保留原始进度，别把时间显示成 0:00。
         return total > 0 ? min(clock.progress, total) : clock.progress
     }
     private var fraction: Double {
@@ -3776,8 +3541,6 @@ struct NowPlayingScrubber: View {
                 ZStack(alignment: .leading) {
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.22))
-                        // 填充是「矩形再裁成胶囊」，不是单独一条胶囊：进度很小时，
-                        // 一条比高度还窄的胶囊会画成两头尖的透镜，左端圆角也丢了。
                         Rectangle()
                             .fill(.white.opacity(
                                 player.autoMixTransitioning ? 1 : (dragging == nil ? 0.78 : 1)))
@@ -3785,9 +3548,6 @@ struct NowPlayingScrubber: View {
                     }
                     .frame(width: width, height: barHeight)
                     .clipShape(Capsule())
-                    // 混音呼吸发光：splayer-next `SSlider` 的 `.s-slider--glow`
-                    // 是给已播放段套两层 drop-shadow 并做 1.4 秒呼吸。SwiftUI
-                    // 里对应 `.shadow`，光晕必须画在裁切层之外才不会被裁掉。
                     if player.autoMixTransitioning {
                         ScrubberGlow(
                             width: max(0, width * fraction),
@@ -3799,8 +3559,6 @@ struct NowPlayingScrubber: View {
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
-                        // 原样对齐 Yingxia 的 MusicScrubber：拖动从「按下的
-                        // 比例 + 手指位移」算（视频播放器的做法），点击才跳。
                         .onChanged { value in
                             guard canSeek, width > 0 else { return }
                             if dragging == nil { player.isScrubbing = true }
@@ -3825,15 +3583,11 @@ struct NowPlayingScrubber: View {
                             }
                         }
                 )
-                // 松手后 7pt、拖动时 12pt，只动画粗细，不改变占位高度。
                 .animation(.easeOut(duration: 0.15), value: dragging == nil)
             }
             .frame(height: 22)
             .opacity(canSeek ? 1 : 0.5)
             .allowsHitTesting(canSeek)
-            // 拖到一半歌曲被换掉（自动下一首、外设控制）时手势的 onEnded
-            // 不一定会来；isScrubbing 卡在 true 会停掉进度采样，30 秒加载
-            // 超时就会无限切歌。切歌即复位。
             .onChange(of: player.currentTrack?.id) { _ in
                 if dragging != nil {
                     dragging = nil
@@ -3842,8 +3596,6 @@ struct NowPlayingScrubber: View {
                 }
             }
             .onChange(of: clock.progress) { newValue in
-                // 播放器报告的位置追上目标了：交还显示权。落在窗口外的
-                // 采样（seek 前的旧位置、或把时长当当前时间的脏值）不认。
                 if let seekingTo, abs(newValue - seekingTo) < 0.8 {
                     self.seekingTo = nil
                 }
@@ -3861,13 +3613,7 @@ struct NowPlayingScrubber: View {
 }
 
 
-/// 混音时已播放段的呼吸发光，严格对齐 splayer-next `SSlider` 的
-/// `.s-slider--glow` + `s-slider-breathe`：只叠两层 drop-shadow
-/// （3px / 8px）在 1.4 秒里呼吸到 4px / 12px。
 ///
-/// 不要加第三层大半径光晕：半径一大，胶囊上下两条直边就会被糊成
-/// 一条上下切边明显的光带；也不要 .plusLighter，splayer 的
-/// drop-shadow 是正常混合，加成混合会在封面偏亮时过曝成一整块。
 private struct ScrubberGlow: View {
     let width: CGFloat
     let height: CGFloat
@@ -3877,7 +3623,6 @@ private struct ScrubberGlow: View {
             let period: Double = 1.4
             let phase = context.date.timeIntervalSinceReferenceDate
                 .truncatingRemainder(dividingBy: period) / period
-            // 0 → 1 → 0，对应 CSS 的 alternate 呼吸。
             let breathe = 0.5 - 0.5 * cos(phase * 2 * .pi)
             Capsule()
                 .fill(.white)
@@ -3886,8 +3631,6 @@ private struct ScrubberGlow: View {
                         radius: 3 + breathe)
                 .shadow(color: .white.opacity(0.35 + 0.15 * breathe),
                         radius: 8 + 4 * breathe)
-                // 大半径光晕：正常混合、不裁切，所以只会在上下形成柔和的
-                // 渐隐，不会再出现之前那种上下被切平的直边。
                 .shadow(color: .white.opacity(0.16 + 0.10 * breathe),
                         radius: 14 + 6 * breathe)
         }
@@ -3941,9 +3684,6 @@ struct MiniLyricsView: View {
     @ViewBuilder
     private func line(_ line: LyricLine?, emphasized: Bool) -> some View {
         if emphasized, let line, let words = line.words, !words.isEmpty {
-            // 大封面下的当前行跟沉浸页用同一套逐字逻辑：KaraokeLyricLine
-            // 自己挂 display link 读播放时间，高亮和声音是对齐的，也不会
-            // 因为外层 SwiftUI 刷新把整行重排。
             KaraokeLyricLine(
                 line: line,
                 words: words,

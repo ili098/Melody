@@ -1,12 +1,8 @@
 import SwiftUI
 
-/// 播放页背景样式。默认保持原来的封面渐变，用户可在设置里切到
-/// MeloX 同款的流动光影；切换入口和音质一样是 Picker。
 enum PlayerBackgroundStyle: String, CaseIterable, Identifiable {
     case artworkGradient
     case flowingLight
-    /// 上游 MelismaKit 1.0 的 Metal 流体背景：封面取色进流体网格，
-    /// 切歌交叉淡入，暂停自动停渲染。
     case fluidArtwork
 
     var id: String { rawValue }
@@ -20,23 +16,16 @@ enum PlayerBackgroundStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// MeloX 的流动光影背景移植版：封面取色 → 3×3 MeshGradient 缓慢漂移，
-/// 再叠两团 screen 混合的光和一层节奏暗角。所有运动都由 TimelineView
-/// 驱动，暂停时整块冻结，不额外跑定时器。
 struct NowPlayingFlowingLightBackground: View {
     let colors: ArtworkColors
     let songID: Int
     let isPlaying: Bool
-    /// 当前曲目的重拍时间轴（秒）。空时不脉冲。
     var beatGrid: [TimeInterval] = []
-    /// 播放器发布的播放位置，用来把墙钟映射回媒体时间。
     var progress: TimeInterval = 0
     var showsVignette: Bool = false
-    /// 暗角强度倍率：0.6 弱 / 1 中（原效果）/ 1.5 强。
     var vignetteIntensity: Double = 1
 
     @State private var motionField = FlowingLightMotionField(songID: 0)
-    /// 媒体时钟锚点：最近一次收到的 progress 与当时的墙钟。
     @State private var anchor = BeatAnchor(media: 0, wall: 0)
 
     private struct BeatAnchor {
@@ -92,7 +81,6 @@ struct NowPlayingFlowingLightBackground: View {
                 anchor = BeatAnchor(media: value, wall: Date().timeIntervalSinceReferenceDate)
             }
             .onChange(of: isPlaying) { _, _ in
-                // 暂停后墙钟不再前进：把锚点改到当前位置，恢复时不会跳。
                 anchor = BeatAnchor(media: progress, wall: Date().timeIntervalSinceReferenceDate)
             }
             .onAppear {
@@ -106,8 +94,6 @@ struct NowPlayingFlowingLightBackground: View {
     }
 
     private var meshColors: [Color] {
-        // 封面 3×3 分区色已经按 MeloX 的规则压暗、提饱和，直接铺进
-        // MeshGradient 就是那块「会流动」的底色；取色失败时才退回双色。
         if colors.flowing.count == 9 {
             return colors.flowing.map {
                 Color(red: $0.x, green: $0.y, blue: $0.z)
@@ -160,7 +146,6 @@ struct NowPlayingFlowingLightBackground: View {
         Float(min(max(value, 0.16), 0.84))
     }
 
-    /// 离上一个重拍越近越强（0–1），0.30 秒内线性衰减。
     private static func beatPulse(_ grid: [TimeInterval], at time: TimeInterval) -> Double {
         guard !grid.isEmpty, time.isFinite else { return 0 }
         var low = 0
@@ -221,7 +206,6 @@ struct NowPlayingFlowingLightBackground: View {
     }
 }
 
-// MARK: - 光影层
 
 private struct NowPlayingFlowingLightFields: View {
     let size: CGSize
@@ -283,7 +267,6 @@ private struct NowPlayingFlowingLightFields: View {
 private struct NowPlayingRhythmicVignette: View {
     let size: CGSize
     let pulse: Double
-    /// 底子与脉冲共用的倍率，1 为原来的中等强度。
     var intensity: Double = 1
 
     var body: some View {
@@ -317,10 +300,7 @@ private struct NowPlayingRhythmicVignette: View {
     }
 }
 
-// MARK: - 运动场
 
-/// 由歌曲 ID 决定相位的确定性运动场：同一首歌每次进入画面轨迹一致，
-/// 切歌换一组频率，不会出现「同一套光来回跑」的重复感。
 private struct FlowingLightMotionField: Equatable, Sendable {
     private static let channelCount = 13
 

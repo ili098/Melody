@@ -87,8 +87,6 @@ final class NowPlayingArtworkStore: ObservableObject {
         loadTask = Task { [weak self] in
             let image = await imageLoader(request.imageURL) { [weak self] preview in
                 guard !Task.isCancelled, let self, self.request == request else { return }
-                // 预览先上屏；取色等完整图回来后在后台算（预览回调不是
-                // async，不能在这里 await）。
                 self.artwork = preview
             }
             guard !Task.isCancelled,

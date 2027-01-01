@@ -307,8 +307,6 @@ enum MusicAPI {
     }
 
     static func personalizedPlaylists(limit: Int = 30) async throws -> [PlaylistSummary] {
-        // 个性化内容按客户端类型渲染：走网易云 App 的 iphone 端才能拿到
-        // 与官方一致的推荐池（pc 端是另一套更通用的池子）。
         try await eapi(PersonalizedResponse.self, "/personalized/playlist",
                        ["limit": limit, "total": true, "n": 1000],
                        clientOS: "iphone").result
@@ -580,14 +578,11 @@ enum MusicAPI {
     static func songURL(ids: [Int], level: String, using client: MusicClient = .shared) async throws -> [SongURLData] {
         do {
             let list = try await eapiSongURL(ids: ids, level: level, using: client)
-            // 云盘歌有时走 200 + data[].code = -460，不抛错但也没有地址。
             if list.contains(where: { $0.url == nil && $0.code == -460 }) {
                 return try await webSongURL(ids: ids, level: level, using: client)
             }
             return list
         } catch MusicAPIError.business(let code, _) where code == -460 {
-            // -460「检测到您的网络环境存在风险」是客户端加密通道（eapi）的
-            // 风控。网页端明文接口用的是另一套设备标识，换它再要一次地址。
             return try await webSongURL(ids: ids, level: level, using: client)
         }
     }
@@ -629,9 +624,6 @@ enum MusicAPI {
     /// jar without reading or changing the listener's current login.
     static func songDownloadResource(track: Track, level: String, accountScope: String,
                                      client: MusicClient = .shared) async throws -> OfflineAudioResource {
-        // 首选档位拿不到地址就往下逐档退。会员过期、这首没有更高音质、
-        // 或者接口临时风控，都会让无损那一档返回没有 url——以前整首下载
-        // 就跟着一起失败，其实标准音质是能下的。
         var lastError: Error = OfflineAudioError.unavailable
         for candidate in downloadLadder(from: level) {
             do {
@@ -639,7 +631,6 @@ enum MusicAPI {
                 return try downloadResource(data: data, track: track, accountScope: accountScope)
             } catch {
                 if Task.isCancelled { throw CancellationError() }
-                // 网络、鉴权一类的错误不靠降档解决，直接抛给上层重试。
                 guard error is OfflineAudioError else { throw error }
                 lastError = error
             }
@@ -647,7 +638,6 @@ enum MusicAPI {
         throw lastError
     }
 
-    /// 从目标档位往下的退档顺序，末位固定是标准音质。
     private static func downloadLadder(from level: String) -> [String] {
         let all = AudioQuality.allCases.map(\.rawValue)
         guard let index = all.firstIndex(of: level) else { return [level] }
@@ -656,8 +646,6 @@ enum MusicAPI {
 
     static func songDownloadURL(id: Int, level: String, client: MusicClient = .shared) async throws -> SongURLData {
         struct Response: Decodable { let data: SongURLData? }
-        // 播放地址那条链路 eapi 失败会退回网页接口，下载这条以前没有，
-        // 于是同一个账号能正常听歌却一首也下不下来。这里补上同样的兜底。
         if let body = try? await client.eapi("/song/enhance/download/url/v1",
                                              ["id": id, "level": level, "immerseType": "c51"]),
            let response = try? client.decoded(Response.self, from: body),
@@ -784,10 +772,6 @@ enum MusicAPI {
                        ["limit": limit, "offset": offset, "total": true])
     }
 
-    /// 拉取歌手的全部专辑 / EP / 单曲。
-    /// `/artist/albums` 单页数量有限，而且专辑和单曲混在同一个列表里：
-    /// 单曲特别多的歌手只取第一页时，专辑会被挤出窗口，页面上只剩几张。
-    /// 按 offset 一直翻页，直到没有更多（或服务端不再返回新条目）。
     static func artistAllAlbums(id: Int, pageSize: Int = 100, maxPages: Int = 40) async throws -> [AlbumSummary] {
         var albums: [AlbumSummary] = []
         var seen = Set<Int>()
@@ -839,7 +823,6 @@ enum MusicAPI {
         case albums = 10
         case artists = 100
         case playlists = 1000
-        /// 播客（电台）。
         case radios = 1009
     }
 
@@ -852,7 +835,6 @@ enum MusicAPI {
         let albumCount: Int?
         let artistCount: Int?
         let playlistCount: Int?
-        /// `type=1009` 时的播客结果。
         let djRadios: [PodcastRadio]?
         let djRadiosCount: Int?
     }
@@ -886,7 +868,6 @@ enum MusicAPI {
         try await eapi(SearchSuggestResponse.self, "/search/suggest/web", ["s": keywords]).result
     }
 
-    // MARK: - 动态封面
 
     struct SongDynamicCoverResponse: Decodable {
         struct Envelope: Decodable {
@@ -896,8 +877,6 @@ enum MusicAPI {
         let data: Envelope?
     }
 
-    /// 曲目动态封面的在线视频地址（需登录）。无动态封面时 data 为空，
-    /// 返回 nil；未登录同样返回 nil。
     static func songDynamicCover(songID: Int) async -> String? {
         guard client.isLoggedIn else { return nil }
         guard let response = try? await eapi(
@@ -908,8 +887,6 @@ enum MusicAPI {
         return response.data?.videoPlayUrl
     }
 
-    /// 搜索框的联想词。和 `/search/suggest/web` 不同，这个接口只回
-    /// 关键词补全，不带实体；点一条直接替换搜索词再走正式搜索。
     struct SearchKeywordSuggestResponse: Decodable {
         struct Body: Decodable {
             struct Match: Decodable {

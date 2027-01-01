@@ -74,8 +74,6 @@ protocol AutoMixPlaybackHost: AnyObject {
     func autoMixCurrentDidFail(_ error: Error)
     /// The playback clock, a few times a second while a track is loaded.
     func autoMixTick(position: TimeInterval)
-    /// 混音（接歌淡入）开始 / 结束。进度条据此发亮；单独上报，是因为
-    /// 淡入开始的那一帧可能还没有可读的播放位置。
     func autoMixTransitioningChanged(_ transitioning: Bool)
     /// Whether `incoming` directly follows `outgoing` in the queue as listed
     /// (one of the planner's intent-layer facts).
@@ -102,7 +100,6 @@ protocol AutoMixDeckEngine: AnyObject {
     func seek(deck: Deck, to seconds: TimeInterval)
     func position(of deck: Deck) -> TimeInterval
     func duration(of deck: Deck) -> TimeInterval?
-    /// 渲染位置比耳朵听到的声音提前多少，见 `PlaybackEngine.audibleLead`。
     var audibleLead: TimeInterval { get }
     func stopAll()
     func suspendForExternalPlayer()
@@ -144,9 +141,7 @@ final class AutoMixPlaybackBackend {
         var loudness: Bool
         /// Whether any consumer wants analyses at all.
         var analysis: Bool
-        /// 0 = 跟随分析；>0 = 交叉淡入固定提前这么多秒开始。
         var leadSeconds: TimeInterval = 0
-        /// 无视分析/同专辑规则，每一首都混音。
         var alwaysMix = false
 
         @MainActor static var current: Settings {
@@ -219,17 +214,11 @@ final class AutoMixPlaybackBackend {
     /// The `.part` mirror the current stream is writing, wherever the song
     /// cache setting put it when the stream began (#241).
     private var streamingPartURL: URL? { didSet { publishFilesInUse() } }
-    /// 流上的拖动正在等 `.part` 镜像写完（或刚落盘、引擎还没报出位置）。
-    /// 这期间 `position` 报的是目标值——手上那一路已经停住，宿主的进度条
-    /// 停在用户拖到的地方，而不是弹回旧位置。
     private(set) var isPreparingStreamSeek = false
     private var streamSeekTarget: TimeInterval?
-    /// 开始等镜像的时间。等太久就作废这次拖动，别让听众一直听着空白。
     private var streamSeekStartedAt: ContinuousClock.Instant?
-    /// 镜像最近一次长大时的字节数 / 时间：传输停住要能看出来。
     private var streamSeekPartBytes: Int64?
     private var streamSeekLastProgressAt: ContinuousClock.Instant?
-    /// 文件装载后等引擎报出目标位置的期限（暂停时不设，等恢复播放）。
     private var streamSeekLandingDeadline: ContinuousClock.Instant?
     private(set) var currentAnalysis: TrackAnalysis?
     private var currentLyricTiming: TransitionPlanner.PlanContext.LyricTiming?
@@ -247,11 +236,7 @@ final class AutoMixPlaybackBackend {
 
     private let analysisGate = AnalysisGate()
 
-    /// 上一次上报给宿主的淡入状态，避免每拍重复发布。
     ///
-    /// 不要每拍向引擎线程同步问 `handOverStarted`：那是一次带预算的
-    /// 跨线程同步等待，播放中偶发的排队会让主线程整块卡住，歌词逐字
-    /// 就掉帧。这里用「计划里的 out point + 已经读到播放位置」推算。
     private var lastReportedTransitioning = false
 
     var volume: Float = 1 {
@@ -311,7 +296,6 @@ final class AutoMixPlaybackBackend {
     #if os(iOS)
     private var lastEqualizer: SoundEffectParameters?
 
-    /// The listener's 音效, applied on the engine's master path.
     func setEqualizer(_ parameters: SoundEffectParameters) {
         lastEqualizer = parameters
         engine.setUserEqualizer(parameters)
@@ -478,14 +462,11 @@ final class AutoMixPlaybackBackend {
 
     var position: TimeInterval? {
         guard isLoaded else { return nil }
-        // 流上的拖动在等整首文件：手上的流已经停住，报用户拖到的目标。
         if isPreparingStreamSeek, let target = streamSeekTarget { return target }
         let t = engine.position(of: activeDeck)
         return t.isFinite ? t : nil
     }
 
-    /// 渲染位置比耳朵听到的声音提前多少（链路 + 输出呈现延迟）。
-    /// 进度条和歌词读发布位置时要扣掉它，见 `PlaybackEngine.audibleLead`。
     var audibleLead: TimeInterval { engine.audibleLead }
 
     var duration: TimeInterval? {
@@ -493,7 +474,6 @@ final class AutoMixPlaybackBackend {
         return engine.duration(of: activeDeck) ?? currentDurationHint
     }
 
-    /// 当前曲目的重拍轴（没有分析时为空）。播放页的重拍暗角用它。
     var currentBeatGrid: [TimeInterval] {
         guard let analysis = currentAnalysis else { return [] }
         return analysis.downbeats.isEmpty ? analysis.beats : analysis.downbeats
@@ -519,8 +499,6 @@ final class AutoMixPlaybackBackend {
     func resume(from position: TimeInterval) {
         playWanted = true
         guard isLoaded else { return }
-        // 流上的拖动还没落定：只记下播放意图。手上那一路是停住的，
-        // 现在恢复会在旧位置出声、和目标位置的进度条对不上。
         if isPreparingStreamSeek { return }
         if needsRecue {
             needsRecue = false
@@ -555,34 +533,22 @@ final class AutoMixPlaybackBackend {
         if wasArmed { armIfReady() }
     }
 
-    /// 流上的拖动不按「秒数 × 平均码率」估字节偏移。
     ///
-    /// FLAC 是变长帧，`ProgressiveLoader` 只能拿平均码率把秒数换算成字节，
-    /// 落点和真实位置能差出几秒；时钟却从请求的目标开始走——于是「起播
-    /// 几秒后拖一下，从此人声和歌词各跑各的」。
     ///
-    /// 也不另开一次下载：这一路本来就把整首往 `.part` 镜像里写（播完为止
-    /// 的流量本来就是整首），等它写完就是同一份流量。写完按文件精确 seek，
-    /// 这首歌之后一直是文件播放，再拖都准。
     private func seekStream(to seconds: TimeInterval) {
         guard let key = currentKey else {
-            // 试听片段没有缓存身份，也没有整首文件可等，只能沿用估算式 seek。
             engine.seek(deck: activeDeck, to: seconds)
             return
         }
         let target = max(0, seconds)
         streamSeekTarget = target
-        // 已经在等了：只更新落点，不重开任何东西。
         if isPreparingStreamSeek { return }
         if armedPlan != nil { disarm() }
-        // 镜像已经落盘（缓存命中）：直接按文件跳，不用等。
         if let local = currentLocalURL {
             isPreparingStreamSeek = true
             reloadCurrentAsFile(local, target: target)
             return
         }
-        // 等镜像写完的这段时间没有可信的位置：停住这一路，宿主的进度条
-        // 由 `position` 按住目标值，缓冲圈说明在等。
         if !isPaused {
             engine.pause()
             isPaused = true
@@ -597,7 +563,6 @@ final class AutoMixPlaybackBackend {
             key.trackID, target))
     }
 
-    /// 用整首文件替换当前这一路流，落在 `target`。
     private func reloadCurrentAsFile(_ url: URL, target: TimeInterval) {
         guard isLoaded else { return abandonStreamSeek() }
         let settings = settingsProvider()
@@ -616,7 +581,6 @@ final class AutoMixPlaybackBackend {
         deckFiles[activeDeck] = url
         isPaused = false
         let start = duration > 0.5 ? min(max(0, target), duration - 0.5) : 0
-        // 暂停时不设期限：等下一位听众按播放，引擎自然会报出目标位置。
         streamSeekLandingDeadline = playWanted ? ContinuousClock.now + .seconds(3) : nil
         if playWanted { engine.play(deck: activeDeck, from: start) }
         host?.autoMixBufferingChanged(false)
@@ -626,8 +590,6 @@ final class AutoMixPlaybackBackend {
         armIfReady()
     }
 
-    /// 等不到镜像（传输停了）或文件装载失败：这次拖动作废。恢复原来的流，
-    /// 时钟从真实位置继续。
     private func abandonStreamSeek() {
         isPreparingStreamSeek = false
         streamSeekTarget = nil
@@ -643,7 +605,6 @@ final class AutoMixPlaybackBackend {
         }
     }
 
-    /// 当前 `.part` 镜像已经写了多少字节；没有镜像时为 nil。
     private func currentStreamPartBytes() -> Int64? {
         guard let part = streamingPartURL,
               let attributes = try? FileManager.default.attributesOfItem(atPath: part.path),
@@ -866,7 +827,6 @@ final class AutoMixPlaybackBackend {
             listedAdjacent: listedAdjacent)
         let config = plannerConfig(settings)
         guard let outgoing = currentAnalysis, let incoming = next.analysis else {
-            // 「总是混音」没有分析也要淡入，不再等分析或按专辑走无缝。
             if settings.alwaysMix, (duration ?? 0) > 12 {
                 return applyingLead(.plain(.gapless), settings: settings)
             }
@@ -886,12 +846,7 @@ final class AutoMixPlaybackBackend {
         return applyingLead(vetted, settings: settings)
     }
 
-    /// 「总是混音」+「混音提前秒数」。
     ///
-    /// - 总是混音打开：gapless 也改成交叉淡入；没有分析时用提前秒数
-    ///   自己算起点，不再等分析。
-    /// - 总是混音关闭：完全遵守上游规划，提前秒数不生效；节拍对齐的
-    ///   方案保持原样（挪 outPoint 会破坏它和 inPoint 的小节关系）。
     private func applyingLead(_ planned: PlannedTransition,
                               settings: Settings) -> PlannedTransition {
         guard settings.alwaysMix else { return planned }
@@ -899,8 +854,6 @@ final class AutoMixPlaybackBackend {
             return planned
         }
         let lead = settings.leadSeconds > 0 ? settings.leadSeconds : 6
-        // 计划往往是歌快放完才排上的：out point 不能落回已经播过的位置，
-        // 否则引擎等不到那一刻，歌放完就干停（看起来就是「总是混音失效」）。
         let earliest = (position ?? 0) + 1.0
         let target = max(earliest, max(length - lead, 0))
         guard target < length - 0.5 else { return planned }
@@ -1014,7 +967,6 @@ final class AutoMixPlaybackBackend {
                 // *file* — the analysis, the outgoing side of the next seam —
                 // can start now instead of with the next track.
                 self.currentLocalURL = final
-                // 拖动中的流：镜像写完就是拖动要等的整首文件，直接按文件跳。
                 if self.isPreparingStreamSeek, let target = self.streamSeekTarget {
                     self.reloadCurrentAsFile(final, target: target)
                     return
@@ -1087,13 +1039,8 @@ final class AutoMixPlaybackBackend {
     }
 
     private func tick() {
-        // 流上的拖动还没落定：时钟就停在目标上，等文件真的开始播再交还。
-        // 这期间不参与发光/预装判定——手上的流是停住的，位置不是真的。
         if isPreparingStreamSeek, isLoaded, let target = streamSeekTarget {
             if currentLocalURL == nil {
-                // 还在等那一路传输把整首写完（同一份流量，不另开下载）。
-                // 传输出问题（一个字节都不再长）就作废这次拖动，别让听众
-                // 一直停在空白里。
                 if let size = currentStreamPartBytes() {
                     if let last = streamSeekPartBytes, size > last {
                         streamSeekLastProgressAt = .now
@@ -1111,7 +1058,6 @@ final class AutoMixPlaybackBackend {
                     return
                 }
             } else {
-                // 文件已装载：等引擎报出目标位置，再把时钟交回去。
                 let raw = engine.position(of: activeDeck)
                 let landed = raw.isFinite && abs(raw - target) < 1.5
                 let timedOut = playWanted
@@ -1125,7 +1071,6 @@ final class AutoMixPlaybackBackend {
                 streamSeekLandingDeadline = nil
             }
         }
-        // 只取一次位置：发光状态、宿主时钟、预装判定都用它。
         let position = self.position
         updateTransitionGlow(position: position)
         guard isLoaded, let position else { return }
@@ -1143,11 +1088,8 @@ final class AutoMixPlaybackBackend {
     private func updateTransitionGlow(position: TimeInterval?) {
         let transitioning: Bool
         if let outPoint = armedPlan?.plan.outPoint, let position {
-            // 淡入从计划的 out point 开始；位置已经越过就点亮，
-            // 一直到 `transitionCompleted` 事件把它收掉。
             transitioning = lastReportedTransitioning || position >= outPoint - 0.05
         } else {
-            // 没有计划（已取消 / 无缝）就别再亮着。
             transitioning = lastReportedTransitioning && armedPlan != nil
         }
         guard transitioning != lastReportedTransitioning else { return }

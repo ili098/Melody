@@ -8,8 +8,6 @@ enum OfflineAudioValidator {
     static func validate(url: URL, descriptor: OfflineAudioDescriptor) throws {
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
         guard size.map(Int64.init) == descriptor.byteCount else { throw OfflineAudioError.incomplete }
-        // 没有 MD5 的来源（LX 直链）跳过逐字节比对，后面仍然要把整首
-        // 解码一遍；文件被截断或不是音频，一样会被 invalidAudio 拦下。
         if !descriptor.identity.contentMD5.isEmpty {
             let file = try FileHandle(forReadingFrom: url)
             defer { try? file.close() }

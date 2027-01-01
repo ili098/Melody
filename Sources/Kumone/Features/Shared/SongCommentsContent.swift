@@ -1,9 +1,6 @@
 import Foundation
 
 /// Paging and like state for one song's comments. In the default order
-/// (推荐) the first page brings the hot comments, then the latest come a page
-/// at a time; 最热 pages through the most liked ones (with their reply
-/// counts) and 最新 through the latest alone.
 @MainActor
 final class SongCommentsContent: ObservableObject {
     enum Phase: Equatable {
@@ -14,7 +11,6 @@ final class SongCommentsContent: ObservableObject {
     }
 
     enum Sort: Int, CaseIterable {
-        /// 热门评论 then 最新评论, as the comments always showed.
         case recommended
         /// The most liked comments, paged.
         case hot
@@ -39,7 +35,6 @@ final class SongCommentsContent: ObservableObject {
     let pageSize: Int
 
     @Published private(set) var phase: Phase = .idle
-    /// 最热 by default: the most liked comments, paged.
     @Published private(set) var sort: Sort = .hot
     @Published private(set) var hot: [SongComment] = []
     @Published private(set) var latest: [SongComment] = []
@@ -101,8 +96,6 @@ final class SongCommentsContent: ObservableObject {
         do {
             switch sort {
             case .recommended:
-                // 热评走 v2 接口：只有它每一条都带 replyCount，楼层入口
-                // 才显示得出「N 条回复」。最新仍旧用旧的列表接口分页。
                 async let latestTask = MusicAPI.comments(threadID: threadID, limit: pageSize,
                                                         offset: 0, using: client)
                 async let hotTask = MusicAPI.hotComments(threadID: threadID, page: 1,
@@ -229,7 +222,6 @@ final class SongCommentsContent: ObservableObject {
     }
 }
 
-/// The replies under one comment (楼层): the comment itself, then its
 /// replies oldest first, a page at a time, with likes.
 @MainActor
 final class CommentFloorContent: ObservableObject {

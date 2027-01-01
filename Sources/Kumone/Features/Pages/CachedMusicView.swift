@@ -1,9 +1,6 @@
 import SwiftUI
 
-/// 智能混音 / 流式播放自动留下的整首音频。
 ///
-/// 不是下载：没有离线租约，受缓存上限的 LRU 淘汰；但同一首歌再播时会
-/// 直接命中（`PlayerServiceIOS.resolveAndLoad` 先查这里），不再重新取链。
 struct CachedMusicView: View {
     @ObservedObject private var player = PlayerService.shared
     @ObservedObject private var settings = SettingsManager.shared
@@ -11,7 +8,6 @@ struct CachedMusicView: View {
     @State private var isLoading = true
     @State private var confirmClear = false
 
-    /// 可选上限，单位 GB。默认 2 GB。
     private static let limitOptionsGB = [2, 4, 6, 8]
     private static let bytesPerGB: Int64 = 1_073_741_824
 
@@ -22,7 +18,6 @@ struct CachedMusicView: View {
 
         var id: Int { trackID }
         var bytes: Int64 { files.reduce(0) { $0 + $1.size } }
-        /// 同一首歌可能留着几个档位；显示最新那份的档位和格式。
         var current: EngineAudioCache.CachedFile? { files.first }
     }
 
@@ -102,8 +97,6 @@ struct CachedMusicView: View {
         return max(1, value)
     }
 
-    /// 选项固定 2/4/6/8；如果存着一个别的值（旧版本写的），也列出来，
-    /// 免得选中的档位在菜单里找不到。
     private var limitOptions: [Int] {
         var options = Self.limitOptionsGB
         if !options.contains(limitGB) {

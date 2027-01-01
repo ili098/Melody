@@ -54,23 +54,14 @@ struct Track: Codable, Hashable, Identifiable {
     private(set) var isCloud: Bool
     /// Some endpoints (cloudsearch, FM) embed the privilege in the track itself.
     let embeddedPrivilege: TrackPrivilege?
-    /// 播客节目 id（>0 表示这是一期播客）。播客音频只走官方音源，不进 LX。
     let programID: Int?
-    /// 所属播客 id，用于详情页跳转和播放来源展示。
     let radioID: Int?
 
     var artistNames: String { artists.map(\.name).joined(separator: " / ") }
     var duration: TimeInterval { TimeInterval(durationMS) / 1000 }
     var subtitle: String? { transNames.first ?? alias.first }
 
-    /// 云盘列表接口给的 `simpleSong` 不保证带 `pc` 字段。列表页拿到条目后
-    /// 显式打标，播放时才能稳定地把它留在官方音源，而不是先跑去问 LX 脚本。
-    /// 云盘 payload 的最小特征集。
     ///
-    /// 只认 `fileName`：真实云盘条目一定会带上上传的文件名，而普通歌曲
-    /// 即便被接口塞了 `pc`，里面也没有这个键。用来判定的字段越少越稳——
-    /// `songId` 在不同接口里有时是数字、有时是字符串，类型不符会让整个
-    /// payload 解不出来，反而把云盘歌漏判成普通歌。
     private struct CloudPayload: Decodable {
         let fileName: String?
         var isRealCloud: Bool {
@@ -95,7 +86,6 @@ struct Track: Codable, Hashable, Identifiable {
         case programID, radioID
     }
 
-    /// 播客节目转成可播放的 `Track` 时用的完整构造器。
     init(id: Int, name: String, artists: [ArtistRef], album: AlbumRef,
          durationMS: Int, alias: [String] = [], transNames: [String] = [],
          fee: Int = 0, mvID: Int = 0, trackNo: Int = 0, disc: String? = nil,
@@ -140,11 +130,6 @@ struct Track: Codable, Hashable, Identifiable {
         disc = try? c.decode(String.self, forKey: .cd)
         noCopyright = c.contains(.noCopyrightRcmd)
             && (try? c.decodeNil(forKey: .noCopyrightRcmd)) == false
-        // 云盘判定不能只看「有没有 pc 这个键」。网易云的部分接口会给
-        // 普通歌曲带上 `pc`，值是空对象或只有一个占位字段；照旧判定会把
-        // 整片普通歌标成云盘，播放时直接跳去官方音源——而非会员从官方
-        // 只能拿到试听或干脆拿不到地址，表现就是「怎么都播不了」。
-        // 这里要求 pc 里确实带上云盘文件名才算。
         if let payload = try? c.decode(CloudPayload.self, forKey: .pc) {
             isCloud = payload.isRealCloud
         } else {
@@ -168,8 +153,6 @@ struct Track: Codable, Hashable, Identifiable {
         try c.encode(mvID, forKey: .mv)
         try c.encode(trackNo, forKey: .no)
         try c.encodeIfPresent(disc, forKey: .cd)
-        // 写回一个带 fileName 的占位：解码时只认这个键，空字典会让
-        // 持久化后的云盘标记在下一次启动时丢掉。
         if isCloud { try c.encode(["fileName": "cloud"], forKey: .pc) }
         if noCopyright { try c.encode([String: String](), forKey: .noCopyrightRcmd) }
         try c.encodeIfPresent(embeddedPrivilege, forKey: .privilege)

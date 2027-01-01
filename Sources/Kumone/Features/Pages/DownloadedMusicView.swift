@@ -85,8 +85,6 @@ struct DownloadedMusicView: View {
         } message: { Text("歌曲仍会保留在歌单中。") }
     }
 
-    /// 导出所选的已下载歌曲：复制到临时目录、按「歌手 - 歌名」命名，
-    /// 再交给系统分享面板。
     private func exportSelection() {
         let ids = Array(selectedIDs)
         guard !ids.isEmpty, !isExporting else { return }
@@ -116,9 +114,6 @@ struct DownloadedMusicView: View {
         }
     }
 
-    /// 系统分享面板必须由 UIKit 直接 present。
-    /// 以前把它塞进 SwiftUI `.sheet`，iOS 18 上 sheet 容器拿不到
-    /// UIActivityViewController 的首选尺寸，弹出来是一张空白页。
     private func presentExport(_ urls: [URL]) {
         #if os(iOS)
         DownloadSharePresenter.present(urls: urls)
@@ -618,8 +613,6 @@ struct DownloadCollectionButton: View {
 }
 
 #if os(iOS)
-/// 直接由 UIKit 弹系统分享面板。SwiftUI `.sheet` 承载
-/// UIActivityViewController 在 iOS 18 会出现空白页。
 @MainActor
 enum DownloadSharePresenter {
     static func present(urls: [URL]) {

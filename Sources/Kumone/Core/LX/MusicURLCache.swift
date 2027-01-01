@@ -1,18 +1,11 @@
 import Foundation
 
-/// 播放地址缓存：`歌曲id_音质` → URL。
 ///
-/// 对齐 lx-y-music 的 `getMusicUrl` / `saveMusicUrl`（`utils/data.ts`）：
-/// 它把解析出来的地址按 id + 音质落库，下次播放先查这里，命中就不再问
-/// 脚本——这是它「切歌快」的重要原因之一。地址有签名时效，这里保留
-/// 30 分钟、最多 200 条，过期或超量自动淘汰。
 @MainActor
 enum MusicURLCache {
     private struct Entry: Codable {
         var url: String
         var savedAt: Date
-        /// 产出这个地址的脚本。命中时如果它已在黑名单里，说明这条地址
-        /// 已经死过一次——直接删掉当未命中处理。
         var scriptID: String = ""
     }
 
@@ -25,9 +18,6 @@ enum MusicURLCache {
         "\(trackID)_\(quality.lowercased())"
     }
 
-    /// 查缓存。`excluding` 是播放器维护的脚本黑名单：命中的条目如果
-    /// 出自黑名单脚本，这条地址必然死过一次，删掉并按未命中处理——
-    /// 否则换源永远绕不开同一条死链，表现就是「对着同一个音源反复换源」。
     static func lookup(
         trackID: Int, quality: String, excluding: Set<String>
     ) -> (url: URL, scriptID: String)? {
@@ -55,8 +45,6 @@ enum MusicURLCache {
         save()
     }
 
-    /// 清掉这首歌的全部音质条目。地址打不开时调用：哪条缓存是死的
-    /// 就绝不再让它被第二次命中。
     static func removeAll(forTrackID trackID: Int) {
         loadIfNeeded()
         let prefix = "\(trackID)_"

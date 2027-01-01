@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 设置 → 歌词匹配：跨平台搜词、逐字优先、来源顺序。
 struct LyricMatchingSettingsView: View {
     @EnvironmentObject private var settings: SettingsManager
     @State private var cardDraft = ""
@@ -41,8 +40,6 @@ struct LyricMatchingSettingsView: View {
                 }
             }
 
-            // macOS 端的歌词页还没接 MelismaKit 的 TTML 解码，先不给一个
-            // 按了没反应的开关。
             #if os(iOS)
             Section {
                 Toggle("允许请求 Apple Music TTML 歌词", isOn: $settings.appleTTMLLyrics)
@@ -130,7 +127,6 @@ struct LyricMatchingSettingsView: View {
         .navigationTitle("歌词匹配")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        // 和播放队列一致：不点「编辑」，长按一行抬起来就能上下拖。
         .environment(\.editMode, .constant(.active))
         #endif
     }

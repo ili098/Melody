@@ -72,11 +72,7 @@ let package = Package(
         // Revisit the pin only alongside a fresh metallib fetch (and its pinned
         // sha256) and a stem separation run in a release build of the app.
         .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.30.6"),
-        // MelismaKit for iOS — 原生逐字歌词渲染引擎（AGPL-3.0，仅自用构建）。
-        // macOS 用不到：KumoneCore 里只在 #if os(iOS) 分支引用。
         //
-        // 本地 vendor 与上游 v1.2.0 保持同一份源码，不再叠加自定义补丁；
-        // 外观差异全部由 Kumone 侧通过 LyricsConfiguration 配置。
         .package(path: "Vendor/melismakit-ios"),
     ],
     targets: [
@@ -115,8 +111,6 @@ let package = Package(
             path: "Sources/KumoneAudioDSP",
             publicHeadersPath: "include"
         ),
-        // QQ 音乐 QRC 歌词的 3DES 变体 + zlib 解压。QQ 的 DES 位序与标准
-        // DES 不同，CommonCrypto 解不出来，只能自带一份 C 实现。
         .target(
             name: "KumoneCrypto",
             path: "Sources/KumoneCrypto",

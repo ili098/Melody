@@ -221,8 +221,6 @@ final class QueuePrefetcher {
     /// The words and artwork a cached song shows offline, like a download.
     static func keepPlaybackData(track: Track, scope: String?) async {
         guard let scope else { return }
-        // 下载完成时已经按播放同一套匹配器存过侧车，别用平台原始返回把它
-        // 覆盖掉——那份可能是另一版歌词，导出内嵌后会和人声对不上。
         var lyrics = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope)
         if lyrics == nil { lyrics = try? await MusicAPI.lyric(id: track.id) }
         guard !Task.isCancelled else { return }

@@ -1,17 +1,10 @@
 import Foundation
 
-/// LX Music 官方的自定义源 preload（iOS 端同一份）。
 ///
-/// 原样取自 LX-Y-Music-iOS（`ios/LxMusicMobile/user-api-preload.js`，
-/// 与 lx-music-mobile 的 `user-api-preload.js` 一致），不要在这里改逻辑：
-/// 源脚本会检查 `lx.env`、`Object.isFrozen(lx)`、`Function.prototype.toString`
-/// 这些环境指纹，任何“简化”都可能让脚本判定环境异常而拒绝初始化。
 ///
-/// 它约定的原生入口：
 /// - `__lx_native_call__(key, action, data)`：init / request / cancelRequest / response
 /// - `__lx_native_call__set_timeout(id, ms)`
 /// - `__lx_native_call__utils_str2b64 / _b642buf / _str2md5 / _aes_encrypt / _rsa_encrypt`
-/// 以及反向入口 `__lx_native__(key, action, data)`。
 enum LxPreload {
     static let script = #"""
 'use strict'

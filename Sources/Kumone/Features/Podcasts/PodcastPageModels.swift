@@ -4,23 +4,16 @@ import Foundation
 // Platform-neutral state for the native podcast pages, shared by the UIKit
 // controllers:
 //
-// - `PodcastsPageModel`: the 播客 page — 我的播客 (every subscribed podcast,
-//   signed in only), 精选播客 and 热门播客.
 // - `PodcastRadioPageModel`: one podcast's page — its detail and episodes
-//   (`PodcastRadioModel`), the 订阅 state and the episode rows' texts.
 // - `PodcastText`: the copy both platforms show.
 
 extension Notification.Name {
-    /// Posted after the listener subscribes to a podcast or stops, so the 播客
-    /// page reloads 我的播客.
     static let podcastSubscriptionsChanged = Notification.Name("Kumone.podcastSubscriptionsChanged")
 }
 
-/// The 播客 page: the listener's subscriptions (all pages, up to
 /// `subscribedLimit`) above the recommended and popular podcasts.
 @MainActor
 final class PodcastsPageModel: ObservableObject {
-    /// 我的播客 loads page after page up to this many.
     static let subscribedLimit = 300
 
     @Published private(set) var recommended: [PodcastRadio] = []
@@ -42,7 +35,6 @@ final class PodcastsPageModel: ObservableObject {
 
     var subscribedRadios: [PodcastRadio] { subscribed.radios }
 
-    /// Loads the shelves and, signed in, 我的播客.
     func load(loggedIn: Bool) async {
         reloadSubscribed(loggedIn: loggedIn)
         await loadShelves()
@@ -68,7 +60,6 @@ final class PodcastsPageModel: ObservableObject {
         do { return .success(try await body()) } catch { return .failure(error) }
     }
 
-    /// Reloads 我的播客 from its first page, then the rest; signed out it
     /// empties the list.
     func reloadSubscribed(loggedIn: Bool) {
         subscribedTask?.cancel()
@@ -92,7 +83,6 @@ final class PodcastsPageModel: ObservableObject {
 @MainActor
 final class PodcastRadioPageModel: ObservableObject {
     let content: PodcastRadioModel
-    /// Asks the host to show the sign-in sheet (signed out 订阅).
     var onLoginRequired: (() -> Void)?
     /// The listener's own change, until the detail says otherwise.
     @Published private var subscriptionOverride: Bool?
@@ -106,7 +96,6 @@ final class PodcastRadioPageModel: ObservableObject {
     var radio: PodcastRadio? { content.radio }
     var isSubscribed: Bool { subscriptionOverride ?? content.radio?.subscribed ?? false }
 
-    /// 订阅 / 取消订阅; signed out it asks to sign in.
     func toggleSubscription() {
         guard AccountStore.shared.isLoggedIn else {
             onLoginRequired?()
@@ -141,11 +130,9 @@ final class PodcastRadioPageModel: ObservableObject {
 }
 
 enum PodcastText {
-    /// The header's kind label: 播客, a podcast (the page title is 播客 as in
     /// "Podcasts").
     static var kind: String { String(localized: "podcast.kind", defaultValue: "播客") }
 
-    /// "创作翻唱 · 24.3万 人订阅 · 33 期" (what is known of it).
     static func stats(_ radio: PodcastRadio) -> String {
         var parts: [String] = []
         if let category = radio.category, !category.isEmpty { parts.append(category) }
@@ -154,7 +141,6 @@ enum PodcastText {
         return parts.joined(separator: " · ")
     }
 
-    /// "2024-05-01 · 2.1万次播放".
     static func episodeDetail(_ program: PodcastProgram) -> String {
         var parts: [String] = []
         let date = Formatters.date(fromMS: program.createTime)
@@ -172,7 +158,6 @@ enum PodcastText {
         return text.replacingOccurrences(of: "\n", with: " ")
     }
 
-    /// The order picker's segments: 正序 (oldest first), 倒序 (newest first).
     static var orderTitles: [String] { [String(localized: "正序"), String(localized: "倒序")] }
 }
 

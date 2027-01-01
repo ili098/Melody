@@ -27,7 +27,6 @@ extension MusicAPI {
         }
     }
 
-    /// A page of the podcasts the signed-in listener subscribes to (我的播客).
     /// The service answers an anonymous request with an empty list rather
     /// than an error, so this refuses one up front.
     static func subscribedRadios(limit: Int = 30, offset: Int = 0,
@@ -82,9 +81,6 @@ extension MusicAPI {
         }
     }
 
-    /// 播客页打开时会同时发详情和节目两枪，服务端的风控偶尔把其中一枪
-    /// 判成「操作频繁」（code 405）。这不是真的失败，退避一下重发即可，
-    /// 否则用户看到的就是整页「加载失败 操作频繁」。
     static func retryingRateLimit<T>(_ body: () async throws -> T) async throws -> T {
         var attempt = 0
         while true {
@@ -109,14 +105,12 @@ extension MusicAPI {
         return try client.decoded(ProgramDetailResponse.self, from: data).program
     }
 
-    /// A page of the popular podcasts (热门播客).
     static func hotRadios(limit: Int = 30, offset: Int = 0,
                           using client: MusicClient = .shared) async throws -> RadioListResponse {
         let data = try await client.eapi("/djradio/hot/v1", ["limit": limit, "offset": offset])
         return try client.decoded(RadioListResponse.self, from: data)
     }
 
-    /// The recommended podcasts (精选播客); signed in or not.
     static func recommendedRadios(using client: MusicClient = .shared) async throws -> [PodcastRadio] {
         let data = try await client.eapi("/djradio/recommend/v1")
         return try client.decoded(RadioListResponse.self, from: data).djRadios

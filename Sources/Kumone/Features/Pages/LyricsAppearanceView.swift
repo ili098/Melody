@@ -1,10 +1,6 @@
 import SwiftUI
 
-/// 「播放页功能」：字号、字重，整窗实时预览。
 ///
-/// 预览不是示意图：它和沉浸页用同一套排版数值（焦点行 40% 高度、
-/// 32pt 左右留白、真实 pt 字号），点一下还能全屏看，滑杆拖动时
-/// 整页立刻跟着变。
 struct LyricsAppearanceView: View {
     @EnvironmentObject private var settings: SettingsManager
     @EnvironmentObject private var player: PlayerService
@@ -125,8 +121,6 @@ struct LyricsAppearanceView: View {
             let upper = min(clamped + 3, lyrics.lines.count - 1)
             return lyrics.lines[lower...upper].map { $0.text.isEmpty ? " " : $0.text }
         }
-        // 没有正在播放的歌词就留空——预览里不放示例歌词，
-        // 免得把「夜色渐浓」当成真实歌词。
         return []
     }
 
@@ -177,9 +171,7 @@ struct LyricsAppearanceView: View {
     }
 }
 
-// MARK: - 整窗预览
 
-/// 全屏歌词页预览：占满整个窗口，底部浮一条设置面板，边调边看。
 private struct LyricsFullPreview: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settings: SettingsManager
@@ -312,10 +304,7 @@ private struct LyricsFullPreview: View {
 
 }
 
-/// 一页真实的歌词页版式：顶栏 + 歌词 + 进度条 + 控制条。
 ///
-/// 尺寸由外部决定，内部按实际 pt 排版——缩略图里字号偏大是正常的，
-/// 因为窗口比手机矮；全屏预览里就是实机比例。
 private struct LyricsPageCanvas: View {
     let fontSize: Double
     let fontWeight: Double
@@ -404,13 +393,9 @@ private struct LyricsPageCanvas: View {
     private func lyricsArea(width: CGFloat, height: CGFloat) -> some View {
         let available = max(height - 50 - 132, 200)
         let focusY = available * 0.40
-        // 与 MelismaKit / 播放页同一套行距：每行按字号给足高度，
-        // 再叠固定行间隙。以前用绝对坐标 + 字号 ×1.52 的间距，
-        // 长句换成两行就会和下一行叠在一起。
         let lineHeight = CGFloat(fontSize) * 1.30
         let gap = CGFloat(fontSize) * 0.40 + 6
         let step = lineHeight + gap
-        // 与沉浸页一致：正值两侧收窄，负值整块左移、不压行宽。
         let shift = CGFloat(horizontalInset)
         let side = max(shift, 0)
         let textWidth = max(width - (baseInset + side) * 2, 120)
@@ -421,8 +406,6 @@ private struct LyricsPageCanvas: View {
             .map { index in
                 PreviewLine(id: index, text: lines[index], offset: index - focus)
             }
-        // 长句会换成两行，行高交给 Text 自己算；焦点行按上方三行
-        // 的近似高度放到 40% 处，不再给每行套死高度。
         let top = focusY - 3 * step - lineHeight / 2
 
         return ZStack(alignment: .top) {
@@ -511,8 +494,6 @@ private struct LyricsPageCanvas: View {
     }
 
     private func lyricFont(size: CGFloat) -> Font {
-        // 和播放页的 MelismaKit 同一映射：CSS 权重 = fontWeight * 500 + 400。
-        // 以前用的是 UIFont rawValue 的近似值，和真实歌词页差一档。
         let css = max(100, min(900, fontWeight * 500 + 400))
         let weight: Font.Weight
         switch css {
@@ -536,7 +517,6 @@ private struct PreviewLine: Identifiable {
     let offset: Int
 }
 
-/// 设置里的字重读数和预览、播放页共用同一套 CSS 权重。
 private func lyricsWeightName(_ value: Double) -> String {
     switch value {
     case ..<0.12: return "常规"

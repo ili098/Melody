@@ -54,9 +54,6 @@ actor OfflineMetadataStore {
     func fetchDisplayData(track: Track, scope: String) async {
         guard !Task.isCancelled else { return }
         do { try save(track: track, scope: scope) } catch { return }
-        // 歌词跟播放共用同一套匹配器：下载完成时就把「当前设置里那个平台
-        // 匹配到的那一份」存进侧车。以前存的是 `MusicAPI.lyric` 的原始返回，
-        // 可能是另一版歌词；导出把侧车内嵌进文件后，时间轴就和人声对不上。
         let options = await MainActor.run { SettingsManager.shared.lyricMatchOptions }
         async let matched = LyricResolver.shared.resolve(track: track, options: options)
         async let fallback = try? MusicAPI.lyric(id: track.id)
@@ -69,8 +66,6 @@ actor OfflineMetadataStore {
         if let (url, data) = await cover { try? saveArtwork(data, url: url, scope: scope) }
     }
 
-    /// 已解析歌词还原成侧车格式：逐字写 `yrc`（毫秒），整行写 `lrc`，
-    /// 翻译写 `tlyric`。离线播放和导出读到的就是播放时那一份。
     private static func lyricResponse(from parsed: ParsedLyrics) -> LyricResponse? {
         let lrc = LyricsParser.lrcText(from: parsed.lines)
         guard !lrc.isEmpty else { return nil }

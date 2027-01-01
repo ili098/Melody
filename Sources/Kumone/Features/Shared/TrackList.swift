@@ -29,7 +29,6 @@ struct TrackRow: View {
     var removableFromPlaylistID: Int?
     var onRemoved: (() -> Void)?
     var onRecommendationReplaced: ((Track) -> Void)?
-    /// 已下载页的长按菜单：把这首的文件交给系统分享面板。
     var onExport: (() -> Void)?
     let onPlay: () -> Void
 
@@ -617,7 +616,6 @@ struct TrackListView: View {
     var onRemoved: ((Track) -> Void)?
     var recommendationContext: RecommendationContext?
     var onRecommendationReplaced: ((Track, Track) -> Void)?
-    /// 长按菜单里的「导出」：只有已下载页传，其它列表不显示。
     var onExport: ((Track) -> Void)?
     var selection: Binding<Set<Int>>?
     var layout: Layout = .stack

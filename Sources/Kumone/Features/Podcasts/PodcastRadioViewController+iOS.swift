@@ -1,7 +1,5 @@
 #if os(iOS)
-// A podcast (电台) on iOS: the header (cover, name, host, category and
 // counts, two lines of description that open all of it in a sheet,
-// 播放全部 / 订阅 / ⋯), then 节目 with the 正序 / 倒序 picker over the episodes
 // as the episode list. Phones use the compact header (120pt cover, a
 // full-width play button); iPad the desktop one. The next page loads as the
 // list's end comes on screen. Data: `PodcastRadioPageModel`.
@@ -37,8 +35,6 @@ final class PodcastRadioViewController: UIViewController {
         super.init(nibName: nil, bundle: nil)
     }
 
-    /// 加载到标题后回调一次。宿主是 SwiftUI 导航时，标题由 SwiftUI 画，
-    /// 光靠 `navigationItem.title` 不会显示。
     var onTitleChange: ((String) -> Void)?
 
     @available(*, unavailable)
@@ -256,7 +252,6 @@ final class PodcastRadioViewController: UIViewController {
         topmostPresented.present(navigation, animated: true)
     }
 
-    /// Signed out 订阅 asks to sign in: the app's own login sheet, hosted here.
     private func presentLogin() {
         presentLoginSheet()
     }
@@ -265,8 +260,6 @@ final class PodcastRadioViewController: UIViewController {
 // MARK: - Header
 
 /// The playlist header for a podcast. Compact: a 120pt cover beside the
-/// name, host and counts, the description, then 播放全部 across the width with
-/// the 订阅 and ⋯ circles. Regular: a 200pt cover beside 播客, the name, host,
 /// counts, description and the actions.
 private final class PodcastRadioHeaderContent: UIView {
     var onPlay: (() -> Void)?
@@ -479,7 +472,6 @@ private final class PodcastRadioHeaderSkeleton: UIView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// 播客简介: the whole description in a sheet.
 private final class PodcastDescriptionViewController: UIViewController {
     private let text: String
 

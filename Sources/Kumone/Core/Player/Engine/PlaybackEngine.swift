@@ -114,7 +114,6 @@ final class PlaybackEngine: @unchecked Sendable {
         var positions: [Deck: TimeInterval] = [:]
         var durations: [Deck: TimeInterval] = [:]
         var audibleLead: TimeInterval = 0
-        /// 最近一次成功读到位置时的时间锚，队列被卡住时用它外推。
         var clocks: [Deck: (position: TimeInterval, host: CFTimeInterval, rate: Double)] = [:]
         var gains = (a: DeckGainSnapshot(), b: DeckGainSnapshot())
     }
@@ -131,7 +130,6 @@ final class PlaybackEngine: @unchecked Sendable {
     private let masterLimiter = DeckChain.makeMasterLimiter()
     private let masterMixer = AVAudioMixerNode()
     #if os(iOS)
-    /// The listener's 音效 equalizer (`DeckChain.makeUserEqualizer`), in front
     /// of the limiter so a boost meets the ceiling. iOS only: macOS has no
     /// sound-effect setting. Wired for the life of the engine like every other
     /// node; a flat preset bypasses it.
@@ -1162,9 +1160,6 @@ final class PlaybackEngine: @unchecked Sendable {
     /// stuck behind the render thread this answers the last position it read,
     /// which is also where the audio is — nothing is rendering.
     func position(of deck: Deck) -> TimeInterval {
-        // 队列被卡住（下载/解码/分析排在前面）超过预算时，不能把上一次
-        // 的读数原样返回：位置会冻结十几秒，歌词停在那里、音频却还在走。
-        // 按宿主时间从最近一次锚点外推，冻结区间也保持 1x 前进。
         let now = CACurrentMediaTime()
         let fallback: TimeInterval = readMirror.withLock { mirror in
             guard let anchor = mirror.clocks[deck] else { return mirror.positions[deck] ?? 0 }
@@ -1216,8 +1211,6 @@ final class PlaybackEngine: @unchecked Sendable {
         }
         let total = chain + master + presentation
         guard total.isFinite else { return 0 }
-        // 0.5 秒已经比任何人在用的蓝牙耳机都长；更大的值只可能是某台
-        // 设备报错，不能把歌词整句拖到人声后面。
         return min(max(total, 0), 0.5)
     }
 
@@ -2045,7 +2038,6 @@ final class PlaybackEngine: @unchecked Sendable {
     }
 
     #if os(iOS)
-    /// Apply the listener's sound effect (iOS 音效) to everything the engine
     /// plays. Parameter writes only — the node is always wired — so this is
     /// safe mid-song and mid-hand-over.
     func setUserEqualizer(_ parameters: SoundEffectParameters) {
@@ -2226,12 +2218,7 @@ final class PlaybackEngine: @unchecked Sendable {
         guard !state.hostScheduledStart else { return }
         guard state.isPlaying, !isPaused, state.isConnected, engine.isRunning else { return }
         guard !state.player.isPlaying else { return }
-        // 流式 deck 必须等到第一块解码音频进队再开节点。
         //
-        // 节点空转时 `playerTime` 照样按渲染帧前进：冷下载要一两秒才等到
-        // 第一块数据，这段时间被记成「已经播放」，位置时钟会永久提前这段
-        // 静音——表现就是「第一次播放、还没混音过的那首歌，歌词整首跑在
-        // 人声前面」。后面的歌都是下载好的文件，按帧排程，所以不受影响。
         if case .stream = state.source, state.pendingStreamBuffers <= 0 { return }
         trace.record(.play, state.traceDeck, .play, state.lastKnownPosition)
         playRetryingLocked(state.player, attempt: attempt,
@@ -4306,13 +4293,7 @@ final class PlaybackEngine: @unchecked Sendable {
         } else if !state.streamStalled {
             // Underrun: playback outran the network.
             state.streamStalled = true
-            // 把节点停在这一帧，别让它空转渲染静音。
             //
-            // 节点空转时 `playerTime` 照样按帧前进，这段静音会被永久记进
-            // 播放位置；接下来排进去的音频明明还停在原来的媒体位置，时钟
-            // 却已经往前跳了这么多——整首越听越偏，而后续已下载好的文件曲
-            // 不会 underrun，所以只在「第一次播放、还在边下边播」的歌上出现。
-            // pause 保留节点的采样位置，下一块数据到达时 play 从原处继续。
             state.player.pause()
             eventContinuation.yield(.streamStalled(deck))
         }
@@ -4344,11 +4325,6 @@ final class PlaybackEngine: @unchecked Sendable {
     private func seekStreamLocked(_ state: DeckState, deck: Deck, to seconds: TimeInterval,
                                   _ reason: TraceReason) {
         guard case .stream(let loader) = state.source else { return }
-        // 流刚起播时码率/转换器还没就绪，`ProgressiveLoader.seekOnQueue`
-        // 算不出字节偏移会直接返回。这里若先把 startOffset 改成目标值，
-        // 时钟立刻跳过去、音频却还停在原处——整首差出一个 seek 的距离，
-        // 就是「拖了一下进度条从此人声和歌词各跑各的」。宁可这次 seek
-        // 不生效（下一拍进度条弹回真实位置），也不能让时钟撒谎。
         guard loader.canSeek else {
             PlaybackJournal.note(String(
                 format: "stream seek ignored deck=%@ target=%.3f loader=notReady",

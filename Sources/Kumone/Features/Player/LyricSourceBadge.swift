@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 歌词页角标：当前这份歌词到底来自网易云、QQ 音乐还是酷狗。
 struct LyricSourceBadge: View {
     @ObservedObject private var player = PlayerService.shared
     @ObservedObject private var settings = SettingsManager.shared

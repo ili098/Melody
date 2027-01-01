@@ -1,9 +1,7 @@
 #if os(iOS)
 import SwiftUI
 
-/// 底部栏显示哪些标签。
 ///
-/// 「我的」不允许隐藏：账号、下载、歌单都在那里，藏掉之后新用户会找不到入口。
 @MainActor
 final class TabBarSettings: ObservableObject {
     static let shared = TabBarSettings()
@@ -13,11 +11,9 @@ final class TabBarSettings: ObservableObject {
     private static let blurKey = "settings.tabBar.bottomEdgeBlur"
 
     @Published private(set) var hidden: Set<IOSTab> = []
-    /// 底部栏是否显示标签文字，默认开启。
     @Published var showsTabBarLabels: Bool {
         didSet { UserDefaults.standard.set(showsTabBarLabels, forKey: Self.labelsKey) }
     }
-    /// 底部滚动边缘渐变模糊，默认开启。
     @Published var bottomEdgeBlurEnabled: Bool {
         didSet { UserDefaults.standard.set(bottomEdgeBlurEnabled, forKey: Self.blurKey) }
     }
@@ -34,7 +30,6 @@ final class TabBarSettings: ObservableObject {
         hidden.contains(tab)
     }
 
-    /// 「我的」是固定项，传进来也直接忽略。
     func setHidden(_ isHidden: Bool, for tab: IOSTab) {
         guard tab != .library else { return }
         if isHidden {
@@ -81,7 +76,6 @@ extension IOSTab {
     var canHide: Bool { self != .library }
 }
 
-/// 设置 → 外观 → 底部栏。
 struct TabBarSettingsView: View {
     @ObservedObject private var tabBar = TabBarSettings.shared
 

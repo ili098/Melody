@@ -356,7 +356,6 @@ enum DeckChain {
                 read(kLimiterParam_PreGain))
     }
 
-    // MARK: - The listener's 音效 equalizer (iOS)
 
     /// The iOS sound-effect EQ, as one engine node on the master path.
     ///
@@ -386,7 +385,6 @@ enum DeckChain {
         Float(2 * asinh(1 / (2 * EqualizerMath.q)) / log(2))
 
     /// Point the node at a published sound effect. A flat preset is a
-    /// bypass, so 原声 costs nothing and is bit-transparent.
     static func configureUserEqualizer(_ eq: AVAudioUnitEQ,
                                        _ parameters: SoundEffectParameters) {
         for (index, band) in eq.bands.enumerated()

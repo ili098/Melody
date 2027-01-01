@@ -1,12 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// 导出已下载歌曲时写进文件的元数据：歌名、歌手、专辑、封面、歌词。
 ///
-/// 歌词跟播放器当前用的那份一致：平台给逐字就写逐字增强 LRC，平台给
-/// 逐行就写逐行 LRC，不跨平台重新匹配、也不凭空生成词时间。格式按容器
-/// 分三种：MP3 写 ID3v2.4、FLAC 写 Vorbis comment + PICTURE、m4a 走
-/// AVFoundation 的元数据通道。任何一步失败都保留原文件，不让导出失败。
 enum ExportTagger {
     struct Metadata {
         var title: String
@@ -16,13 +11,9 @@ enum ExportTagger {
         var lyrics: String?
     }
 
-    /// 给刚复制出来的导出文件补元数据；失败时原样返回。
     static func tag(_ url: URL, track: Track, scope: String) async -> URL {
         var metadata = Metadata(title: track.name, artist: track.artistNames,
                                 album: track.album.name, artwork: nil, lyrics: nil)
-        // 歌词跟着「这首歌现在用的那份」走：正在播放就是播放器里的同一份，
-        // 否则用下载时按同一套匹配器存下的侧车。不在导出时重新匹配，
-        // 避免换到另一个平台、时间轴对不上。
         if let playing = await MainActor.run(body: { playingLyrics(trackID: track.id) }) {
             metadata.lyrics = enhancedLRC(from: playing)
         } else if let response = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope) {
@@ -49,7 +40,6 @@ enum ExportTagger {
         }
     }
 
-    /// 播放器当前展示的歌词，只有确实是这首歌的才返回。
     @MainActor
     private static func playingLyrics(trackID: Int) -> ParsedLyrics? {
         let player = PlayerService.shared
@@ -59,18 +49,13 @@ enum ExportTagger {
         return lyrics
     }
 
-    // MARK: - 歌词
 
-    /// 逐字优先，但只在这份歌词「真的是逐字」时才写词级时间；平台给的
-    /// 是逐行 LRC 就原样保留逐行，不凭空补词时间。
     static func lyricsText(_ response: LyricResponse) -> String? {
         if let yrc = response.yrc?.lyric, !yrc.isEmpty {
             let parsed = LyricsParser.parse(format: .yrc, content: yrc)
             if parsed.hasWordTiming, let converted = enhancedLRC(from: parsed) {
                 return converted
             }
-            // 逐行歌词：优先保留平台原始 LRC 文本；没有就用 YRC 还原出的
-            // 纯行文本（不带任何 `<...>` 词时间）。
             if let lrc = response.lrc?.lyric, !lrc.isEmpty { return lrc }
             if let lineOnly = enhancedLRC(from: parsed) { return lineOnly }
         }
@@ -78,10 +63,7 @@ enum ExportTagger {
         return nil
     }
 
-    /// 用播放器同一套匹配器现解析一份，带硬超时。
     ///
-    /// 导出是用户主动操作，不能因为某个平台挂死卡住整轮分享：12 秒没结果
-    /// 就放弃，由调用方退回下载时保存的侧车。
     private static func resolveForExport(_ track: Track) async -> ResolvedLyric? {
         await withTaskGroup(of: ResolvedLyric?.self) { group in
             group.addTask {
@@ -98,8 +80,6 @@ enum ExportTagger {
         }
     }
 
-    /// 已解析歌词 → 增强 LRC：平台给的是逐字才写词级 `<mm:ss.xx>`，
-    /// 平台给的是逐行就保持原样的一行一个 `[mm:ss.xx]`，不凭空造词时间。
     static func enhancedLRC(from parsed: ParsedLyrics) -> String? {
         let wordTimed = parsed.hasWordTiming
         var rows: [String] = []
@@ -151,7 +131,7 @@ enum ExportTagger {
         if let lyrics = metadata.lyrics, !lyrics.isEmpty {
             var body = Data([3])
             body.append(contentsOf: Array("und".utf8))
-            body.append(0)                             // 空描述
+            body.append(0)
             body.append(Data(lyrics.utf8))
             frames.append(frame("USLT", body))
         }
@@ -159,8 +139,8 @@ enum ExportTagger {
             var body = Data([3])
             body.append(Data(mime.utf8))
             body.append(0)
-            body.append(3)                             // 正面封面
-            body.append(0)                             // 空描述
+            body.append(3)
+            body.append(0)
             body.append(artwork)
             frames.append(frame("APIC", body))
         }
@@ -237,8 +217,8 @@ enum ExportTagger {
             let mimeData = Data(mime.utf8)
             picture.append(bigEndian(UInt32(mimeData.count)))
             picture.append(mimeData)
-            picture.append(bigEndian(UInt32(0)))       // 空描述
-            picture.append(bigEndian(UInt32(0)))       // 宽高未知
+            picture.append(bigEndian(UInt32(0)))
+            picture.append(bigEndian(UInt32(0)))
             picture.append(bigEndian(UInt32(0)))
             picture.append(bigEndian(UInt32(0)))
             picture.append(bigEndian(UInt32(0)))

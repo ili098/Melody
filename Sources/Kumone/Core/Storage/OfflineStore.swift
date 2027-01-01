@@ -193,9 +193,6 @@ actor OfflineStore {
 
     private func playbackRecords(accountScope: String, trackID: Int, preferredQuality: String) throws -> [OfflineAudioRecord] {
         try preparedDatabase().records(scope: accountScope, trackID: trackID)
-            // 离线文件现在有两个合法来源：官方（Upstream.tag）和 LX 脚本
-            // （`lx:<脚本名>`）。只放行官方会让「用音源下载的歌」下载完成后
-            // 仍然联网播放，等于白下。
             .filter {
                 $0.state == .complete
                     && ($0.descriptor.identity.source == Upstream.tag

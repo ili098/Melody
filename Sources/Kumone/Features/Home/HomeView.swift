@@ -11,17 +11,14 @@ final class HomeViewModel: ObservableObject {
     }
 
     /// The personalized radar family — global playlist IDs whose content is
-    /// generated per logged-in account. SPlayer 同款（GitHub imsyy/SPlayer）：
-    /// 私人 / 会员 / 时光 / 乐迷 / 宝藏 / 新歌 / 神秘雷达；旧的
-    /// 华语/欧美/日系雷达 ID 已失效，内容与官方 App 对不上。
     static let radarPlaylistIDs = [
         3_136_952_023, // 私人雷达
-        8_402_996_200, // 会员雷达
-        5_320_167_908, // 时光雷达
-        5_327_906_368, // 乐迷雷达
-        5_362_359_247, // 宝藏雷达
-        5_300_458_264, // 新歌雷达
-        5_341_776_086, // 神秘雷达
+        8_402_996_200,
+        5_320_167_908,
+        5_327_906_368,
+        5_362_359_247,
+        5_300_458_264,
+        5_341_776_086,
     ]
 
     struct RadarPlaylist: Identifiable, Hashable, Codable {
@@ -31,8 +28,6 @@ final class HomeViewModel: ObservableObject {
         let coverURL: String?
     }
 
-    /// 雷达歌单本地缓存：按账号 + 自然日保存，当天命中后不再请求；
-    /// 换日或平台雷达内容（名称 / 封面）变化时才重新拉取。
     private struct RadarCachePayload: Codable {
         let day: String
         let account: String
@@ -58,9 +53,6 @@ final class HomeViewModel: ObservableObject {
     @Published var newAlbums: [AlbumSummary] = []
     @Published var topArtists: [ArtistSummary] = []
     @Published var dailyFirstCover: String?
-    /// 上次成功加载时的登录态。登录恢复（false → true）后要重拉个性化
-    /// 推荐——之前只看 `.loaded` 状态，启动时账号还没恢复完就按未登录
-    /// 拉完并缓存，账号级个性化歌单从此进不来。
     private var lastLoadedLoggedIn: Bool?
 
     func load(loggedIn: Bool) async {
@@ -107,7 +99,6 @@ final class HomeViewModel: ObservableObject {
            decoded.account == account {
             cached = decoded
         }
-        // 今天已经成功刷新过：直接用缓存，不再打平台接口。
         if let cached, cached.day == today {
             radarPlaylists = cached.items
             return
@@ -116,8 +107,6 @@ final class HomeViewModel: ObservableObject {
         let briefs = await withTaskGroup(of: (Int, MusicAPI.PlaylistBrief.Body?).self) { group in
             for id in Self.radarPlaylistIDs {
                 group.addTask {
-                    // 雷达歌单内容按客户端类型渲染，走网易云 App 的 iphone 端
-                    // 才能拿到与官方一致的账号个性化版本。
                     (id, try? await MusicAPI.playlistBrief(id: id, clientOS: "iphone"))
                 }
             }
@@ -132,8 +121,6 @@ final class HomeViewModel: ObservableObject {
             return "\(id):\(brief?.name ?? ""):\(brief?.coverImgUrl ?? "")"
         }.joined(separator: "|")
 
-        // 平台雷达没变化（换日但内容仍是同一批）：沿用缓存内容，只把
-        // 检查日期推进到今天，这样今天后续再进推荐页也不会重复请求。
         if let cached, cached.signature == signature {
             radarPlaylists = cached.items
             Self.saveRadarCache(RadarCachePayload(
@@ -141,7 +128,6 @@ final class HomeViewModel: ObservableObject {
             return
         }
 
-        // 平台雷达有变化、或首次拉取：使用新数据并写入缓存。
         let items = Self.radarPlaylistIDs.compactMap { id -> RadarPlaylist? in
             guard let brief = briefs[id] else { return nil }
             // Names arrive as "今天从《…》听起|私人雷达" — split into title/subtitle.
@@ -163,15 +149,9 @@ final class HomeViewModel: ObservableObject {
     }
 
     private func fetchRecommendPlaylists(loggedIn: Bool) async -> [PlaylistSummary] {
-        // 登录态：置顶网易云 App 同源的账号级个性化歌单（/recommend/resource，
-        // 按口味每日轮换）；personalized/playlist 是公开缓存接口，内容池由
-        // 网易云控制、所有账号同一批且长期不变（这就是「每天都是这些歌单」
-        // 的来源），只作为补充垫底。未登录只能用它。
         var list: [PlaylistSummary] = []
         var seen = Set<Int>()
         if loggedIn {
-            // SPlayer 同款：recommend_resource 的个性化列表里会混入「雷达」
-            // 类歌单，推荐区单独有一栏，这里过滤掉避免重复。
             let recommend = try? await MusicAPI.recommendResource()
             for item in recommend ?? [] where !item.name.contains("雷达") {
                 if seen.insert(item.id).inserted { list.append(item) }
@@ -189,8 +169,6 @@ struct HomeView: View {
     @EnvironmentObject private var account: AccountStore
     @EnvironmentObject private var player: PlayerService
     @StateObject private var model = HomeViewModel.shared
-    /// 排行榜卡片尺寸，与新碟上架同款自适应。在布局阶段同步回调更新，
-    /// 首帧即为正确值；默认值只挡住极少数回调前的一瞬。
     @State private var toplistCardSize: CGFloat = Theme.Layout.cardSize
 
     var body: some View {
@@ -267,11 +245,6 @@ struct HomeView: View {
             }
 
             if !model.toplists.isEmpty {
-                // 卡片尺寸与新碟上架同款：按屏宽自适应（fittedShelfCardSize）。
-                // 不能把 Shelf 包进 GeometryReader——它挂在垂直 ScrollView
-                // 里高度会塌缩成 0，LazyHStack 视口为 0 时不渲染任何卡片，
-                // 排行榜就只剩一个标题（0.3.68 的教训）。onGeometryChange
-                // 在布局阶段同步回调，宽度到手前用默认卡片尺寸兜底。
                 Shelf(title: "排行榜", seeAll: nil, rowHeight: toplistCardSize + 36) {
                     ForEach(model.toplists) { toplist in
                         NavigationLink(value: Destination.playlist(toplist.id)) {

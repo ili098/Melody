@@ -2,11 +2,7 @@
 import Foundation
 import MelismaKit
 
-/// Apple Music TTML 歌词（聆澜卡密）。
 ///
-/// 公开的 `amp-api` 目录接口现在只在带订阅态令牌时才返回 `relationships.lyrics`，
-/// 所以实际取词走聆澜的 `/api/music/lyric`：先用 Apple 目录搜出歌曲 id，
-/// 再带卡密换回 TTML。任何一步失败都返回 nil，由 `LyricResolver` 回落原有平台。
 enum AppleMusicLyrics {
     private static let apiBase = "https://amp-api.music.apple.com"
     private static let webBase = "https://music.apple.com"
@@ -22,14 +18,10 @@ enum AppleMusicLyrics {
         return set
     }()
 
-    // MARK: - 取词
 
     static func resolve(track: Track, card: String, apiOrigin: String) async -> ProviderLyric? {
         guard let songID = await songID(for: track) else { return nil }
 
-        // 两条通道并发取：聆澜卡密的 TTML 常常是「行级」，Apple 公开目录
-        // 里反而是逐字。只认卡密会丢掉逐字高亮（角标写着逐字、整行却不扫光）。
-        // 优先用逐字版本，两边都只有行时间时才用卡密那份。
         async let cardText = cardTTML(songID: songID, card: card, apiOrigin: apiOrigin)
         async let publicText = publicTTML(songID: songID)
         let (card, pub) = await (cardText, publicText)
@@ -66,12 +58,10 @@ enum AppleMusicLyrics {
             rawTTML: ttml)
     }
 
-    /// 提前把开发者令牌取回来，避免第一首歌被 8 秒上限截断后回落。
     static func prewarm() {
         Task { _ = await TokenCache.shared.token() }
     }
 
-    /// 保存卡密前验证一次：和插件一样用 `/api/music/sources` 看服务端是否认这个 key。
     static func verify(card: String, apiOrigin: String) async -> Bool {
         guard !card.isEmpty,
               let url = endpoint("/api/music/sources", apiOrigin: apiOrigin) else { return false }
@@ -85,7 +75,6 @@ enum AppleMusicLyrics {
         return envelope.code == nil || envelope.code == 200
     }
 
-    // MARK: - 目录搜索
 
     private static func songID(for track: Track) async -> String? {
         let keyword = ([track.name] + track.artists.map(\.name))
@@ -132,15 +121,12 @@ enum AppleMusicLyrics {
         return data
     }
 
-    // MARK: - 取 TTML
 
-    /// 聆澜服务端返回 `{ code, data: { lyric } }`，`lyric` 就是 TTML。
     private static func cardTTML(songID: String, card: String, apiOrigin: String) async -> String? {
         guard !card.isEmpty,
               let url = endpoint("/api/music/lyric", apiOrigin: apiOrigin) else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        // wrapper 侧要实时拉苹果歌词，给足时间，别用 8 秒卡死。
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue("application/json", forHTTPHeaderField: "accept")
@@ -156,7 +142,6 @@ enum AppleMusicLyrics {
         return ttml?.isEmpty == false ? ttml : nil
     }
 
-    /// 公开目录歌词：Apple 只对部分请求返回，拿不到就算了。
     private static func publicTTML(songID: String) async -> String? {
         guard let token = await TokenCache.shared.token(),
               let url = URL(string:
@@ -173,10 +158,7 @@ enum AppleMusicLyrics {
         return URL(string: path, relativeTo: baseURL)?.absoluteURL
     }
 
-    // MARK: - 映射
 
-    /// 把 TTML 文档摊平成匹配层要的行结构。真正的上屏走原始 TTML，
-    /// 这里只用于打分、版本校验和没有 MelismaKit 面板时的回退。
     private static func parsed(from document: LyricsDocument) -> ParsedLyrics {
         var out = ParsedLyrics()
         out.lines = document.groups.enumerated().compactMap { index, group in
@@ -200,9 +182,7 @@ enum AppleMusicLyrics {
         return out
     }
 
-    // MARK: - 令牌
 
-    /// 从 Apple Music 网页主脚本里取 `AMPWebPlay` 开发者令牌，缓存 45 分钟。
     private actor TokenCache {
         static let shared = TokenCache()
 
@@ -277,7 +257,6 @@ enum AppleMusicLyrics {
         return ns.substring(with: match.range(at: 1))
     }
 
-    // MARK: - 接口结构
 
     private struct Envelope: Decodable {
         struct Payload: Decodable {
@@ -317,10 +296,7 @@ enum AppleMusicLyrics {
     }
 }
 
-/// 导入的聆澜 Apple Music 音源文件里能读到的配置。
 ///
-/// 这里不执行插件（Ceru 宿主 API 与本 App 完全不同），只从 manifest 里取
-/// 名称、版本和服务端地址，避免把服务端地址硬编码在 App 里。
 struct AppleMusicSourceConfig {
     let name: String
     let version: String

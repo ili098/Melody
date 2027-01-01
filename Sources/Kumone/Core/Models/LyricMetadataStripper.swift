@@ -1,17 +1,8 @@
 import Foundation
 
-/// 元数据行清理器。
 ///
-/// 规则与实现逐行搬自 SPlayer（`src/utils/lyric/lyricStripper.ts`，
-/// 关键词表来自 `src/assets/data/exclude.ts`）：只扫歌词头尾，遇到第一行
-/// 真正在唱的词就停手，避免把正文里的「词：」误删。原版把「弱匹配」
-/// （带冒号或连字符）也当作扫描可以继续的信号，但不延长剪切点，所以
-/// 像 `Self-love he don't love himself` 这样带连字符的正文不会被切掉。
 ///
-/// 唯一和原版不同的地方是最后那道保险：如果一次清理会砍掉一半以上的
-/// 行，就整份放弃——宁可留几行「作词：」，也不能把整首歌词吃光。
 enum LyricMetadataStripper {
-    /// 强匹配关键词。命中后必须是行尾或紧跟分隔符，否则不算。
     private static let keywords: [String] = [
         "作人",
         "版权",
@@ -306,7 +297,6 @@ enum LyricMetadataStripper {
         "Written by"
     ]
 
-    /// 强匹配正则。
     private static let regexes: [NSRegularExpression] = [
         #"(?:【.*?音乐人.*?】|\(.*?音乐人.*?\)|「.*?音乐人.*?」|（.*?音乐人.*?）|『.*?音乐人.*?』)"#,
         #".*?未经.*?不得.*?"#,
@@ -326,8 +316,6 @@ enum LyricMetadataStripper {
     private static let headerLimit = ScanLimit(ratio: 0.2, minLines: 20, maxLines: 70)
     private static let footerLimit = ScanLimit(ratio: 0.2, minLines: 20, maxLines: 50)
 
-    /// 清掉头尾的元数据行。`title` / `artists` 用来识别第一行的
-    /// 「歌名 - 歌手」以及「歌手：」这种分段标题。
     static func strip(_ lines: [LyricLine], title: String? = nil, artists: [String] = []) -> [LyricLine] {
         let total = lines.count
         guard total > 1 else { return lines }
@@ -348,7 +336,6 @@ enum LyricMetadataStripper {
         let end = footerCutoff(lines, from: start, limit: foot, artists: artists)
 
         guard start != 0 || end != total else { return lines }
-        // 保险：正文被砍掉一半以上，一定是规则吃到了歌词本身。
         if total > 8, end - start < total / 2 { return lines }
         return Array(lines[start..<end])
     }
@@ -358,7 +345,6 @@ enum LyricMetadataStripper {
         return min(min(max(proportional, config.minLines), config.maxLines), total)
     }
 
-    /// 从头往下扫，返回正文第一行的下标。
     private static func headerCutoff(_ lines: [LyricLine], from start: Int,
                                      limit: Int, artists: [String]) -> Int {
         var lastMetadata = start - 1
@@ -376,7 +362,6 @@ enum LyricMetadataStripper {
         return lastMetadata + 1
     }
 
-    /// 从尾往上扫，返回正文结束的下标（不含）。
     private static func footerCutoff(_ lines: [LyricLine], from start: Int,
                                      limit: Int, artists: [String]) -> Int {
         guard start < lines.count else { return start }
@@ -395,14 +380,11 @@ enum LyricMetadataStripper {
         return firstMetadata
     }
 
-    /// 强匹配：关键词 + 分隔符，或命中正则。
     private static func isStrict(_ text: String, artists: [String]) -> Bool {
         let cleaned = clean(text)
         let normalized = cleaned.lowercased().filter { !$0.isWhitespace }
 
         if !artists.isEmpty {
-            // 「Coi Leray：」「Metro Boomin / Coi Leray：」这种分段标题，
-            // 单独一行只有歌手名加冒号，没有关键词可匹配。
             var withoutSeparator = normalized
             if withoutSeparator.hasSuffix(":") || withoutSeparator.hasSuffix("：") {
                 withoutSeparator.removeLast()
@@ -432,14 +414,11 @@ enum LyricMetadataStripper {
         return regexes.contains { $0.firstMatch(in: text, options: [], range: range) != nil }
     }
 
-    /// 弱匹配：带冒号或连字符的行。它能让扫描继续，但不延长剪切点。
     private static func looksLikeMetadata(_ text: String) -> Bool {
         let cleaned = clean(text)
         return cleaned.contains(":") || cleaned.contains("：") || cleaned.contains("-")
     }
 
-    /// 去掉行首尾的括号：`(作曲: 周杰伦)` → `作曲: 周杰伦`；
-    /// `(Live) 作曲：周杰伦` → `作曲：周杰伦`。
     private static func clean(_ text: String) -> String {
         var processed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var changed = true
