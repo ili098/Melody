@@ -13,11 +13,11 @@
 
 # Melody
 
-**原生 macOS 与 iOS 音乐播放器**
+**原生 iOS 音乐播放器**
 
-SwiftUI 编写 · 无第三方服务器 · Sparkle 自动更新
+SwiftUI 编写 · 无第三方服务器
 
-[![Platform](https://img.shields.io/badge/platform-macOS%2015%2B%20%7C%20iOS%2018%2B-blue?logo=apple)](#构建)
+[![Platform](https://img.shields.io/badge/platform-iOS%2018%2B-blue?logo=apple)](#构建)
 [![Swift](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)](Package.swift)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-orange)](NOTICE)
 
@@ -50,6 +50,7 @@ Apple Music 歌词为可选入口：需要自备第三方插件文件与卡密�
 - 随缘更新，不保证维护节奏，请勿催更
 - 不做 CarPlay
 - 只做网易云，不扩展其他平台
+- 只做 iOS，不做 macOS 版
 
 ## 功能
 
@@ -61,21 +62,12 @@ Apple Music 歌词为可选入口：需要自备第三方插件文件与卡密�
 - 🖼 **沉浸播放页** — 封面取色渐变背景 + 大封面 + 大字同步歌词
 - 📻 **私人漫游** — 沉浸式 FM 页面，不喜欢 / 切歌
 - 📝 **歌词** — 逐字同步歌词 + 翻译，点击跳转
-- 🪟 **桌面歌词**（macOS）— 悬浮置顶歌词（含翻译），可拖动、位置持久化
 - 📚 **音乐库** — 我喜欢的音乐、创建 / 收藏的歌单、收藏专辑、关注歌手、最近播放、音乐云盘
 - 🔍 **搜索** — 综合 / 单曲 / 歌手 / 专辑 / 歌单
 - ☁️ **iCloud 同步** — 多设备接续播放、设置偏好及登录态同步（见 [iCloud 同步说明](docs/icloud-sync/icloud-sync.md)）
 - 🌐 **多语言** — 简体中文与英文界面，跟随系统语言
 
 ## 安装
-
-### macOS
-
-要求 macOS 15+（Universal：Apple Silicon 与 Intel 均支持）。
-
-从 [Releases](https://github.com/ili098/kumone/releases/latest) 下载最新的
-`Melody-x.y.z.zip`，解压后拖入「应用程序」。内置 Sparkle 自动更新
-（菜单栏 Melody → 检查更新…）。
 
 ### iOS / iPadOS（侧载）
 
@@ -92,12 +84,11 @@ Apple Music 歌词为可选入口：需要自备第三方插件文件与卡密�
 
 ## 构建
 
-要求 macOS 15+、Xcode 26+。
+构建 iOS 版需要 macOS 与 Xcode 26+。
 
 ```bash
-swift build                    # 编译
-Scripts/build-app.sh           # 打包 .app（输出 .build/app/Melody.app）
-Scripts/compile_and_run.sh     # 杀进程 → 重新打包 → 启动
+xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
+  -configuration Release -destination 'generic/platform=iOS' build
 ```
 
 ## Credits

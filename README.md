@@ -13,11 +13,11 @@
 
 # Melody
 
-**A native music player for macOS and iOS**
+**A native music player for iOS**
 
-Built with SwiftUI · No third-party server · Sparkle auto-updates
+Built with SwiftUI · No third-party server
 
-[![Platform](https://img.shields.io/badge/platform-macOS%2015%2B%20%7C%20iOS%2018%2B-blue?logo=apple)](#building)
+[![Platform](https://img.shields.io/badge/platform-iOS%2018%2B-blue?logo=apple)](#building)
 [![Swift](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)](Package.swift)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-orange)](NOTICE)
 
@@ -57,6 +57,7 @@ repository does **not** bundle that plugin or any key.
 - Updates are irregular; no maintenance schedule is promised
 - No CarPlay
 - NetEase only; no other platforms will be added
+- iOS only; no macOS version
 
 ## Features
 
@@ -68,22 +69,12 @@ repository does **not** bundle that plugin or any key.
 - 🖼 **Immersive now-playing page** — artwork-tinted backdrop, large artwork, big synced lyrics
 - 📻 **Personal FM** — immersive roaming page with trash / skip
 - 📝 **Lyrics** — word-synced lyrics with translation, click to seek
-- 🪟 **Desktop lyrics** (macOS) — floating always-on-top lyric line with translation
 - 📚 **Library** — liked songs, created / subscribed playlists, saved albums, followed artists, recently played, cloud disk
 - 🔍 **Search** — aggregate / songs / artists / albums / playlists
 - ☁️ **iCloud Sync** — playback handoff, preferences and sign-in sync across devices (see [documentation](docs/icloud-sync/icloud-sync.md))
 - 🌐 **Localization** — English and Simplified Chinese, following the system language
 
 ## Installation
-
-### macOS
-
-Requires macOS 15+ (Universal: Apple Silicon and Intel).
-
-Download the latest `Melody-x.y.z.zip` from
-[Releases](https://github.com/ili098/kumone/releases/latest), unzip, and drag
-it into Applications. Sparkle automatic updates are built in
-(menu bar: Melody → Check for Updates…).
 
 ### iOS / iPadOS (sideload)
 
@@ -103,12 +94,11 @@ sideloads open the download page for a manual reinstall.
 
 ## Building
 
-Requires macOS 15+ and Xcode 26+.
+Building the iOS app requires macOS and Xcode 26+.
 
 ```bash
-swift build                    # compile
-Scripts/build-app.sh           # package the .app (outputs .build/app/Melody.app)
-Scripts/compile_and_run.sh     # kill → repackage → relaunch
+xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
+  -configuration Release -destination 'generic/platform=iOS' build
 ```
 
 ## Credits
