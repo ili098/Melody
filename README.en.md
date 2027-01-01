@@ -114,7 +114,7 @@ Quality from standard to Hi-Res, with shuffle, repeat and up-next queue. Grayed-
 ## Differences from upstream
 
 - Lyrics matching (including merged platform translations) and LX custom sources added
-- MelismaKit Metal lyrics and playback controls integrated; legacy lyrics component removed
+- MelismaKit Metal lyrics and playback controls integrated
 - AutoMix mixing rules and mix settings added
 - Search UI redesigned; five player styles reduced to one
 - Customizable bottom bar, optional tab labels and bottom edge blur
