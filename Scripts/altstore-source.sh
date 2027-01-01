@@ -49,7 +49,7 @@ MIN_OS="$(setting IPHONEOS_DEPLOYMENT_TARGET)"
 [ -n "$BUNDLE_ID" ] || { echo "ERROR: no PRODUCT_BUNDLE_IDENTIFIER in $XCCONFIG" >&2; exit 1; }
 [ -n "$MIN_OS" ] || { echo "ERROR: no IPHONEOS_DEPLOYMENT_TARGET in $XCCONFIG" >&2; exit 1; }
 
-REPO="${GITHUB_REPOSITORY:-ili098/kumone}"
+REPO="${GITHUB_REPOSITORY:-ili098/Melody}"
 RELEASE_BASE="https://github.com/$REPO/releases/download/v$VERSION"
 ICON_URL="https://raw.githubusercontent.com/$REPO/main/docs/icon.png"
 TINT="#EC4949" # Theme.accent — Sources/Kumone/DesignSystem/Theme.swift

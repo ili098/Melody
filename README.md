@@ -87,7 +87,7 @@ a sideloading tool that signs the IPA with your own Apple ID —
 Updating: Settings → About → **Check for Updates** links to the new release;
 download the IPA and reinstall with the same tool — sign-in state and
 settings are kept. AltStore / SideStore can track releases automatically via
-<https://github.com/ili098/kumone/releases/latest/download/altstore.json>.
+<https://github.com/ili098/Melody/releases/latest/download/altstore.json>.
 
 On TrollStore devices the update installs in-app with one tap; plain
 sideloads open the download page for a manual reinstall.

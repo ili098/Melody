@@ -11,14 +11,14 @@ enum ReleaseChecker {
         let ipaURL: URL?
     }
 
-    static let releasesPage = URL(string: "https://github.com/ili098/kumone/releases/latest")!
+    static let releasesPage = URL(string: "https://github.com/ili098/Melody/releases/latest")!
 
     static var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     }
 
     static func latest() async throws -> Release {
-        var request = URLRequest(url: URL(string: "https://api.github.com/repos/ili098/kumone/releases/latest")!)
+        var request = URLRequest(url: URL(string: "https://api.github.com/repos/ili098/Melody/releases/latest")!)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
         let (data, _) = try await URLSession.shared.data(for: request)

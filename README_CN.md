@@ -78,7 +78,7 @@ Apple Music 歌词为可选入口：需要自备第三方插件文件与卡密�
 
 更新：设置 → 关于 → **检查更新** 会提示新版本并给出下载链接，下载新 IPA 后用同一工具
 重新安装即可，登录状态与设置保留。AltStore / SideStore 也可添加源地址
-<https://github.com/ili098/kumone/releases/latest/download/altstore.json> 自动追踪发布。
+<https://github.com/ili098/Melody/releases/latest/download/altstore.json> 自动追踪发布。
 
 装有 TrollStore（巨魔）的设备可在应用内一键自动更新；普通侧载则打开下载页手动重装。
 
