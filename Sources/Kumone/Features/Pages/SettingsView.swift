@@ -367,6 +367,18 @@ struct SettingsView: View {
                 }
             }
 
+            Section("致谢") {
+                Link(destination: URL(string: "https://github.com/missuo/kumone")!) {
+                    LabeledContent("Kumone", value: "上游项目")
+                }
+                Link(destination: URL(string: "https://github.com/kmgcc/melismakit")!) {
+                    LabeledContent("MelismaKit", value: "歌词与播放控件")
+                }
+                Link(destination: URL(string: "https://github.com/youshen2/MeloX")!) {
+                    LabeledContent("MeloX", value: "流动光影背景")
+                }
+            }
+
             Section {
                 VStack(spacing: 2) {
                     Text("Melody")
