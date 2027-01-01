@@ -10,49 +10,84 @@
 
 # Melody
 
-**A third-party NetEase Cloud Music player for iPhone and iPad, built with native SwiftUI**
+**A third-party NetEase Cloud Music player for iOS, with lyrics matching and LX custom sources**
 
-[![Platform](https://img.shields.io/badge/platform-iOS%2018%2B-blue?logo=apple)](#building)
+[![Platform](https://img.shields.io/badge/platform-iOS%2018%2B-blue?logo=apple)](#install)
 [![Swift](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)](Package.swift)
-[![License](https://img.shields.io/badge/license-AGPL--3.0--only-orange)](NOTICE)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--only-orange)](LICENSE)
+
+[Download IPA](https://github.com/ili098/Melody/releases/latest) · [Issues](https://github.com/ili098/Melody/issues) · [Releases](https://github.com/ili098/Melody/releases)
 
 Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 </div>
 
-> Melody is an unofficial open-source project, not affiliated with NetEase Cloud Music or its affiliates. APIs and features may break as the NetEase service changes.
+## Lyrics
+
+**Lyrics matching**　When NetEase only has line-level lyrics, Melody searches QQ Music and Kugou for the same track, verifies the version, and swaps in word-timed lyrics. Apple TTML lyrics are also supported. If the winning lyrics have no translation, one is merged in from another platform automatically.
+
+**Metal lyrics and playback controls**　Lyrics rendering and playback controls come from [MelismaKit](https://github.com/kmgcc/melismakit): word-timed sync with translation on the same screen, tap a line to seek.
+
+<details>
+<summary>Apple Music lyrics entry</summary>
+
+Apple Music lyrics are an optional entry under Settings → Lyrics Matching and require your own third-party plugin file and key. No plugin or key is bundled in this repository.
+
+</details>
+
+## Playback and sources
+
+**LX custom sources**　A resident LX source engine with file-based script import. Imported sources are tried first for playback links, falling back to the official route when they fail, with automatic source switching and update checks.
+
+**AutoMix**　Smart mixing comes from upstream Kumone; this fork adds mixing rules and mix settings for beat-matched transitions.
+
+**Immersive player**　Artwork-tinted background, large artwork and large synced lyrics, with a flowing-light background from MeloX. One player style, kept simple.
+
+<details>
+<summary>Quality and grayed-out tracks</summary>
+
+Quality from standard to Hi-Res, with shuffle, repeat and up-next queue. Grayed-out tracks can play through common unblock sources.
+
+</details>
+
+## Discovery and library
+
+**Home and browse**　Daily recommendations, personal roaming, heartbeat mode, recommended and radar playlists, charts, new albums and categorized playlists.
+
+**Search**　All, songs, artists, albums and playlists, with a search page redesigned in this fork.
+
+**Library**　Liked songs, playlists, saved albums, followed artists, recent plays and cloud drive. QR-code login, kept locally.
 
 ## Differences from upstream
 
-- **Lyrics matching** — multi-platform word-synced lyrics matching (NetEase / QQ / Kugou / Apple TTML), including merged platform translation
-- **LX custom sources** — resident LX source engine with script-file import; imported sources are tried first, falling back to the official stream, with automatic source switching and update checks
-- **MelismaKit lyrics and playback controls** — the [MelismaKit](https://github.com/kmgcc/melismakit) Metal lyrics and playback controls are integrated; the legacy lyrics component has been removed
-- **AutoMix** — smart mixing comes from upstream Kumone, with added mixing rules and mix settings
-- **Search UI** — redesigned search page layout and interactions
-- **Player style** — the original five player styles are reduced to one
-- Downloaded-songs entries and the fluid artwork background option are temporarily hidden (code kept, restorable)
-- Apple Music lyrics are an optional entry point requiring your own third-party plugin file and key; neither is bundled in this repository
+- Lyrics matching (including merged platform translations) and LX custom sources added
+- MelismaKit Metal lyrics and playback controls integrated; legacy lyrics component removed
+- AutoMix mixing rules and mix settings added
+- Search UI redesigned; five player styles reduced to one
+- Downloaded / download entries and the fluid artwork background option are temporarily hidden (code retained)
 
-## Features
+## Install
 
-- 🔐 **QR code login** — scan with the official app; cookies persisted locally and auto-refreshed
-- 🏠 **Home** — daily recommendations, Personal FM, Heartbeat Mode, recommended playlists, radar playlists, charts, new albums, recommended artists
-- 🧭 **Explore** — category playlists with infinite scrolling
-- 🎵 **Playback** — AVPlayer engine, Standard to Hi-Res quality, shuffle / repeat / play-next queue
-- 🔓 **Gray track unblocking** — native implementation of the common unblock sources
-- 🖼 **Immersive now-playing page** — artwork-tinted backdrop, large artwork, big synced lyrics
-- 📝 **Lyrics** — word-synced lyrics with translation, click to seek
-- 📚 **Library** — liked songs, playlists, saved albums, followed artists, recently played, cloud disk
-- 🔍 **Search** — aggregate / songs / artists / albums / playlists
-- 🌐 **Localization** — English and Simplified Chinese, following the system language
+Requires **iOS 18 or later**. Each release ships an **unsigned** `Melody-iOS-x.y.z.ipa`; sign it with your own Apple ID using [AltStore](https://altstore.io), [SideStore](https://sidestore.io), [Sideloadly](https://sideloadly.io) or Xcode.
 
-## Installation
+AltStore / SideStore source for automatic updates:
 
-Every release ships an **unsigned** `Melody-iOS-x.y.z.ipa` (iOS 18+). Install it with a sideloading tool that signs the IPA with your own Apple ID — [AltStore](https://altstore.io), [SideStore](https://sidestore.io), [Sideloadly](https://sideloadly.io) or Xcode.
+```text
+https://github.com/ili098/Melody/releases/latest/download/altstore.json
+```
 
-Updating: Settings → About → **Check for Updates** links to the new release; reinstall with the same tool and your sign-in state and settings are kept. AltStore / SideStore can track releases via <https://github.com/ili098/Melody/releases/latest/download/altstore.json>. On TrollStore devices the update installs in-app with one tap.
+<details>
+<summary>Updating</summary>
 
-## Building
+Check for updates in Settings to get the new build, then reinstall with the same tool; login state and settings are kept. TrollStore devices can update in-app.
+
+</details>
+
+## Feedback
+
+Report issues on [GitHub Issues](https://github.com/ili098/Melody/issues) with your device model, iOS version, Melody version and steps to reproduce. Updates are irregular; please do not rush releases.
+
+## Build from source
 
 Requires macOS and Xcode 26+.
 
@@ -63,18 +98,25 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 ## Notes
 
-- Updates are irregular; no maintenance schedule is promised
-- iOS only, no macOS version; no CarPlay
-- NetEase only; no other platforms will be added
+- iOS only; no macOS build, no CarPlay
+- NetEase Cloud Music only; no other platforms
 
 ## Credits
 
-- [missuo/kumone](https://github.com/missuo/kumone) (LGPL-3.0-only) — the upstream project
-- [MelismaKit](https://github.com/kmgcc/melismakit) (AGPL-3.0-only, derived from AMLL) — Metal lyrics and playback controls; its LICENSE and NOTICE are preserved in `Vendor/melismakit-ios/`
+- [missuo/kumone](https://github.com/missuo/kumone) (LGPL-3.0-only) — the upstream project; smart mixing comes from upstream
+- [MelismaKit](https://github.com/kmgcc/melismakit) (AGPL-3.0-only, derived from AMLL) — Metal lyrics and playback controls
 - [MeloX](https://github.com/youshen2/MeloX) (GPL-3.0) — flowing-light background
 
-## License
+## Disclaimer and license
 
-See [NOTICE](NOTICE) for the license stack: upstream Kumone is LGPL-3.0-only ([LICENSES/LGPL-3.0-only.txt](LICENSES/LGPL-3.0-only.txt) + [COPYING](COPYING)), the vendored MelismaKit is AGPL-3.0-only and the MeloX flowing-light background is GPL-3.0, so **Melody as a whole is distributed under AGPL-3.0-only** (root [LICENSE](LICENSE)). Distributing a build requires making the corresponding source available.
+- Melody is an unofficial open-source project, not affiliated with NetEase Cloud Music or its affiliates. APIs and features may break as the service changes.
+- For learning and personal use; music data and copyrights belong to their respective owners and platforms.
+- Upstream Kumone is LGPL-3.0-only ([LICENSES/LGPL-3.0-only.txt](LICENSES/LGPL-3.0-only.txt) + [COPYING](COPYING)), the vendored MelismaKit is AGPL-3.0-only and the MeloX flowing-light background is GPL-3.0, so **Melody as a whole is distributed under AGPL-3.0-only** (root [LICENSE](LICENSE)). Distributing a build requires making the corresponding source available.
 
-For learning and personal use only — all music data and rights belong to their respective owners and source platforms.
+<details>
+<summary>Third-party licenses and source notices</summary>
+
+- [NOTICE](NOTICE) — license stack and provenance
+- [Vendor/melismakit-ios/LICENSE](Vendor/melismakit-ios/LICENSE) and [Vendor/melismakit-ios/NOTICE](Vendor/melismakit-ios/NOTICE) — MelismaKit license and attribution, preserved as-is
+
+</details>

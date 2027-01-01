@@ -10,49 +10,84 @@
 
 # Melody
 
-**面向 iPhone 与 iPad，使用原生 SwiftUI 构建的第三方网易云音乐播放器**
+**第三方网易云音乐 iOS 播放器，加入歌词匹配与 LX 自定义音源**
 
-[![Platform](https://img.shields.io/badge/platform-iOS%2018%2B-blue?logo=apple)](#构建)
+[![Platform](https://img.shields.io/badge/platform-iOS%2018%2B-blue?logo=apple)](#安装)
 [![Swift](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)](Package.swift)
-[![License](https://img.shields.io/badge/license-AGPL--3.0--only-orange)](NOTICE)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--only-orange)](LICENSE)
+
+[下载 IPA](https://github.com/ili098/Melody/releases/latest) · [问题反馈](https://github.com/ili098/Melody/issues) · [更新记录](https://github.com/ili098/Melody/releases)
 
 Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 </div>
 
-> Melody 是非官方开源项目，与网易云音乐及其关联公司不存在隶属、合作或授权关系。接口和功能可能随网易云音乐服务变化而失效。
+## 歌词
+
+**歌词匹配**　网易云只有整行歌词时，自动去 QQ 音乐、酷狗搜同一首，校验版本后再替换为逐字歌词；也支持 Apple TTML 歌词。胜出歌词没有翻译时，自动从其他平台补齐合并。
+
+**Metal 歌词与播放控件**　歌词渲染与播放控件来自 [MelismaKit](https://github.com/kmgcc/melismakit)，逐字同步、翻译同屏，点击歌词跳转到对应位置。
+
+<details>
+<summary>Apple Music 歌词入口</summary>
+
+Apple Music 歌词为可选入口，在「设置 → 歌词匹配」中开启，需自备第三方插件文件与卡密。本仓库不内置插件，也不内置任何卡密。
+
+</details>
+
+## 播放与音源
+
+**LX 自定义音源**　常驻 LX 音源引擎，脚本以文件导入。有导入音源时优先走 LX 取链，播不了再回落官方；支持自动换源与音源更新检查。
+
+**AutoMix 智能混音**　智能混音来自上游 Kumone，本 fork 加入混音规则与混音设置，歌曲衔接自动对拍淡化。
+
+**沉浸播放页**　封面取色背景、大封面与大字同步歌词，流动光影背景源自 MeloX。播放器样式只保留一个。
+
+<details>
+<summary>音质与灰色歌曲</summary>
+
+标准到 Hi-Res 音质可选，支持随机、循环与下一首队列。灰色歌曲可通过常见解锁音源播放。
+
+</details>
+
+## 发现与音乐库
+
+**推荐与精选**　每日推荐、私人漫游、心动模式、推荐歌单、雷达歌单、排行榜、新碟上架与分类歌单。
+
+**搜索**　综合、单曲、歌手、专辑、歌单，搜索页样式与交互为本 fork 重新设计。
+
+**音乐库**　我喜欢的音乐、歌单、收藏专辑、关注歌手、最近播放与音乐云盘。扫码登录，登录状态本地保存。
 
 ## 与上游的区别
 
-- **歌词匹配** — 多平台逐字歌词匹配（网易云 / QQ / 酷狗 / Apple TTML），含合并平台翻译：胜出歌词没有翻译时，自动从其他平台补齐
-- **LX 自定义音源** — 常驻 LX 音源引擎，脚本文件导入；有导入音源时优先走 LX，播不了再回落官方取链，支持自动换源与音源更新检查
-- **MelismaKit 歌词与播放控件** — 引入 [MelismaKit](https://github.com/kmgcc/melismakit) 的 Metal 歌词与播放控件，旧版歌词组件已删除
-- **AutoMix** — 智能混音来自上游 Kumone，加入混音规则与混音设置
-- **搜索界面** — 重新做的搜索页样式与交互
-- **播放器样式** — 原版五个播放器样式精简为一个
+- 加入歌词匹配（含合并平台翻译）与 LX 自定义音源
+- 引入 MelismaKit 的 Metal 歌词与播放控件，删除旧版歌词组件
+- AutoMix 加入混音规则与混音设置
+- 重新设计搜索界面；五个播放器样式精简为一个
 - 已下载 / 下载歌曲入口与封面流体背景选项暂时隐藏（代码保留，后续可恢复）
-- Apple Music 歌词为可选入口，需自备第三方插件文件与卡密；本仓库不内置插件，也不内置任何卡密
-
-## 功能
-
-- 🔐 **扫码登录** — 官方 App 扫码，Cookie 本地持久化，自动续期
-- 🏠 **推荐** — 每日推荐、私人漫游、心动模式、推荐歌单、雷达歌单、排行榜、新碟上架、推荐歌手
-- 🧭 **精选** — 分类歌单无限滚动
-- 🎵 **播放** — AVPlayer 引擎，标准 ~ Hi-Res 音质可选，随机 / 循环 / 下一首队列
-- 🔓 **灰色歌曲解锁** — 原生实现常见解锁音源
-- 🖼 **沉浸播放页** — 封面取色背景 + 大封面 + 大字同步歌词
-- 📝 **歌词** — 逐字同步歌词 + 翻译，点击跳转
-- 📚 **音乐库** — 我喜欢的音乐、歌单、收藏专辑、关注歌手、最近播放、音乐云盘
-- 🔍 **搜索** — 综合 / 单曲 / 歌手 / 专辑 / 歌单
-- 🌐 **多语言** — 简体中文与英文界面，跟随系统语言
 
 ## 安装
 
-每次发版附带**未签名**的 `Melody-iOS-x.y.z.ipa`（iOS 18+），用侧载工具以自己的 Apple ID 签名安装 —— [AltStore](https://altstore.io)、[SideStore](https://sidestore.io)、[Sideloadly](https://sideloadly.io) 或 Xcode 均可。
+系统要求为 **iOS 18 或更高版本**。每次发版附带**未签名**的 `Melody-iOS-x.y.z.ipa`，用侧载工具以自己的 Apple ID 签名安装，[AltStore](https://altstore.io)、[SideStore](https://sidestore.io)、[Sideloadly](https://sideloadly.io) 或 Xcode 均可。
 
-更新：设置 → 关于 → **检查更新** 会给出新版下载链接，下载后用同一工具重新安装，登录状态与设置保留。AltStore / SideStore 也可添加源地址 <https://github.com/ili098/Melody/releases/latest/download/altstore.json> 自动追踪发布。装有 TrollStore（巨魔）的设备可在应用内一键自动更新。
+AltStore / SideStore 可添加源地址自动追踪发布：
 
-## 构建
+```text
+https://github.com/ili098/Melody/releases/latest/download/altstore.json
+```
+
+<details>
+<summary>更新方式</summary>
+
+设置中检查更新会给出新版下载链接，下载后用同一工具重新安装，登录状态与设置保留。装有 TrollStore（巨魔）的设备可在应用内一键自动更新。
+
+</details>
+
+## 问题反馈
+
+在 [GitHub Issues](https://github.com/ili098/Melody/issues) 反馈，请提供设备型号、系统版本、Melody 版本和复现步骤。随缘更新，不保证维护节奏，请勿催更。
+
+## 从源码构建
 
 需要 macOS 与 Xcode 26+。
 
@@ -63,18 +98,25 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 ## 说明
 
-- 随缘更新，不保证维护节奏，请勿催更
 - 只做 iOS，不做 macOS 版；不做 CarPlay
 - 只做网易云，不扩展其他平台
 
 ## 特别鸣谢
 
-- [missuo/kumone](https://github.com/missuo/kumone)（LGPL-3.0-only）— 上游项目
-- [MelismaKit](https://github.com/kmgcc/melismakit)（AGPL-3.0-only，源自 AMLL）— Metal 歌词与播放控件，LICENSE 与 NOTICE 原样保留在 `Vendor/melismakit-ios/`
+- [missuo/kumone](https://github.com/missuo/kumone)（LGPL-3.0-only）— 上游项目，智能混音来自上游
+- [MelismaKit](https://github.com/kmgcc/melismakit)（AGPL-3.0-only，源自 AMLL）— Metal 歌词与播放控件
 - [MeloX](https://github.com/youshen2/MeloX)（GPL-3.0）— 流动光影背景
 
-## 许可证
+## 免责声明与许可
 
-许可栈见 [NOTICE](NOTICE)：上游 Kumone 为 LGPL-3.0-only（[LICENSES/LGPL-3.0-only.txt](LICENSES/LGPL-3.0-only.txt) + [COPYING](COPYING)），vendored 的 MelismaKit 为 AGPL-3.0-only，MeloX 流动光影背景为 GPL-3.0，因此 **Melody 整体按 AGPL-3.0-only 分发**（根目录 [LICENSE](LICENSE)）。分发构建产物时，须同时提供对应版本源码。
+- Melody 是非官方开源项目，与网易云音乐及其关联公司不存在隶属、合作或授权关系。接口和功能可能随网易云音乐服务变化而失效。
+- 仅供学习交流，音乐数据与版权归各自权利人及音源平台所有。
+- 上游 Kumone 为 LGPL-3.0-only（[LICENSES/LGPL-3.0-only.txt](LICENSES/LGPL-3.0-only.txt) + [COPYING](COPYING)），vendored 的 MelismaKit 为 AGPL-3.0-only，MeloX 流动光影背景为 GPL-3.0，因此 **Melody 整体按 AGPL-3.0-only 分发**（根目录 [LICENSE](LICENSE)）。分发构建产物时，须同时提供对应版本源码。
 
-仅供学习交流，音乐数据与版权归各自权利人及音源平台所有。
+<details>
+<summary>第三方许可与来源声明</summary>
+
+- [NOTICE](NOTICE) — 许可栈与来源说明
+- [Vendor/melismakit-ios/LICENSE](Vendor/melismakit-ios/LICENSE) 与 [Vendor/melismakit-ios/NOTICE](Vendor/melismakit-ios/NOTICE) — MelismaKit 许可与归属，原样保留
+
+</details>
