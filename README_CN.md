@@ -153,7 +153,10 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 ## 免责声明与许可
 
 - Melody 是非官方开源项目，与网易云音乐及其关联公司不存在隶属、合作或授权关系。接口和功能可能随网易云音乐服务变化而失效。
-- 仅供学习交流，音乐数据与版权归各自权利人及音源平台所有。
+- 本项目出于学习与研究目的开发，仅供个人学习交流。Melody 不对 AGPL-3.0 覆盖的主体代码附加额外限制；第三方代码、资源和模型仍按各自独立许可证使用，见下方来源声明。
+- 本项目不托管、不转载、不分发任何音乐内容，不运行服务端。LX 自定义音源由用户自行导入，音源脚本与取链行为由用户自行负责。
+- 使用者应自行遵守所在地法律法规、网易云音乐服务条款以及音乐内容的版权要求；音乐数据与版权归各自权利人及音源平台所有。
+- 项目按许可证所述不提供任何担保，因使用本项目产生的风险由使用者自行承担。
 - 上游 Kumone 为 LGPL-3.0-only（[LICENSES/LGPL-3.0-only.txt](LICENSES/LGPL-3.0-only.txt) + [COPYING](COPYING)），vendored 的 MelismaKit 为 AGPL-3.0-only，MeloX 流动光影背景为 GPL-3.0，因此 **Melody 整体按 AGPL-3.0-only 分发**（根目录 [LICENSE](LICENSE)）。分发构建产物时，须同时提供对应版本源码。
 
 <details>

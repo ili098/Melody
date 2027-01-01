@@ -153,7 +153,10 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 ## Disclaimer and license
 
 - Melody is an unofficial open-source project, not affiliated with NetEase Cloud Music or its affiliates. APIs and features may break as the service changes.
-- For learning and personal use; music data and copyrights belong to their respective owners and platforms.
+- This project is developed for learning and research and is for personal use only. Melody adds no extra restrictions to the AGPL-3.0-covered code; third-party code, resources and models remain under their own licenses, see the source notices below.
+- This project does not host, reproduce or distribute any music content and runs no server. LX custom sources are imported by the user, who is responsible for those scripts and the links they produce.
+- Users must comply with local laws, the NetEase Cloud Music terms of service and music copyright requirements. Music data and copyrights belong to their respective owners and platforms.
+- The project is provided without warranty as stated in the license; use is at your own risk.
 - Upstream Kumone is LGPL-3.0-only ([LICENSES/LGPL-3.0-only.txt](LICENSES/LGPL-3.0-only.txt) + [COPYING](COPYING)), the vendored MelismaKit is AGPL-3.0-only and the MeloX flowing-light background is GPL-3.0, so **Melody as a whole is distributed under AGPL-3.0-only** (root [LICENSE](LICENSE)). Distributing a build requires making the corresponding source available.
 
 <details>
