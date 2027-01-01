@@ -824,8 +824,13 @@ final class SettingsManager: ObservableObject {
         audioCacheSizeMB = normalizedAudioCacheSizeMB
         defaults.set(normalizedAudioCacheSizeMB, forKey: Keys.audioCacheSizeMB)
         appearance = defaults.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .auto
-        playerBackgroundStyle = defaults.string(forKey: Keys.playerBackgroundStyle)
+        // 「封面流体」暂时移除：已选它的用户本次先回退封面渐变，
+        // 不覆写已存偏好，恢复选项后原选择自动回来。
+        let storedPlayerBackgroundStyle = defaults.string(forKey: Keys.playerBackgroundStyle)
             .flatMap(PlayerBackgroundStyle.init) ?? .artworkGradient
+        playerBackgroundStyle = storedPlayerBackgroundStyle == .fluidArtwork
+            ? .artworkGradient
+            : storedPlayerBackgroundStyle
         showBeatVignette = defaults.object(forKey: Keys.showBeatVignette) as? Bool ?? false
         beatVignetteIntensity = defaults.string(forKey: Keys.beatVignetteIntensity)
             .flatMap(BeatVignetteIntensity.init) ?? .medium

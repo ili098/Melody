@@ -186,8 +186,9 @@ struct SettingsView: View {
             Section("外观") {
                 Toggle("动态封面", isOn: $settings.animatedArtwork)
                 #if os(iOS)
+                // 「封面流体」暂时移除选项（实现代码保留，恢复时去掉过滤即可）。
                 Picker("播放器背景", selection: $settings.playerBackgroundStyle) {
-                    ForEach(PlayerBackgroundStyle.allCases) { style in
+                    ForEach(PlayerBackgroundStyle.allCases.filter { $0 != .fluidArtwork }) { style in
                         Text(style.displayName).tag(style)
                     }
                 }
@@ -206,11 +207,6 @@ struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                }
-                if settings.playerBackgroundStyle == .fluidArtwork {
-                    Text("暂不稳定，出现问题切换流动光影即可。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 #endif
                 Picker("主题", selection: $settings.appearance) {
