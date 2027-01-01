@@ -27,7 +27,7 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 - **歌词匹配** — 多平台逐字歌词匹配（网易云 / QQ / 酷狗 / Apple TTML），含合并平台翻译：胜出歌词没有翻译时，自动从其他平台补齐
 - **LX 自定义音源** — 常驻 LX 音源引擎，脚本文件导入；有导入音源时优先走 LX，播不了再回落官方取链，支持自动换源与音源更新检查
 - **MelismaKit 歌词与播放控件** — 引入 [MelismaKit](https://github.com/kmgcc/melismakit) 的 Metal 歌词与播放控件，旧版歌词组件已删除
-- **AutoMix** — 混音规则与混音设置
+- **AutoMix** — 智能混音来自上游 Kumone，加入混音规则与混音设置
 - **搜索界面** — 重新做的搜索页样式与交互
 - **播放器样式** — 原版五个播放器样式精简为一个
 - 已下载 / 下载歌曲入口与封面流体背景选项暂时隐藏（代码保留，后续可恢复）
