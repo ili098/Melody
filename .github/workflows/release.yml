@@ -78,7 +78,7 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           # altstore-source.sh checks the IPA's CFBundleVersion against this.
           echo "BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
-          Scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
+          bash Scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
 
       - uses: actions/download-artifact@v4
         with:
