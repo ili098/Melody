@@ -8,14 +8,14 @@ License stack
 =============
 
 - Kumone (the upstream project this fork is based on) is licensed under
-  LGPL-3.0-only. See LICENSE (LGPL-3.0) and COPYING (GPL-3.0).
+  LGPL-3.0-only. See LICENSES/LGPL-3.0-only.txt and COPYING (GPL-3.0).
 - The vendored lyrics component in Vendor/melismakit-ios (MelismaKit,
   derived from AMLL) is licensed under AGPL-3.0-only. Its LICENSE and
   NOTICE are preserved in that directory.
 - The flowing-light background is ported from MeloX
   (https://github.com/youshen2/MeloX), licensed under GPL-3.0.
 - Because the distributed app combines the above, Melody as a whole is
-  distributed under AGPL-3.0-only. When you distribute a build, the
+  distributed under AGPL-3.0-only. See the root LICENSE (AGPL-3.0). When you distribute a build, the
   corresponding source of that exact version must be available under the
   same terms.
 - Sparkle (MIT) and mlx-swift (MIT) are used as dependencies;

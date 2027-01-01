@@ -75,6 +75,6 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 ## License
 
-See [NOTICE](NOTICE) for the license stack: upstream Kumone is LGPL-3.0-only ([LICENSE](LICENSE) + [COPYING](COPYING)) and the vendored MelismaKit is AGPL-3.0-only, so **Melody as a whole is distributed under AGPL-3.0-only**. Distributing a build requires making the corresponding source available.
+See [NOTICE](NOTICE) for the license stack: upstream Kumone is LGPL-3.0-only ([LICENSES/LGPL-3.0-only.txt](LICENSES/LGPL-3.0-only.txt) + [COPYING](COPYING)), the vendored MelismaKit is AGPL-3.0-only and the MeloX flowing-light background is GPL-3.0, so **Melody as a whole is distributed under AGPL-3.0-only** (root [LICENSE](LICENSE)). Distributing a build requires making the corresponding source available.
 
 For learning and personal use only — all music data and rights belong to their respective owners and source platforms.

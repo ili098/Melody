@@ -75,6 +75,6 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 ## 许可证
 
-许可栈见 [NOTICE](NOTICE)：上游 Kumone 为 LGPL-3.0-only（[LICENSE](LICENSE) + [COPYING](COPYING)），vendored 的 MelismaKit 为 AGPL-3.0-only，因此 **Melody 整体按 AGPL-3.0-only 分发**。分发构建产物时，须同时提供对应版本源码。
+许可栈见 [NOTICE](NOTICE)：上游 Kumone 为 LGPL-3.0-only（[LICENSES/LGPL-3.0-only.txt](LICENSES/LGPL-3.0-only.txt) + [COPYING](COPYING)），vendored 的 MelismaKit 为 AGPL-3.0-only，MeloX 流动光影背景为 GPL-3.0，因此 **Melody 整体按 AGPL-3.0-only 分发**（根目录 [LICENSE](LICENSE)）。分发构建产物时，须同时提供对应版本源码。
 
 仅供学习交流，音乐数据与版权归各自权利人及音源平台所有。
