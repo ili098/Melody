@@ -152,7 +152,7 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 ## Notes
 
-- iOS only; no macOS build, no CarPlay
+- iOS only; no macOS build
 - NetEase Cloud Music only for now; other platforms may be considered later
 
 ## Credits

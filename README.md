@@ -152,7 +152,7 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 ## 说明
 
-- 只做 iOS，不做 macOS 版；不做 CarPlay
+- 只做 iOS，不做 macOS 版
 - 目前仅支持网易云，后续会考虑扩展其他平台
 
 ## 特别鸣谢
