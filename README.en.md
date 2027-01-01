@@ -63,7 +63,7 @@ Apple Music lyrics are an optional entry under Settings → Lyrics Matching and 
 
 **AutoMix**　Added by this fork with reference to upstream Kumone, including mixing rules and mix settings for beat-matched transitions.
 
-**Immersive player**　Artwork-tinted background, large artwork and large synced lyrics, with a flowing-light background and beat vignette ported from MeloX. Animated artwork plays along with the music; one player style, kept simple.
+**Immersive player**　Adapted from the upstream player interface, with an artwork-tinted background, large artwork and large synced lyrics, with a flowing-light background and beat vignette ported from MeloX. Animated artwork plays along with the music; one player style, kept simple.
 
 <p align="center">
   <a href="docs/showcase/artwork-1.mp4"><img src="docs/showcase/artwork-1.gif" width="240" alt="Animated artwork demo 1"></a>
@@ -157,7 +157,7 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 ## Credits
 
-- [missuo/kumone](https://github.com/missuo/kumone) (LGPL-3.0-only) — the upstream project; the basic interface and playback come from upstream
+- [missuo/kumone](https://github.com/missuo/kumone) (LGPL-3.0-only) — the upstream project; the basic interface and playback come from upstream, and the immersive mode is adapted from the upstream player interface
 - [MelismaKit](https://github.com/kmgcc/melismakit) (AGPL-3.0-only, derived from AMLL) — Metal lyrics and playback controls
 - [MeloX](https://github.com/youshen2/MeloX) (GPL-3.0) — flowing-light background and beat vignette
 - [LX Music](https://github.com/lyswhut/lx-music-mobile) (Apache-2.0) — LX custom-source specification and script environment
