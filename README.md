@@ -61,7 +61,7 @@ Apple Music 歌词为可选入口，在「设置 → 歌词匹配」中开启，
 
 **LX 自定义音源**　常驻 LX 音源引擎，脚本以文件导入。有导入音源时优先走 LX 取链，播不了再回落官方；支持自动换源与音源更新检查。
 
-**AutoMix 智能混音**　智能混音来自上游 Kumone，本 fork 加入混音规则与混音设置，歌曲衔接自动对拍淡化。
+**AutoMix 智能混音**　参考上游 Kumone 自行加入，含混音规则与混音设置，歌曲衔接自动对拍淡化。
 
 **沉浸播放页**　封面取色背景、大封面与大字同步歌词，流动光影背景源自 MeloX。支持动态封面，播放时封面动起来；播放器样式只保留一个。
 
@@ -115,7 +115,7 @@ Apple Music 歌词为可选入口，在「设置 → 歌词匹配」中开启，
 
 - 加入歌词匹配（含合并平台翻译）与 LX 自定义音源
 - 引入 MelismaKit 的 Metal 歌词与播放控件
-- AutoMix 加入混音规则与混音设置
+- AutoMix 智能混音自行加入（参考上游），含混音规则与混音设置
 - 重新设计搜索界面；五个播放器样式精简为一个
 - 底部栏自定义显示、关闭标签文字与底部边缘模糊
 - 动态封面
@@ -157,7 +157,7 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 
 ## 特别鸣谢
 
-- [missuo/kumone](https://github.com/missuo/kumone)（LGPL-3.0-only）— 上游项目，基础界面、播放与智能混音来自上游
+- [missuo/kumone](https://github.com/missuo/kumone)（LGPL-3.0-only）— 上游项目，基础界面与播放来自上游
 - [MelismaKit](https://github.com/kmgcc/melismakit)（AGPL-3.0-only，源自 AMLL）— Metal 歌词与播放控件
 - [MeloX](https://github.com/youshen2/MeloX)（GPL-3.0）— 流动光影背景
 - [LX Music](https://github.com/lyswhut/lx-music-mobile)（Apache-2.0）— LX 自定义音源规范与脚本环境
