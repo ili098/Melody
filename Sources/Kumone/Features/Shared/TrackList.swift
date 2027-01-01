@@ -321,15 +321,6 @@ struct TrackRow: View {
 
     private var likeAndDuration: some View {
         HStack(spacing: 8) {
-            #if os(macOS)
-            // A saved track already keeps the button visible through its own state.
-            TrackDownloadButton(track: track, isVisible: isHovering)
-                // Keep download confirmation and in-flight button state bound
-                // to their original song without replacing the whole row.
-                .id(track.id)
-            #else
-            TrackDownloadButton(track: track, isVisible: false)
-            #endif
             let liked = account.isLiked(track.id)
             Button {
                 Task { await account.toggleLike(trackID: track.id) }
@@ -351,7 +342,6 @@ struct TrackRow: View {
     @ViewBuilder
     private var contextMenuItems: some View {
         Button("播放") { onPlay() }
-        TrackDownloadActions(track: track)
         if let onExport {
             Button("导出") { onExport() }
         }

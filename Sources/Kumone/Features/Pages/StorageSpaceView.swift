@@ -76,27 +76,6 @@ struct StorageSpaceView: View {
             }
 
             Section {
-                Button(action: onManageDownloads) {
-                    HStack {
-                        Label("已下载", systemImage: "arrow.down.circle")
-                        Spacer()
-                        Text(size(.downloads)).foregroundStyle(.secondary).monospacedDigit()
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                    }
-                    .foregroundStyle(.primary)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            } footer: {
-                if let other = model.snapshot?.otherAccountDownloads, other > 0 {
-                    Text("其他账号的下载占用 \(format(other))。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-
-            Section {
                 usageRow("应用数据", icon: "internaldrive", category: .appData)
             } footer: {
                 Text("应用、歌词、离线封面与账号资料。")

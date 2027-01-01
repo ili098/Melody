@@ -892,9 +892,6 @@ struct IOSLibraryView: View {
             }
 
             Section {
-                NavigationLink(value: Destination.downloaded) {
-                    Label("已下载", systemImage: "arrow.down.circle.fill")
-                }
                 NavigationLink(value: Destination.podcasts) {
                     Label("播客", systemImage: "mic.fill")
                 }

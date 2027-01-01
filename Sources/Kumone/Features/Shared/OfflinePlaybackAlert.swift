@@ -12,7 +12,6 @@ struct OfflinePlaybackAlert: ViewModifier {
             if issue.kind == .missingTrack {
                 Button("播放下一首离线歌曲") { player.playNextAvailableOffline() }
             }
-            Button("查看已下载") { player.offlineIssue = nil; onDownloads() }
             Button("取消", role: .cancel) { player.offlineIssue = nil }
         } message: { issue in
             if let name = issue.trackName {

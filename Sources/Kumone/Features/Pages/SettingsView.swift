@@ -120,12 +120,6 @@ struct SettingsView: View {
                         Text(quality.displayName).tag(quality)
                     }
                 }
-                Picker("下载音质", selection: $settings.downloadQuality) {
-                    Text("跟随播放音质").tag(AudioQuality?.none)
-                    ForEach(AudioQuality.allCases) { quality in
-                        Text(quality.displayName).tag(Optional(quality))
-                    }
-                }
                 NavigationLink(value: SettingsPage.lxSources) {
                     HStack {
                         Text("自定义音源")

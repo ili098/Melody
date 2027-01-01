@@ -266,10 +266,6 @@ private struct QueueRow: View {
             }
             .buttonStyle(.plain)
 
-            #if os(macOS)
-            TrackDownloadButton(track: track, isVisible: isHovering)
-            #endif
-
             ZStack {
                 if isCurrent {
                     PlayingIndicator(animating: player.isPlaying)

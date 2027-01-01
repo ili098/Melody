@@ -2562,7 +2562,6 @@ private struct CompactTrackHeader: View {
                     .accessibilityIdentifier("immersiveFavoriteButton")
 
                     Menu {
-                        TrackDownloadActions(track: track, showsIcons: true)
                         TrackBlacklistMenu(track: track, showsIcons: true)
                         SongCommentsMenuButton(track: track, showsIcons: true) {
                             commentsTrack = track
@@ -3553,7 +3552,6 @@ private struct MinimalTrackInfoRow: View {
 
     private func moreMenu(for track: Track) -> some View {
         Menu {
-            TrackDownloadActions(track: track, showsIcons: true)
             TrackBlacklistMenu(track: track, showsIcons: true)
             SongCommentsMenuButton(track: track, showsIcons: true) {
                 commentsTrack = track
