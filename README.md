@@ -47,7 +47,7 @@ Apple Music lyrics are an optional entry under Settings → Lyrics Matching and 
 
 **AutoMix**　Smart mixing comes from upstream Kumone; this fork adds mixing rules and mix settings for beat-matched transitions.
 
-**Immersive player**　Artwork-tinted background, large artwork and large synced lyrics, with a flowing-light background from MeloX. One player style, kept simple.
+**Immersive player**　Artwork-tinted background, large artwork and large synced lyrics, with a flowing-light background from MeloX. Animated artwork plays along with the music; one player style, kept simple.
 
 <details>
 <summary>Quality and grayed-out tracks</summary>
@@ -73,6 +73,7 @@ Quality from standard to Hi-Res, with shuffle, repeat and up-next queue. Grayed-
 - AutoMix mixing rules and mix settings added
 - Search UI redesigned; five player styles reduced to one
 - Customizable bottom bar, optional tab labels and bottom edge blur
+- Animated artwork
 - Downloaded / download entries and the fluid artwork background option are temporarily hidden (code retained)
 
 ## Install
