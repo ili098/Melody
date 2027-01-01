@@ -119,7 +119,6 @@ Quality from standard to Hi-Res, with shuffle, repeat and up-next queue. Grayed-
 - Search UI redesigned; five player styles reduced to one
 - Customizable bottom bar, optional tab labels and bottom edge blur
 - Animated artwork
-- Downloaded / download entries and the fluid artwork background option are temporarily hidden (code retained)
 
 ## Install
 
