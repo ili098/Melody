@@ -25,6 +25,19 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 > Melody is an unofficial open-source project, not affiliated with NetEase Cloud Music or its affiliates. Updates are irregular, and APIs and features may break as the service changes.
 
+## Screenshots
+
+### Main pages
+
+<p align="center">
+  <img src="docs/screenshots/home.jpg" alt="Home" width="24%">
+  <img src="docs/screenshots/daily.jpg" alt="Daily recommendations" width="24%">
+  <img src="docs/screenshots/lyrics-page.jpg" alt="Lyrics page" width="24%">
+  <img src="docs/screenshots/queue.jpg" alt="Play queue" width="24%">
+</p>
+
+<p align="center">Home · Daily recommendations · Lyrics page · Play queue</p>
+
 ## Lyrics
 
 **Lyrics matching**　When NetEase only has line-level lyrics, Melody searches QQ Music and Kugou for the same track, verifies the version, and swaps in word-timed lyrics. Apple TTML lyrics are also supported. If the winning lyrics have no translation, one is merged in from another platform automatically.

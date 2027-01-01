@@ -25,6 +25,19 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 
 > Melody 是非官方开源项目，与网易云音乐及其关联公司不存在隶属、合作或授权关系。项目随缘更新，接口和功能可能随网易云音乐服务变化而失效。
 
+## 应用截图
+
+### 基础页面
+
+<p align="center">
+  <img src="docs/screenshots/home.jpg" alt="推荐" width="24%">
+  <img src="docs/screenshots/daily.jpg" alt="每日推荐" width="24%">
+  <img src="docs/screenshots/lyrics-page.jpg" alt="歌词页" width="24%">
+  <img src="docs/screenshots/queue.jpg" alt="播放队列" width="24%">
+</p>
+
+<p align="center">推荐 · 每日推荐 · 歌词页 · 播放队列</p>
+
 ## 歌词
 
 **歌词匹配**　网易云只有整行歌词时，自动去 QQ 音乐、酷狗搜同一首，校验版本后再替换为逐字歌词；也支持 Apple TTML 歌词。胜出歌词没有翻译时，自动从其他平台补齐合并。
