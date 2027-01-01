@@ -9,6 +9,29 @@
 
 ## Unreleased
 
+## 2.1.0 - 2027-01-02
+
+### Fixed
+
+- Update check now falls back to the release page when the GitHub API is unreachable, instead of reporting a loading failure.
+- Lyrics matching settings no longer show the extra explanatory notes.
+
+### Improved
+
+- Immersive player artwork sits higher and scales proportionally on large and small iPhones, keeping the same look as on iPhone 14 Pro.
+
+---
+
+### 修复
+
+- 检查更新在 GitHub 接口不通时自动改走发布页，不再报数据加载失败。
+- 歌词匹配设置页删掉多余的说明文字。
+
+### 改进
+
+- 沉浸播放页大封面上移，并按大屏小屏等比缩放，效果与 iPhone 14 Pro 上一致。
+
+
 ### Added
 
 - The lyrics component switch moved from the player page features to the main settings page, directly under player page mode, and now uses the same picker as audio quality.
