@@ -91,7 +91,7 @@ struct LyricMatchingSettingsView: View {
             }
 
             Section {
-                Toggle("在线 TTML 歌词", isOn: $settings.onlineTTMLLyrics)
+                Toggle("拉取 AMLL TTML 歌词", isOn: $settings.onlineTTMLLyrics)
                 Text("优先用 AMLL TTML 逐字歌词。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
