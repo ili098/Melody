@@ -29,10 +29,10 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 **Metal 歌词与播放控件**　歌词渲染与播放控件来自 [MelismaKit](https://github.com/kmgcc/melismakit)，逐字同步、翻译同屏，点击歌词跳转到对应位置。
 
 <p align="center">
-  <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.jpg" width="320" alt="逐字歌词演示，点击播放录屏"></a>
+  <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.gif" width="320" alt="逐字歌词效果，点击播放带声音录屏"></a>
 </p>
 
-<p align="center">点击图片播放逐字歌词演示</p>
+<p align="center">逐字歌词效果，点击动图播放带声音录屏</p>
 
 <details>
 <summary>Apple Music 歌词入口</summary>
@@ -48,6 +48,14 @@ Apple Music 歌词为可选入口，在「设置 → 歌词匹配」中开启，
 **AutoMix 智能混音**　智能混音来自上游 Kumone，本 fork 加入混音规则与混音设置，歌曲衔接自动对拍淡化。
 
 **沉浸播放页**　封面取色背景、大封面与大字同步歌词，流动光影背景源自 MeloX。支持动态封面，播放时封面动起来；播放器样式只保留一个。
+
+<p align="center">
+  <a href="docs/showcase/artwork-1.mp4"><img src="docs/showcase/artwork-1.gif" width="240" alt="动态封面效果一"></a>
+  <a href="docs/showcase/artwork-2.mp4"><img src="docs/showcase/artwork-2.gif" width="240" alt="动态封面效果二"></a>
+  <a href="docs/showcase/artwork-3.mp4"><img src="docs/showcase/artwork-3.gif" width="240" alt="动态封面效果三"></a>
+</p>
+
+<p align="center">动态封面效果，点击动图播放带声音录屏</p>
 
 <details>
 <summary>音质与灰色歌曲</summary>

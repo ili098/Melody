@@ -29,10 +29,10 @@ Forked from [missuo/kumone](https://github.com/missuo/kumone).
 **Metal lyrics and playback controls**　Lyrics rendering and playback controls come from [MelismaKit](https://github.com/kmgcc/melismakit): word-timed sync with translation on the same screen, tap a line to seek.
 
 <p align="center">
-  <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.jpg" width="320" alt="Word-timed lyrics demo, tap to play the recording"></a>
+  <a href="docs/showcase/lyrics.mp4"><img src="docs/showcase/lyrics.gif" width="320" alt="Word-timed lyrics in action, tap for the recording with sound"></a>
 </p>
 
-<p align="center">Tap the image to play the word-timed lyrics demo</p>
+<p align="center">Word-timed lyrics in action; tap the GIF for the recording with sound</p>
 
 <details>
 <summary>Apple Music lyrics entry</summary>
@@ -48,6 +48,14 @@ Apple Music lyrics are an optional entry under Settings → Lyrics Matching and 
 **AutoMix**　Smart mixing comes from upstream Kumone; this fork adds mixing rules and mix settings for beat-matched transitions.
 
 **Immersive player**　Artwork-tinted background, large artwork and large synced lyrics, with a flowing-light background from MeloX. Animated artwork plays along with the music; one player style, kept simple.
+
+<p align="center">
+  <a href="docs/showcase/artwork-1.mp4"><img src="docs/showcase/artwork-1.gif" width="240" alt="Animated artwork demo 1"></a>
+  <a href="docs/showcase/artwork-2.mp4"><img src="docs/showcase/artwork-2.gif" width="240" alt="Animated artwork demo 2"></a>
+  <a href="docs/showcase/artwork-3.mp4"><img src="docs/showcase/artwork-3.gif" width="240" alt="Animated artwork demo 3"></a>
+</p>
+
+<p align="center">Animated artwork in action; tap a GIF for the recording with sound</p>
 
 <details>
 <summary>Quality and grayed-out tracks</summary>
