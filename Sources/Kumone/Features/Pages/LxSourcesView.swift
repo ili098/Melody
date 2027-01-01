@@ -83,7 +83,9 @@ struct LxSourcesView: View {
                 .presentationDetents([.medium, .large])
         }
         .alert("从 URL 导入音源", isPresented: $showURLImport) {
-            TextField("https://example.com/source.js", text: $urlText)
+            TextField("", text: $urlText,
+                      prompt: Text("https://example.com/source.js")
+                          .foregroundStyle(.secondary.opacity(0.45)))
             Button("导入") {
                 Task { await importFromURL() }
             }
