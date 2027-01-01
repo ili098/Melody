@@ -14,6 +14,8 @@ License stack
   NOTICE are preserved in that directory.
 - The flowing-light background is ported from MeloX
   (https://github.com/youshen2/MeloX), licensed under GPL-3.0.
+- The LX custom-source specification and script environment follow
+  LX Music (https://github.com/lyswhut/lx-music-mobile), Apache-2.0.
 - Because the distributed app combines the above, Melody as a whole is
   distributed under AGPL-3.0-only. See the root LICENSE (AGPL-3.0). When you distribute a build, the
   corresponding source of that exact version must be available under the

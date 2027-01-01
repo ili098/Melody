@@ -377,6 +377,9 @@ struct SettingsView: View {
                 Link(destination: URL(string: "https://github.com/youshen2/MeloX")!) {
                     LabeledContent("MeloX", value: "流动光影背景")
                 }
+                Link(destination: URL(string: "https://github.com/lyswhut/lx-music-mobile")!) {
+                    LabeledContent("LX Music", value: "自定义音源规范")
+                }
             }
 
             Section {

@@ -106,6 +106,7 @@ xcodebuild -workspace ios/KumoneIOS.xcworkspace -scheme KumoneIOS \
 - [missuo/kumone](https://github.com/missuo/kumone)（LGPL-3.0-only）— 上游项目，智能混音来自上游
 - [MelismaKit](https://github.com/kmgcc/melismakit)（AGPL-3.0-only，源自 AMLL）— Metal 歌词与播放控件
 - [MeloX](https://github.com/youshen2/MeloX)（GPL-3.0）— 流动光影背景
+- [LX Music](https://github.com/lyswhut/lx-music-mobile)（Apache-2.0）— LX 自定义音源规范与脚本环境
 
 ## 免责声明与许可
 
