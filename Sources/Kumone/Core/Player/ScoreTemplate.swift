@@ -1,6 +1,6 @@
 import Foundation
 
-// 乐谱模板 — the P4 layer of docs/automix-score-predev.md (§2.5).
+// the P4 layer of docs/automix-score-predev.md (§2.5).
 //
 // P1 through P3 built a vocabulary and a way of choosing *whether* to speak it.
 // What they did not build is a way of choosing **which sentence**, because

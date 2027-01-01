@@ -251,7 +251,7 @@ final class PlayerService: ObservableObject {
     private var consecutiveFailures = 0
     /// Why the last playback URL request failed, when it failed in transit
     /// or the service refused it, rather than answering with no URL. Named
-    /// in the 无法播放 toast, as on macOS (#209).
+    /// in the toast, as on macOS (#209).
     private(set) var lastResolveFailure: String?
     /// The code the service answered with when it gave no URL, named only
     /// when the song itself shows no reason it can't be played.

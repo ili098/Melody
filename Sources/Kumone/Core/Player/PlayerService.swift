@@ -1134,7 +1134,7 @@ final class PlayerService: ObservableObject {
                 fellBackToStandard = data?.url != nil && !track.isCloud
             }
         } catch {
-            // Kept for the 无法播放 toast: a request that failed is not the
+            // Kept for the toast: a request that failed is not the
             // same as a song the service refuses, and saying which helps.
             if !(error is CancellationError) {
                 lastResolveFailure = error.localizedDescription
@@ -1221,7 +1221,7 @@ final class PlayerService: ObservableObject {
         // preferred-level refusal degrades to `standard`, which now always
         // cache-hits the escalation's scoring copy — a whole muffled song with
         // clean engine telemetry. Journal the level actually served, every
-        // start, so "整首闷" is answerable with one grep.
+        // start, so is answerable with one grep.
         PlaybackJournal.note(
             "now playing id=\(track.id) level=\(resolved.level ?? "?") "
             + "wanted=\(SettingsManager.shared.audioQuality.rawValue) "

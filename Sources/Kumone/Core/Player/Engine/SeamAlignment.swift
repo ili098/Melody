@@ -10,7 +10,7 @@ import Foundation
 /// same music, so the swap is `(1-u)·x + u·x` and inaudible. That identity is
 /// the whole design, and it is also the whole failure mode: if the two copies
 /// are not sample-aligned, the crossfade is not an identity but a comb filter,
-/// and the listener hears the flam that was reported as 两段没拼好、有重叠.
+/// and the listener hears the flam that was reported as.
 ///
 /// Nothing in the engine could say whether they *were* aligned. The clocks all
 /// agree with each other by construction (the segment is released at the host

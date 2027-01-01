@@ -5,7 +5,6 @@ import OSLog
 
 // MARK: - HotKeyModifier
 
-/// 统一的修饰符定义，映射到 Carbon 的底层常量
 public struct HotKeyModifier: OptionSet {
     public let rawValue: UInt32
     
@@ -96,7 +95,7 @@ private let macosKeyCodeMap: [String: UInt32] = [
     "\u{F703}": 124, // Right
 ]
 
-/// 将 UserShortcut 的 key 字符串转换为 Carbon 物理 keyCode
+/// UserShortcut key Carbon keyCode
 func resolveKeyCode(_ key: String) -> UInt32? {
     guard !key.isEmpty else { return nil }
     if let code = macosKeyCodeMap[key] { return code }
@@ -105,7 +104,7 @@ func resolveKeyCode(_ key: String) -> UInt32? {
     return macosKeyCodeMap[lower]
 }
 
-/// 将 UserShortcut 的 modifiers 转换为 Carbon modifier 常量
+/// UserShortcut modifiers Carbon modifier
 func resolveCarbonModifiers(_ modifiers: UserShortcut.ShortcutModifiers) -> UInt32 {
     var result = UInt32(0)
     if modifiers.contains(.command) { result |= UInt32(cmdKey) }
@@ -117,11 +116,7 @@ func resolveCarbonModifiers(_ modifiers: UserShortcut.ShortcutModifiers) -> UInt
 
 // MARK: - GlobalHotKeyManager
 
-/// 全局快捷键管理器：使用 Carbon RegisterEventHotKey 注册系统级热键。
-/// 生命周期约束：
-/// - 必须是 singleton（EventHandler refCon 使用 passUnretained，要求对象全程存活）
-/// - 必须在 MainActor 上初始化（installEventHandler）
-/// - shutdown() 必须在对象销毁前显式调用，释放 Carbon 资源
+/// singletonEventHandler refCon passUnretained
 @MainActor
 public final class GlobalHotKeyManager {
     public static let shared = GlobalHotKeyManager()
@@ -141,7 +136,7 @@ public final class GlobalHotKeyManager {
         }
     }
     
-    /// 必须由 App lifecycle 在退出时调用，同步释放所有 Carbon 资源。
+    /// App lifecycle Carbon
     public func shutdown() {
         unregisterAll()
         if let handler = eventHandler {

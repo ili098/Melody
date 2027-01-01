@@ -261,7 +261,7 @@ final class RepairAndCleanPipelineTests: XCTestCase {
         XCTAssertTrue(kept.cleanReport.isInstrumentalPlaceholder)
         XCTAssertEqual(kept.document.groups.count, 1)
 
-        // Regular song mentioning "纯音乐" must NOT trigger placeholder detection.
+        // Regular song mentioning must NOT trigger placeholder detection.
         let realSong = """
         [00:01.00]这是一首很棒的歌
         [00:05.00]有人说它像纯音乐

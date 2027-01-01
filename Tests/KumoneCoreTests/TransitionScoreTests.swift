@@ -3,7 +3,7 @@ import Testing
 import AVFoundation
 import Foundation
 
-// 转场即乐谱 P1: the model, the compiler's grid→seconds map, the whole-mix
+// P1: the model, the compiler's grid→seconds map, the whole-mix
 // lanes, and — the load-bearing one — that a score-shaped `TransitionStyle`
 // with no compiled lanes renders byte-for-byte what it rendered before scores
 // existed.

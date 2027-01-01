@@ -935,7 +935,7 @@ import Foundation
 // upstream of that deck's EQ, and the staged hand-over was cutting the highs by
 // 0.45·S and the mids by 0.85·S regardless. On the field seam below that is the
 // voice losing its mids and highs from ~6.6 s while the line runs to 18.3 s,
-// which is what "deck A 人声减弱" was.
+// which is what was.
 @Suite struct VocalHoldEQTests {
 
     // The field seam, verbatim: 29.5 s of overlap, floor swap at 14.76 s,

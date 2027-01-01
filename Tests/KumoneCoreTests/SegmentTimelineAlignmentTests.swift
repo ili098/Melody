@@ -13,7 +13,7 @@ import Foundation
 // in time is worse than a broken one — it splices confidently onto the wrong
 // sample. The field symptom was exactly that: the incoming deck came back
 // ~93 ms ahead of the segment, the tail crossfade played the same bar twice,
-// and it read as the drums stuttering ("卡拍子").
+// and it read as the drums stuttering.
 //
 // The measurement here is the direct one. Both songs are click trains at known
 // source times, so any rendered instant can be converted through the segment's

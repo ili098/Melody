@@ -1,10 +1,10 @@
 #if os(macOS)
 import SwiftUI
 
-/// The 分离模型 rows of the settings page.
+/// The rows of the settings page.
 ///
 /// Deliberately *not* wrapped in a `Section`: it is dropped inside the AutoMix
-/// group next to the 增强过渡 toggle, which is the only place the models mean
+/// group next to the toggle, which is the only place the models mean
 /// anything, and a nested Section there would draw a second card.
 @MainActor
 struct StemModelsSettingsSection: View {

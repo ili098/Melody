@@ -2,15 +2,11 @@ import XCTest
 import MelismaModel
 import MelismaTTML
 
-/// 解码器对抗性健壮性测试。
 ///
-/// 每条用例明确断言「抛错」或「成功 + 预期结构」。当前行为即基线契约，
-/// 后续任何改动不得静默改变这些行为；要改变必须先改这里的断言并说明理由。
 final class DecoderRobustnessTests: XCTestCase {
 
     private let decoder = TTMLDecoder()
 
-    // MARK: - 工具
 
     private func decode(_ xml: String) throws -> LyricsDocument {
         try decoder.decode(Data(xml.utf8))
@@ -30,7 +26,6 @@ final class DecoderRobustnessTests: XCTestCase {
         }
     }
 
-    /// 组装标准 AMLL 绝对时间文档骨架。
     private func tt(_ body: String, rootAttrs: String = "", dur: String? = nil) -> String {
         let bodyDur = dur.map { " dur=\"\($0)\"" } ?? ""
         return """
@@ -43,7 +38,6 @@ final class DecoderRobustnessTests: XCTestCase {
         """
     }
 
-    // MARK: - 基础畸形输入
 
     func testEmptyData() {
         XCTAssertThrowsError(try decoder.decode(Data()))
@@ -86,7 +80,6 @@ final class DecoderRobustnessTests: XCTestCase {
         XCTAssertThrowsError(try decode(xml))
     }
 
-    // MARK: - 时间边界
 
     func testZeroDurationLine() throws {
         let doc = try XCTUnwrap(assertDecodes(tt("<p begin=\"5s\" end=\"5s\">x</p>")))
@@ -100,13 +93,10 @@ final class DecoderRobustnessTests: XCTestCase {
     }
 
     func testInvertedRangeLargeThrows() {
-        // 超过 0.05s 的时间倒流是硬错误，防止畸形源静默重排歌词时间线。
         assertThrows(tt("<p begin=\"0s\" end=\"2s\"><span begin=\"5s\" end=\"3s\">x</span></p>"))
     }
 
     func testInvertedRangeSmallIsCorrected() throws {
-        // AMLL 导出物中偶尔有一帧左右的倒流（如 03:30.349 → 03:30.331），
-        // 解码器应保留 begin 并折叠范围，同时留下诊断。
         let doc = try XCTUnwrap(assertDecodes(tt("<p begin=\"0s\" end=\"2s\"><span begin=\"1.5s\" end=\"1.48s\">x</span></p>")))
         XCTAssertEqual(doc.groups[0].main.words[0].range.start, 1.5, accuracy: 0.0001)
         XCTAssertEqual(try XCTUnwrap(doc.groups[0].main.words[0].range.end), 1.5, accuracy: 0.0001)
@@ -122,7 +112,6 @@ final class DecoderRobustnessTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(words[0].range.end), try XCTUnwrap(words[1].range.end))
     }
 
-    // MARK: - 结构与元数据
 
     func testDuplicateLineIDs() throws {
         let doc = try XCTUnwrap(assertDecodes(tt("""
@@ -146,7 +135,6 @@ final class DecoderRobustnessTests: XCTestCase {
     }
 
     func testNestedBackgroundIsDropped() throws {
-        // x-bg 内的 x-bg 不再提升为伴唱行，内容静默丢弃（当前契约）。
         let doc = try XCTUnwrap(assertDecodes(tt("""
         <p begin="0s" end="4s"><span begin="0s" end="4s">main</span><span ttm:role="x-bg"><span ttm:role="x-bg">inner</span></span></p>
         """)))
@@ -159,7 +147,6 @@ final class DecoderRobustnessTests: XCTestCase {
         XCTAssertEqual(doc.groups[0].main.words.first?.text, "city lights")
     }
 
-    // MARK: - 时钟语法
 
     func testSubFrameClock() throws {
         let doc = try XCTUnwrap(assertDecodes(
@@ -196,7 +183,7 @@ final class DecoderRobustnessTests: XCTestCase {
     }
 
     func testCompactMmSsClock() throws {
-        // Apple Music 曲库文件常用 mm:ss.fff 紧凑形式，必须被接受。
+        // Apple Music mm:ss.fff
         let doc = try XCTUnwrap(assertDecodes(tt("<p begin=\"04:24.615\" end=\"04:28.000\">x</p>")))
         XCTAssertEqual(doc.groups[0].main.range.start, 264.615, accuracy: 0.0001)
     }
@@ -205,7 +192,6 @@ final class DecoderRobustnessTests: XCTestCase {
         assertThrows(tt("<p begin=\"0s\" end=\"1s\">x</p>", rootAttrs: " ttp:timeBase=\"clock\""))
     }
 
-    // MARK: - 文本内容
 
     func testEmojiText() throws {
         let doc = try XCTUnwrap(assertDecodes(tt("<p begin=\"0s\" end=\"2s\">🎵🎶</p>")))
@@ -231,7 +217,6 @@ final class DecoderRobustnessTests: XCTestCase {
     }
 
     func testVeryLongLine() throws {
-        // 2000 个词的超长行：解码必须成功且结构完整（布局性能是另一回事）。
         var spans = ""
         for j in 0..<2000 {
             let s = Double(j) * 0.001
@@ -242,17 +227,14 @@ final class DecoderRobustnessTests: XCTestCase {
     }
 
     func testBrLineBreak() throws {
-        // 逐行定时（无时间化 span）下，整行文本折叠为单个词，`<br/>` 折叠为词内换行。
         let doc = try XCTUnwrap(assertDecodes(tt("<p begin=\"0s\" end=\"2s\">a<br/>b</p>")))
         let words = doc.groups[0].main.words
         XCTAssertEqual(words.count, 1)
         XCTAssertEqual(words[0].text, "a\nb")
     }
 
-    // MARK: - DOCTYPE 四种形态
+    // MARK: - DOCTYPE
     //
-    // 1.0 安全契约：`TTMLDecoder` 在入口字节扫描阶段显式拒绝 `<!DOCTYPE`，
-    // 防止实体注入/DTD 解析风险。
 
     func testDoctypeInternalSubsetWithoutEntities() throws {
         let xml = """
@@ -290,7 +272,6 @@ final class DecoderRobustnessTests: XCTestCase {
         assertThrows(xml)
     }
 
-    // MARK: - 实体引用
 
     func testBuiltinEntityReferences() throws {
         let doc = try XCTUnwrap(assertDecodes(tt("<p begin=\"0s\" end=\"2s\">a &amp; b &lt; c &gt; d &quot;e&quot; &apos;f&apos;</p>")))
@@ -307,10 +288,9 @@ final class DecoderRobustnessTests: XCTestCase {
         assertThrows(tt("<p begin=\"0s\" end=\"2s\">&nosuch;</p>"))
     }
 
-    // MARK: - 生命周期与扩展属性
 
     func testUnboundedLine() {
-        // p 没有 end/dur，body 也没有 dur，且行内有关键词 → 硬错误。
+        // p end/durbody dur →
         assertThrows(tt("<p begin=\"5s\">text</p>"))
     }
 
@@ -322,7 +302,6 @@ final class DecoderRobustnessTests: XCTestCase {
     }
 
     func testLegacyNamespaceAcceptedInAbsoluteProfile() throws {
-        // absolute profile 下，历史遗留的无命名空间内容被接受并给出诊断。
         let doc = try XCTUnwrap(assertDecodes("""
         <?xml version="1.0" encoding="UTF-8"?>
         <tt><body dur="2s"><p begin="0s" end="1s">x</p></body></tt>

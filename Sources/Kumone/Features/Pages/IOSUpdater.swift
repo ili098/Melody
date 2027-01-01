@@ -125,9 +125,9 @@ final class IOSUpdater: NSObject, ObservableObject {
 
     /// Present the system share sheet for the downloaded IPA. This offers both
     /// "Save to Files" and "Copy to <app>" for any installed signing tool
-    /// (全能签 / ESign / AltStore / Sideloadly …) that registers as an `.ipa`
+    /// that registers as an `.ipa`
     /// document handler — the direct import path requested in #50. Re-invokable
-    /// from the "导入到签名工具" button in the sheet.
+    /// from the button in the sheet.
     func share(_ url: URL) {
         guard let scene = UIApplication.shared.connectedScenes
             .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,

@@ -11,7 +11,7 @@ public struct LyricsCleanOptions: Equatable, Hashable, Sendable {
 
     /// Strip producer/songwriter/copyright/watermark credit lines, platform notices, and intro `Title - Artist` lines.
     ///
-    /// Between lyric lines, vocal-part labels (such as `Chorus: ...` or Chinese `主唱：…`, `歌手甲：…`, `和声：…`)
+    /// Between lyric lines, vocal-part labels (such as `Chorus:...` or Chinese,, )
     /// are kept unless adjacent to other credits.
     public var stripCreditLines: Bool
     /// Keywords and notices to add to or leave out of `stripCreditLines` (default `.standard`).
@@ -21,7 +21,7 @@ public struct LyricsCleanOptions: Equatable, Hashable, Sendable {
     /// Optional external track artist hint combined with `document.metadata[LyricsMetadataKey.artist]`.
     public var trackArtistHint: String?
 
-    /// Detect instrumental placeholder lyrics (e.g. `"Instrumental"` or `"纯音乐，请欣赏"`) and set `report.isInstrumentalPlaceholder`.
+    /// Detect instrumental placeholder lyrics (e.g. `"Instrumental"` or ) and set `report.isInstrumentalPlaceholder`.
     public var detectInstrumentalPlaceholder: Bool
     /// When an instrumental placeholder is detected, clear `document.groups` (never throws).
     public var dropInstrumentalPlaceholder: Bool

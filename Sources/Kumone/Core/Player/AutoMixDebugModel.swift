@@ -283,7 +283,7 @@ struct AutoMixOverrides: Equatable, Codable {
     /// family a pair is even offered (rock → restraint, club → cut culture,
     /// default → blend). Off, an enabled score falls back to P1's raw rule —
     /// "any hard grid gets a cut" — which is exactly the combination the
-    /// listening owner called 莫名其妙: gestures without the layer that gives
+    /// listening owner called: gestures without the layer that gives
     /// them meaning. False here so the neutral struct still mirrors
     /// `Config.standard` (the invariant every override test pins); the
     /// listening machine gets it turned on by `restoredOverrides`'s fresh

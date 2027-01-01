@@ -294,7 +294,7 @@ import Testing
                 planned: crossfade(outPoint: 100, overlap: 12),
                 config: twoClockConfig(on: false))
             // Ends inside [100, 112] are 100, 105 and 110; the middle is 106,
-            // so 105 wins — the singer finishes 第二句 and hands over.
+            // so 105 wins — the singer finishes and hands over.
             #expect(abs(compiled.handover - 5) < 1e-6)
             #expect(abs(compiled.handoverAbsolute - 105) < 1e-6)
             #expect(compiled.source == "lyric")
@@ -460,7 +460,7 @@ import Testing
 
     // MARK: - Hold the line, then exchange
 
-    // 人声不做渐弱。The outgoing singer is at full level right up to the end of
+    // The outgoing singer is at full level right up to the end of
     // the line and then leaves inside one sub-beat window; the incoming one
     // waits, flat, and arrives in the same window. The tests below pin the
     // plateau, the window's length, and the fact that neither vocal lane has a
@@ -784,7 +784,7 @@ import Testing
 
     /// The same `.lrc` as `exchangeLandsOnTheLyricLineEndNearestTheMiddle`,
     /// which pins the single-clock answer at 5 s: with the two clocks the
-    /// singer instead carries four seconds past the floor swap to finish 第三句.
+    /// singer instead carries four seconds past the floor swap to finish.
     /// One sidecar, one knob, two different musical gestures.
     @Test func theSameLyricsGiveADifferentHandOverUnderTwoClocks() {
         let lrc = """

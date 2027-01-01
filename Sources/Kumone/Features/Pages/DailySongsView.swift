@@ -59,7 +59,7 @@ struct DailySongsView: View {
     }
 
     /// On a phone the banner art took a third of the screen before the first
-    /// song; the page keeps its date, title and 播放全部 without it.
+    /// song; the page keeps its date, title and without it.
     private var plainHeader: some View {
         HStack(alignment: .bottom, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {

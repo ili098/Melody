@@ -222,8 +222,6 @@ final class ShortcutManager: ObservableObject {
         }
     }
     
-    /// 设置快捷键，采用"先注册新快捷键，成功后再替换旧快捷键"策略。
-    /// 若系统注册失败，UserDefaults 不会被修改，原有快捷键保持不变。
     func setShortcut(_ shortcut: UserShortcut, for action: ShortcutAction, isGlobal: Bool) throws {
         guard shortcut != self.shortcut(for: action, isGlobal: isGlobal) else { return }
         var updated = bindings

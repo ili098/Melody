@@ -10,7 +10,7 @@ import Foundation
 /// singing: an incoming rap track entered 27.97 s in and singing every ~1.6 s
 /// had its first 8.4 s muted and was then released **mid-line**, and an
 /// in-point of 0.012 s with L at 16.9 s of a 28.9 s overlap threw away the
-/// first seventeen seconds of the new singer. 用户: "deck B 的人声接入太迟了".
+/// first seventeen seconds of the new singer.:.
 ///
 /// So the exchange is now a *pair* of instants — one line ending as the next
 /// begins — and, when no such pair exists, the incoming voice waits for its own

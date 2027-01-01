@@ -97,7 +97,7 @@ public struct VinylTurntableView: View {
                 let swipeThreshold: CGFloat = 45
 
                 if translation < -swipeThreshold || velocity < -100 {
-                    // Swipe Left -> Next Track (下一首)
+                    // Swipe Left -> Next Track
                     withAnimation(.easeOut(duration: 0.20)) {
                         dragOffset = -discSize * 1.25
                     }
@@ -110,7 +110,7 @@ public struct VinylTurntableView: View {
                         }
                     }
                 } else if translation > swipeThreshold || velocity > 100 {
-                    // Swipe Right -> Previous Track (上一首)
+                    // Swipe Right -> Previous Track
                     withAnimation(.easeOut(duration: 0.20)) {
                         dragOffset = discSize * 1.25
                     }

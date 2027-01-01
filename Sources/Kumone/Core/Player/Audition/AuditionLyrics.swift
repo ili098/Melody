@@ -27,7 +27,7 @@ extension Audition {
         ///
         /// Handles the two things real `.lrc` files do that a naive split does
         /// not: several timestamps on one line (a repeated chorus), and the
-        /// `[ar:...]` / `[00:00.00] 作词 : …` credits, which are dropped — they
+        /// `[ar:...]` / credits, which are dropped — they
         /// are not lyrics, and they bracket the file at both ends (an opening
         /// header, often a rolling credit list on real timestamps at the close),
         /// which is exactly where the AI bundle quotes from.
@@ -59,17 +59,16 @@ extension Audition {
             return minutes * 60 + seconds
         }
 
-        /// "作词 : X" / "厂牌 : Y" credit lines. An upstream `.lrc` opens
+        /// credit lines. An upstream `.lrc` opens
         /// with a block of these and often closes with a whole rolling credit
         /// list on real timestamps — which is exactly the window the bundle
         /// quotes, so they have to go.
         ///
         /// The test is structural rather than a keyword list, because the roles
-        /// are unbounded (经纪人, EP文案, OP/SP, 封面设计…): a short label, a
+        /// are unbounded: a short label, a
         /// colon, a name. Sung lines essentially never contain a colon, so the
         /// false-positive risk is a line of quoted dialogue — noise either way.
         /// Roles, for the credit lines whose label is too long for the length
-        /// test alone ("录音工程& MIDI制作：…").
         private static let creditRoles = [
             "作词", "作曲", "编曲", "制作", "混音", "母带", "录音", "和声", "主唱",
             "吉他", "贝斯", "鼓", "键盘", "弦乐", "监制", "出品", "发行", "宣传",

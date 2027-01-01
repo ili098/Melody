@@ -174,7 +174,7 @@ enum OfflineTransitionRenderer {
         /// pass; nil means the render split one deck, as every technique
         /// before envelopes did.
         var stemIncomingSeparatedSeconds: TimeInterval? = nil
-        /// Which decks were split ("出曲" / "入曲").
+        /// Which decks were split ( / ).
         var stemSeparatedSides: [String] = []
         /// Vocal energy in the separated window, relative to the mixture.
         /// Near zero means an instrumental outro — the technique ran and had

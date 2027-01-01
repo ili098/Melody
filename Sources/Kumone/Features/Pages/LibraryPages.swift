@@ -1,9 +1,8 @@
 import SwiftUI
 
-// MARK: - 最近播放
 
-/// 最近播放 lists songs by when they were last played, like the official
-/// client; the two ranking tabs are its 听歌排行, ordered by play count.
+/// lists songs by when they were last played, like the official
+/// client; the two ranking tabs are its, ordered by play count.
 struct RecentsView: View {
     private enum Mode: Hashable {
         case recent, week, allTime
@@ -35,7 +34,7 @@ struct RecentsView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    // Gives way on a narrow phone rather than pushing 播放全部 out.
+                    // Gives way on a narrow phone rather than pushing out.
                     .frame(maxWidth: 270)
 
                     Spacer(minLength: 12)
@@ -136,7 +135,6 @@ struct RecentsView: View {
     }
 }
 
-// MARK: - 音乐云盘
 
 struct CloudView: View {
     @StateObject private var model = CloudLibraryContent()

@@ -6,7 +6,6 @@ import MelismaKit
 import MelismaKitBenchCore
 import UniformTypeIdentifiers
 
-// MARK: - 命令行参数
 
 private struct Options {
     var decodeOnly: [String] = []
@@ -84,7 +83,6 @@ private func parseArgs() -> Options {
     return o
 }
 
-// MARK: - 主流程
 
 @MainActor private func run(_ o: Options) throws {
     if !o.decodeOnly.isEmpty {
@@ -100,7 +98,6 @@ private func parseArgs() -> Options {
         return
     }
 
-    // 输入文档：显式文件，或生成的真实规模文档（默认 120 行 word）。
     let ttml: Data
     var sourceLabel: String
     if let file = o.file {
@@ -139,7 +136,6 @@ private func parseArgs() -> Options {
         guard CGImageDestinationFinalize(dest) else { throw TTMLDecodingError.invalidXML("PNG export failed") }
     }
 
-    // 装载计时（decode / install / 首帧），独立于渲染循环。
     var load: Measure.LoadTiming?
     if o.loadTiming {
         load = try Measure.loadTiming(ttml: ttml, width: o.width, height: o.height)

@@ -1,6 +1,6 @@
 import Foundation
 
-// 意图层 — the P3 layer of docs/automix-score-predev.md (§2.4).
+// the P3 layer of docs/automix-score-predev.md (§2.4).
 //
 // The tier gate answers "how aggressive a hand-over can this pair *survive*"
 // (loudness, timbre, tempo, key, vocals). It never answers "what does this
@@ -157,7 +157,7 @@ struct MaterialProfile: Equatable, Sendable {
     /// mean, so the normalized shape is *concentrated* and this number is low.
     /// A wall of sound is close to flat before normalization, so what is left
     /// after it is unstructured and spread, and this number is **high**. Hence
-    /// "wall of sound ⇒ flat ⇒ high", which is the predev's `频谱墙` proxy.
+    /// "wall of sound ⇒ flat ⇒ high", which is the predev's proxy.
     var flatness: Double?
     /// Fraction of the edge window's seconds sitting at or above half the
     /// window's peak RMS. High = the material is loud all the time (a wall, or

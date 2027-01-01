@@ -4,7 +4,7 @@ import Combine
 #endif
 
 #if os(iOS)
-/// The iOS Settings sheet: its navigation stack, title and 完成 button around
+/// The iOS Settings sheet: its navigation stack, title and button around
 /// `SettingsView`. Present it from the app's root (`presentSettingsSheet`).
 ///
 /// Presented from inside the Library tab, the sheet was re-hosted whenever
@@ -214,11 +214,11 @@ struct SettingsView: View {
                     }
                 }
                 #if os(macOS)
-                // macOS only renders two now-playing layouts — 黑胶 and the
-                // regular page; the iOS 沉浸/简洁 options all fall back to the
+                // macOS only renders two now-playing layouts — and the
+                // regular page; the iOS / options all fall back to the
                 // regular page here, so offering four was misleading (#105).
-                // Map any non-vinyl value onto 经典模式 so a stored default (e.g.
-                // 沉浸模式) still shows a valid selection.
+                // Map any non-vinyl value onto so a stored default (e.g.
+                // ) still shows a valid selection.
                 Picker("播放页模式", selection: Binding(
                     get: { settings.nowPlayingMode == .vinyl ? .vinyl : .classic },
                     set: { settings.nowPlayingMode = $0 }

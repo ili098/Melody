@@ -18,7 +18,7 @@ public struct VinylRecordView: View {
         let spindleHoleDiameter = max(7, discDiameter * 0.032)
 
         return ZStack {
-            // MARK: 1. Outer Turntable Rubber Platter Underlay (转盘防滑垫底盘)
+            // MARK: 1. Outer Turntable Rubber Platter Underlay
             Circle()
                 .fill(
                     RadialGradient(
@@ -32,7 +32,7 @@ public struct VinylRecordView: View {
                 .shadow(color: .black.opacity(0.45), radius: max(16, discDiameter * 0.08), x: 0, y: discDiameter * 0.04)
                 .shadow(color: .black.opacity(0.25), radius: 4, x: 0, y: 2)
 
-            // MARK: 2. Heavy Glossy Vinyl Disc Body (黑胶本体与边缘倒角)
+            // MARK: 2. Heavy Glossy Vinyl Disc Body
             Circle()
                 .fill(
                     RadialGradient(
@@ -66,7 +66,7 @@ public struct VinylRecordView: View {
                         )
                 }
 
-            // MARK: 3. High-Frequency Vinyl Micro-Grooves & Radial Diffraction (径向微光与高密音轨)
+            // MARK: 3. High-Frequency Vinyl Micro-Grooves & Radial Diffraction
             Circle()
                 .fill(
                     AngularGradient(
@@ -89,7 +89,7 @@ public struct VinylRecordView: View {
                 .frame(width: discDiameter - 4, height: discDiameter - 4)
                 .opacity(0.9)
 
-            // 18 Dense Concentric Audio Grooves (细腻刻纹)
+            // 18 Dense Concentric Audio Grooves
             ForEach(0..<18, id: \.self) { i in
                 let factor = 0.68 + (Double(i) / 17.0) * 0.29
                 let isMajorTrack = (i % 4 == 0)
@@ -109,12 +109,12 @@ public struct VinylRecordView: View {
                     .frame(width: discDiameter * factor, height: discDiameter * factor)
             }
 
-            // Lead-in Outer Groove (外圈入轨引导槽)
+            // Lead-in Outer Groove
             Circle()
                 .stroke(Color.white.opacity(0.18), lineWidth: 0.9)
                 .frame(width: discDiameter * 0.98, height: discDiameter * 0.98)
 
-            // Run-out Inner Groove (内圈死区/导光槽)
+            // Run-out Inner Groove
             Circle()
                 .stroke(
                     LinearGradient(
@@ -126,7 +126,7 @@ public struct VinylRecordView: View {
                 )
                 .frame(width: discDiameter * 0.665, height: discDiameter * 0.665)
 
-            // MARK: 4. Dual-Lobe Specular Sheen Sweep (逼真的双扇形镜面扫光)
+            // MARK: 4. Dual-Lobe Specular Sheen Sweep
             Circle()
                 .fill(
                     AngularGradient(
@@ -156,7 +156,7 @@ public struct VinylRecordView: View {
                 .blendMode(.screen)
                 .allowsHitTesting(false)
 
-            // MARK: 5. Center Label & Album Artwork (精美唱片中心纸标与主轴孔)
+            // MARK: 5. Center Label & Album Artwork
             ZStack {
                 // Label outer bevel frame
                 Circle()
@@ -197,7 +197,7 @@ public struct VinylRecordView: View {
                         .strokeBorder(Color.black.opacity(0.45), lineWidth: 1.5)
                 }
 
-                // Inner label fine gold-embossed ring (复古装饰金线)
+                // Inner label fine gold-embossed ring
                 Circle()
                     .stroke(
                         LinearGradient(
@@ -209,7 +209,7 @@ public struct VinylRecordView: View {
                     )
                     .frame(width: labelDiameter * 0.86, height: labelDiameter * 0.86)
 
-                // Central Chrome Spindle Grommet (金属主轴孔环)
+                // Central Chrome Spindle Grommet
                 Circle()
                     .fill(
                         LinearGradient(

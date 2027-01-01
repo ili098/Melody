@@ -94,7 +94,7 @@ import Foundation
     @Test func theTierDominatesEveryContinuityTerm() {
         // The crossfade candidate is perfect on every continuous term; the
         // beat-matched one is as bad as it can be on all four. The tier must
-        // still win — this is predev §2.3's "tier 是主项" as an assertion.
+        // still win — this is predev §2.3's as an assertion.
         let a = makeAnalysis(bpm: 120, keyPitchClass: 0, keyConfidence: 0.9,
                              melProfile: [1, 0, 0, 0], energy: 0.6)
         let twin = makeAnalysis(bpm: 120, keyPitchClass: 0, keyConfidence: 0.9,

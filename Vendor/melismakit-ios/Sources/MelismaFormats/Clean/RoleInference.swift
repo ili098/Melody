@@ -22,7 +22,7 @@ internal enum RoleInference {
 
     // MARK: - Multi-Speaker Duet Prefix Inference
 
-    /// Detects multi-speaker prefixes (e.g. `男：/女：/合：`, `Jay：/aMEI：`) and maps speakers to `v1`/`v2`.
+    /// Detects multi-speaker prefixes (e.g., `Jay/aMEI`) and maps speakers to `v1`/`v2`.
     /// Requires at least 2 distinct valid non-credit speaker labels across the document.
     internal static func applySpeakerDuet(
         to groups: [LyricGroup]

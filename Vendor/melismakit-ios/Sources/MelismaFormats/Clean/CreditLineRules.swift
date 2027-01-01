@@ -112,7 +112,7 @@ internal enum CreditLineRules {
         "don't", "can't", "won't", "didn't", "never", "because",
     ]
 
-    /// Fields that also label who sings a line (`主唱：…`, `歌手甲：…`). Between lyric lines they are credits
+    /// Fields that also label who sings a line (, ). Between lyric lines they are credits
     /// only next to other credits.
     private static let vocalPartFields: Set<String> = Set([
         "主唱", "歌手", "演唱", "演唱者", "人声", "和声", "合声", "和音", "伴唱", "合音", "童声", "合唱团",
@@ -205,7 +205,7 @@ internal enum CreditLineRules {
     }
 
     /// Built-in fields named by a label, without those that are only part of a longer match:
-    /// `和声编写` names itself, not `和声`.
+    /// names itself, not.
     private static func fields(inCompactLabel label: String) -> [String] {
         if compactSingleCharFields.contains(label) || compactExactFields.contains(label) { return [label] }
         let matches = compactFieldsMultiChar.filter(label.contains)
@@ -232,7 +232,7 @@ internal enum CreditLineRules {
             || rules.noticePatterns.contains { $0.matches(text) }
     }
 
-    /// Lines that are credits only in the right place: vocal-part labels and a bare `仅供参考`.
+    /// Lines that are credits only in the right place: vocal-part labels and a bare.
     private static func isPositionDependent(_ text: String, rules: CompiledRules) -> Bool {
         let compact = compactInfoText(text)
         guard !isCustomCreditOrNotice(text, compact: compact, rules: rules) else { return false }

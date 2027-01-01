@@ -16,7 +16,7 @@ import Foundation
 // the player picks on.
 
 /// How good a hand-over the planner was able to build for a pair — the score's
-/// **dominant** term (predev §2.3: "tier 是主项").
+/// **dominant** term (predev §2.3: ).
 ///
 /// Ordered worst to best, and deliberately coarse: the continuous terms below
 /// only ever sort *within* one of these, so a stylistically similar pair that
@@ -106,7 +106,7 @@ struct QueueOrderConfig: Sendable, Equatable {
     var energyWeight: Double = 1.0
 
     /// Added to a candidate's score per round it has lost (predev §2.3:
-    /// "每落选一轮 +ε,保证不饿死"). Unbounded by design: keep losing and
+    /// ). Unbounded by design: keep losing and
     /// eventually you outrank a whole tier, which is what makes "every track
     /// gets played" a property of the arithmetic rather than a hope.
     var agingEpsilon: Double = 0.35

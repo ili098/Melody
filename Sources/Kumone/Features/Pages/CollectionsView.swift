@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 我的收藏 — liked albums and followed artists.
+/// liked albums and followed artists.
 struct CollectionsView: View {
     private enum Tab: String, CaseIterable, Identifiable {
         case albums = "专辑"

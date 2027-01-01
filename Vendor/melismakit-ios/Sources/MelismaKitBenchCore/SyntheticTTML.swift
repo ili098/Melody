@@ -1,30 +1,19 @@
 import Foundation
 
-/// 确定性合成 TTML 生成器。
 ///
-/// 本模块供 `MelismaKitBench` 与 `MelismaKitProbe` 共用，保证两个工具的测量口径
-/// 完全一致。所有生成内容都是**确定性**的：没有时间戳、没有随机数，同一输入永远
-/// 产出字节一致的结果 —— 这是 `Fixtures/SHA256SUMS.txt` 清单可复现的前提。
+/// `Fixtures/SHA256SUMS.txt`
 ///
-/// 歌词文本全部为原创合成占位内容，用于确定性测试与性能基准
-/// （不引入任何受著作权保护的第三方歌词）。
 public enum SyntheticTTML {
 
-    // MARK: - 规模测量文档
 
-    /// 规模测量文档的类型。
     public enum ScaleMode: String, CaseIterable, Codable {
-        /// 普通歌曲，逐词定时
         case word = "word"
-        /// 逐行定时
         case line = "line"
-        /// 日语 + Ruby 注音
         case ruby = "ruby"
-        /// 超长单词压力路径
         case longWord = "longWord"
     }
 
-    /// 生成 N 行的规模测量文档（确定性，media-absolute profile）。
+    /// N media-absolute profile
     public static func scaled(lines: Int, mode: ScaleMode) -> String {
         precondition(lines >= 1, "规模文档至少需要 1 行")
         switch mode {
@@ -35,9 +24,8 @@ public enum SyntheticTTML {
         }
     }
 
-    // MARK: - 可复现语料库（写入 Fixtures/）
+    // MARK: - Fixtures
 
-    /// 可复现语料库中的文档。
     public enum CorpusFile: String, CaseIterable, Sendable {
         case wordTimed = "word-timed.ttml"
         case lineTimed = "line-timed.ttml"
@@ -51,11 +39,9 @@ public enum SyntheticTTML {
         case cjkEmojiRTLCombining = "cjk-emoji-rtl-combining.ttml"
         case multilingual = "multilingual.ttml"
 
-        /// 磁盘文件名（与 `rawValue` 相同）。
         public var fileName: String { rawValue }
     }
 
-    /// 生成指定语料文档（确定性）。
     public static func corpus(_ file: CorpusFile) -> String {
         switch file {
         case .wordTimed: return wordCorpus
@@ -72,9 +58,7 @@ public enum SyntheticTTML {
         }
     }
 
-    // MARK: - 内容素材（全部为原创文本）
 
-    /// 原创英文歌词素材（16 行），用于 word/line 模式与语料库。
     private static let englishLines: [String] = [
         "City lights are fading in the quiet rain",
         "Every window keeps a story of its own",
@@ -94,7 +78,6 @@ public enum SyntheticTTML {
         "Home is anywhere the heart can rest",
     ]
 
-    /// 原创中文翻译素材（与 `englishLines` 一一对应）。
     private static let chineseTranslations: [String] = [
         "城市灯火在细雨中渐渐熄灭",
         "每扇窗都藏着自己的故事",
@@ -114,7 +97,6 @@ public enum SyntheticTTML {
         "心能安放之处便是家",
     ]
 
-    /// 原创日语歌词素材（带 Ruby 读音）：每行是一组 (基底, 读音?)。
     private static let japaneseLines: [[(String, String?)]] = [
         [("夜明け", "よあけ"), ("の", nil), ("光", "ひかり")],
         [("遠い", "とおい"), ("風", "かぜ"), ("の", nil), ("音", "おと")],
@@ -126,7 +108,6 @@ public enum SyntheticTTML {
         [("星", "ほし"), ("が", nil), ("降る", "ふる"), ("夜", "よる")],
     ]
 
-    /// 原创罗马音素材（与 `japaneseLines` 一一对应）。
     private static let romanizations: [String] = [
         "yoake no hikari",
         "tooi kaze no oto",
@@ -138,7 +119,6 @@ public enum SyntheticTTML {
         "hoshi ga furu yoru",
     ]
 
-    /// 长词压力素材：无空格的超长单词，用于压测字形整形与遮罩。
     private static let longWords: [String] = [
         "electroencephalographically",
         "pneumonoultramicroscopicsilicovolcanoconiosis",
@@ -150,9 +130,7 @@ public enum SyntheticTTML {
         "incomprehensibilityinterconnections",
     ]
 
-    // MARK: - 规模文档生成
 
-    /// 逐词定时：每行 4.0s，行内按词数均分词时间段。
     private static func wordScaled(_ lines: Int) -> String {
         var rows: [String] = []
         for i in 0..<lines {
@@ -171,7 +149,6 @@ public enum SyntheticTTML {
         return document(title: "Synthetic Word-Timed", lang: "en", dur: totalDuration(lines), body: rows.joined(separator: "\n"))
     }
 
-    /// 逐行定时：p 内直接放整行文本，无时间化 span。
     private static func lineScaled(_ lines: Int) -> String {
         var rows: [String] = []
         for i in 0..<lines {
@@ -180,7 +157,6 @@ public enum SyntheticTTML {
         return document(title: "Synthetic Line-Timed", lang: "en", dur: totalDuration(lines), body: rows.joined(separator: "\n"))
     }
 
-    /// 日语 + Ruby 注音。
     private static func rubyScaled(_ lines: Int) -> String {
         var rows: [String] = []
         for i in 0..<lines {
@@ -208,8 +184,6 @@ public enum SyntheticTTML {
         return document(title: "Synthetic Ruby", lang: "ja", dur: totalDuration(lines), body: rows.joined(separator: "\n"))
     }
 
-    /// 长词压力：每行一个超长单词，长到在一行内多次回绕，
-    /// 压测字形整形与遮罩的极端路径。
     private static func longWordScaled(_ lines: Int) -> String {
         var rows: [String] = []
         for i in 0..<lines {
@@ -221,14 +195,12 @@ public enum SyntheticTTML {
         return document(title: "Synthetic Long-Word Stress", lang: "en", dur: totalDuration(lines), body: rows.joined(separator: "\n"))
     }
 
-    /// 把单词重复拼接直到达到目标字符数（确定性；仅用于压力测量文档）。
     private static func elongatedWord(_ base: String, target: Int) -> String {
         var result = ""
         while result.count < target { result += base }
         return result
     }
 
-    /// 生成一行 `<p>`：行 i 起点 = i*4s，持续 3.6s；`body` 闭包产出 p 内部内容。
     private static func timedRow(index i: Int, body: (String) -> String) -> String {
         let start = baseStart(i)
         let end = start + 3.6
@@ -239,7 +211,6 @@ public enum SyntheticTTML {
     private static func baseStart(_ i: Int) -> Double { Double(i) * 4.0 }
     private static func totalDuration(_ lines: Int) -> Double { Double(lines) * 4.0 - 0.4 }
 
-    // MARK: - 语料库文档（小型、可读、单一特性）
 
     private static var wordCorpus: String {
         song(
@@ -380,7 +351,6 @@ public enum SyntheticTTML {
     }
 
     private static var interludeCorpus: String {
-        // 第 4 行（index 3）结束后留出 5.6s 空白 → 触发间奏点（阈值 ≥ 4s）。
         var rows: [String] = []
         let timings: [(Double, Double)] = [
             (0, 3.6), (4, 7.6), (8, 11.6), (12, 15.6),
@@ -414,7 +384,6 @@ public enum SyntheticTTML {
     }
 
     private static var cjkEmojiRTLCombiningCorpus: String {
-        // 每一行混合一类特殊字符：CJK、emoji、RTL（阿拉伯语）、组合字符、ZWJ 家庭 emoji。
         func row(_ i: Int, _ text: String) -> String {
             let begin = Double(i) * 4.0
             let end = begin + 3.6
@@ -534,9 +503,7 @@ public enum SyntheticTTML {
         return document(title: "Synthetic Multilingual Word-Timed", lang: "und", dur: 30.2, body: rows.joined(separator: "\n"))
     }
 
-    // MARK: - 通用骨架
 
-    /// 用一组行的内容组装完整 TTML 文档。
     private static func song(title: String, lang: String, lines: [String], row: (Int, Double, Double, String) -> String) -> String {
         var rows: [String] = []
         for (i, text) in lines.enumerated() {
@@ -569,7 +536,6 @@ public enum SyntheticTTML {
         """
     }
 
-    /// 固定 4 位小数并去除尾零，输出稳定的最短时间字符串（如 `3.6`、`3`）。
     private static func fmt(_ x: Double) -> String {
         var s = String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), x)
         while s.hasSuffix("0") { s.removeLast() }

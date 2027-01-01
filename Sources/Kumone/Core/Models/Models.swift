@@ -82,7 +82,7 @@ struct PlaylistSummary: Codable, Hashable, Identifiable {
         subscribed = (try? c.decode(Bool.self, forKey: .subscribed)) ?? false
     }
 
-    /// The auto-created "我喜欢的音乐" playlist.
+    /// The auto-created playlist.
     var isLikedSongsList: Bool { specialType == 5 }
 
     func encode(to encoder: Encoder) throws {
@@ -451,7 +451,7 @@ struct PlayRecordItem: Decodable, Hashable {
     }
 }
 
-/// One entry of the account's 最近播放 list (`/play-record/song/list`), which
+/// One entry of the account's list (`/play-record/song/list`), which
 /// the service orders by when each song was last played, newest first.
 struct RecentPlay: Decodable, Hashable {
     let song: Track

@@ -3,22 +3,18 @@ import AppKit
 import Foundation
 import MelismaKit
 
-/// Bench 与 Probe 共用的测量统计。
 ///
-/// 本模块与 `MelismaKitProbe` 保持**完全相同的口径**（nearest-rank 百分位、丢首帧、
-/// 120fps 渲染），确保 Bench 与 Probe 的数字可以直接互相印证。
+/// `MelismaKitProbe` ****nearest-rank
+/// 120fps Bench Probe
 public enum Measure {
 
-    /// 帧耗时分布统计（单位：毫秒）。
     public struct FrameStats: Codable, Sendable {
         public var count: Int
         public var p50: Double
         public var p95: Double
         public var p99: Double
         public var max: Double
-        /// > 8.33ms（120Hz 帧预算）的帧数
         public var over8ms: Int
-        /// > 16.67ms（60Hz 帧预算）的帧数
         public var over16ms: Int
 
         public init(values: [Double]) {
@@ -37,18 +33,13 @@ public enum Measure {
         }
     }
 
-    /// 装载计时：decode / install（布局+首帧）/ 稳态首帧 分离。
     public struct LoadTiming: Codable, Sendable {
         public var decodeMS: Double
-        /// 含首次布局与 install 内首帧
         public var installMS: Double
-        /// install 后补的一帧稳态渲染
         public var firstRenderMS: Double
-        /// decode + install 总耗时
         public var totalMS: Double
     }
 
-    /// 装载计时：全新视图上先 decode，再 install，再补一帧稳态渲染。
     @MainActor
     public static func loadTiming(ttml: Data, width: Double, height: Double) throws -> LoadTiming {
         _ = NSApplication.shared
@@ -69,8 +60,6 @@ public enum Measure {
         )
     }
 
-    /// 帧耗时测量：以 120fps 渲染 `seconds` 秒的播放，返回全部帧与分布统计。
-    /// 统计基于 `dropFirst()`（首帧包含装载布局，不参与稳态分布，与 Probe 口径一致）。
     @MainActor
     public static func frameTiming(
         ttml: Data,

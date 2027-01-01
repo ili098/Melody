@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 
-/// The 音乐云盘 list. The service pages uploads, so `load` keeps fetching until
+/// The list. The service pages uploads, so `load` keeps fetching until
 /// it reports no more: play-all and in-list search then cover every song, not
 /// only the first page.
 @MainActor

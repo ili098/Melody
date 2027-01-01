@@ -6,7 +6,7 @@ import CryptoKit
 //
 // Until now the two checkpoints arrived by shell script — one of them needing a
 // Python torch install to convert a PyTorch pickle — which is a fine story for
-// a developer and no story at all for a user who just turned on 增强过渡. So
+// a developer and no story at all for a user who just turned on. So
 // both files, already converted, live as assets of one GitHub release, and this
 // is the thing that fetches, verifies and installs them.
 //
@@ -72,7 +72,7 @@ enum StemModelState: Equatable, Sendable {
     /// 0...1, best-effort: the delegate coalesces byte-count callbacks.
     case downloading(progress: Double)
     /// Hashing 264 MB takes a moment and the UI should say so rather than
-    /// look frozen between "100%" and "已安装".
+    /// look frozen between "100%" and.
     case verifying
     case installed
     case failed(String)
@@ -154,7 +154,7 @@ public final class StemModelDownloader: ObservableObject {
     /// The two-stem model is on disk — i.e. stem transitions can run at all.
     var vocalsInstalled: Bool { state(for: .vocals).isInstalled }
 
-    /// Any checkpoint at all. What the 增强过渡 toggle should gate on: the
+    /// Any checkpoint at all. What the toggle should gate on: the
     /// four-stem model is a bonus, not a requirement.
     var anyInstalled: Bool { specs.contains { state(for: $0).isInstalled } }
 

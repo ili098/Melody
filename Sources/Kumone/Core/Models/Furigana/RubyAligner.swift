@@ -15,10 +15,10 @@ struct RubySegment: Hashable {
 /// the kanji it belongs to.
 ///
 /// A morphological analyser hands back one reading for the whole word, so
-/// 繋ぎ止め/つなぎとめ would put the entire reading over 繋ぎ止 and leave a gap.
+/// ぎめ/つなぎとめ would put the entire reading over ぎ and leave a gap.
 /// Here the kana inside the surface are used as anchors: each kana run is
 /// located in the reading, and whatever precedes it belongs to the kanji run
-/// before it. That yields 繋(つな)ぎ止(と)め.
+/// before it. That yields (つな)ぎ(と)め.
 enum RubyAligner {
     static func align(surface: String, reading: String) -> [RubySegment] {
         guard Kana.containsKanji(surface) else { return [RubySegment(surface)] }

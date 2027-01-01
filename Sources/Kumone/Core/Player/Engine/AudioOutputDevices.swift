@@ -34,7 +34,7 @@ import Foundation
 /// "External Headphones" and "Mac mini Speakers" (both `bltn`) — no `airp`
 /// device, because no AirPlay receiver had been selected. So this menu is
 /// honest about the platform: it lists what CoreAudio publishes, labels
-/// AirPlay endpoints when they are there, and always offers "系统默认",
+/// AirPlay endpoints when they are there, and always offers
 /// which follows whatever the system route is — including an AirPlay route
 /// chosen from Control Centre.
 enum AudioOutputDevices {
@@ -227,7 +227,7 @@ enum AudioOutputDevices {
         return devices.first { $0.id == defaultID }
     }
 
-    /// Name of the device "系统默认" currently resolves to, if it is one the
+    /// Name of the device currently resolves to, if it is one the
     /// picker knows.
     static func systemDefaultName(
         defaultID: AudioDeviceID?, devices: [AudioOutputDevice]

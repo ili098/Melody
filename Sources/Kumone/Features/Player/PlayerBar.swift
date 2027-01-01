@@ -361,7 +361,7 @@ struct LikeButton: View {
 
 // MARK: - Add to playlist button
 
-/// The bar's counterpart to the row menu's 收藏到歌单…: same sheet, same
+/// The bar's counterpart to the row menu's: same sheet, same
 /// result, one click away from whatever is playing.
 ///
 /// Self-contained like `LikeButton`: it keeps the song it was tapped for, so

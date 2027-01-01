@@ -4,7 +4,6 @@ import Foundation
 import MelismaKit
 import MelismaKitBenchCore
 
-// MARK: - 命令行参数
 
 private struct Options {
     enum Action { case bench, gpu, present, emitFixtures, verifyFixtures, help }
@@ -91,7 +90,6 @@ private func parseArgs() -> Options {
     return o
 }
 
-// MARK: - 语料库生成与校验
 
 private func emitFixtures(_ dir: String) throws {
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -138,7 +136,6 @@ private func verifyFixtures(_ dir: String) -> Bool {
     return ok
 }
 
-// MARK: - 测量主流程
 
 @MainActor private func runBench(_ o: Options) throws {
     let ttml = Data(SyntheticTTML.scaled(lines: o.scale, mode: o.mode).utf8)
@@ -157,7 +154,7 @@ private func verifyFixtures(_ dir: String) -> Bool {
         cacheBytes = result.frames.last?.glyphCacheBytes ?? 0
     }
 
-    // 人类可读表格（--json 时走 stderr，保证 stdout 只有 JSON 一行，供 CI 解析）
+    // json stderr stdout JSON CI
     let table = """
     == 测量: \(o.scale) 行 / mode=\(o.mode.rawValue) / 视口 \(Int(o.width))×\(Int(o.height)) / \(o.seconds)s @120fps ==
     """ + (load.map {
@@ -171,7 +168,6 @@ private func verifyFixtures(_ dir: String) -> Bool {
         FileHandle.standardOutput.write(Data(table.utf8))
     }
 
-    // 机器可读 JSON（CI 阈值护栏用）
     if o.json {
         var dict: [String: Any] = [
             "tool": "MelismaKitBench",
@@ -205,7 +201,6 @@ private func verifyFixtures(_ dir: String) -> Bool {
     }
 }
 
-// MARK: - 入口
 
 @MainActor private func main() -> Int32 {
     do {

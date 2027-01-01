@@ -1468,7 +1468,7 @@ private func usesVisualWordTiming(_ line: LyricLine, mode: LyricsTimingMode) -> 
                 #if os(macOS)
                 let pillFrame = groupBounds.insetBy(dx: 8, dy: 1)
                 #elseif os(iOS)
-                // Kumone: 点击高亮的方框左右各多留 12pt（原来只比文字内边距多 16pt）。
+                // Kumone: 12pt 16pt
                 let pillX = max(2.0, pad - 28.0)
                 let pillFrame = CGRect(
                     x: pillX,

@@ -12,7 +12,7 @@ final class HomeViewModel: ObservableObject {
 
     /// The personalized radar family — global playlist IDs whose content is
     static let radarPlaylistIDs = [
-        3_136_952_023, // 私人雷达
+        3_136_952_023,
         8_402_996_200,
         5_320_167_908,
         5_327_906_368,
@@ -130,7 +130,7 @@ final class HomeViewModel: ObservableObject {
 
         let items = Self.radarPlaylistIDs.compactMap { id -> RadarPlaylist? in
             guard let brief = briefs[id] else { return nil }
-            // Names arrive as "今天从《…》听起|私人雷达" — split into title/subtitle.
+            // Names arrive as — split into title/subtitle.
             let parts = (brief.name ?? "").components(separatedBy: "|")
             let title = parts.count > 1 ? parts.last! : (brief.name ?? String(localized: "雷达歌单"))
             let subtitle = parts.count > 1 ? parts.dropLast().joined(separator: "|") : nil
@@ -211,7 +211,7 @@ struct HomeView: View {
     private var loadedBody: some View {
         LazyVStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
             // Anonymous users go straight to recommended playlists;
-            // the login entry lives in the sidebar / 我的 tab only.
+            // the login entry lives in the sidebar / tab only.
             if account.isLoggedIn {
                 featureCards
                     .padding(.top, 8)

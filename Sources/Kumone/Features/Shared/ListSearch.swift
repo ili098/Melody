@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// "找到 N 首匹配歌曲" above an in-list search's results, and the empty state
+/// above an in-list search's results, and the empty state
 /// once a finished list has no match. Shared by the playlist and cloud pages.
 struct SongSearchSummary: View {
     let count: Int
     /// Loading has finished without error, so no match means none.
     let isSettled: Bool
     var emptySubtitle: LocalizedStringKey = "试试其他歌名、歌手或专辑"
-    /// Shown as 清空搜索 when the search field itself is out of sight.
+    /// Shown as when the search field itself is out of sight.
     var onClear: (() -> Void)?
     var horizontalPadding: CGFloat
 
@@ -31,7 +31,7 @@ struct SongSearchSummary: View {
 }
 
 #if os(iOS)
-/// The revealed search row of a song list: the search bar and 取消.
+/// The revealed search row of a song list: the search bar and.
 struct ListSearchBar: View {
     @Binding var text: String
     @Binding var isFocused: Bool

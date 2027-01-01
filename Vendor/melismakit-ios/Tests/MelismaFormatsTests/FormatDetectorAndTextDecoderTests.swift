@@ -26,11 +26,10 @@ final class FormatDetectorAndTextDecoderTests: XCTestCase {
     }
 
     func testDecodesLegacyCJKCodePages() {
-        // GB18030: "你好" = C4 E3 BA C3
         let gb18030 = Data("[00:01.00]".utf8) + Data([0xC4, 0xE3, 0xBA, 0xC3]) + Data("\r\n".utf8)
         XCTAssertEqual(LyricsTextDecoder.decode(gb18030), "[00:01.00]你好\n")
 
-        // Big5: "繁體" = B3 63 C5 E9 (not valid UTF-8, wait: check bytes valid only in Big5 or encode via CFString)
+        // Big5: = B3 63 C5 E9 (not valid UTF-8, wait: check bytes valid only in Big5 or encode via CFString)
         let big5Enc = String.Encoding(
             rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.big5.rawValue))
         )

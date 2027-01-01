@@ -79,7 +79,7 @@ public struct LyricsSkippedSideTrack: Equatable, Hashable, Sendable {
 public enum LyricsContent: Equatable, Hashable, Sendable {
     /// Lyrics to show; the document has at least one group.
     case lyrics(LyricsDocument)
-    /// The source only says that the track is instrumental (e.g. `"Instrumental"` or `"纯音乐，请欣赏"`).
+    /// The source only says that the track is instrumental (e.g. `"Instrumental"` or ).
     case instrumentalPlaceholder
     /// Nothing is left after cleaning.
     case empty

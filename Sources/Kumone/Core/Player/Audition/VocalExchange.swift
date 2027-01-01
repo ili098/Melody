@@ -90,10 +90,10 @@ extension Audition {
 
     /// The two named ways a vocal hand-over can sit against the floor swap.
     public enum Gesture: String, Sendable, Equatable, Codable {
-        /// 人声唱完才走: L > S. The outgoing voice rides past the floor swap on
+        /// L > S. The outgoing voice rides past the floor swap on
         /// the incoming deck's bed and retires when its line ends.
         case carryover = "vocalCarryover"
-        /// 人声先行: L ≤ S. The outgoing voice retires first and the floor swap
+        /// L ≤ S. The outgoing voice retires first and the floor swap
         /// then lands on a bar nobody is singing over.
         case yield = "vocalYield"
 
@@ -119,7 +119,7 @@ extension Audition {
         ///
         /// −3 dB rather than the −9 the first draft used, and −8 rather than
         /// −30 at the hand-over, because of what the corpus said. Measured on
-        /// 恋愛サーキュレーション → 春を告げる at a 16 s overlap, the −9/−30
+        /// サーキュレーション → をげる at a 16 s overlap, the −9/−30
         /// shape put an 11 dB crater in the middle of the hand-over (against
         /// 3 dB for the plain crossfade of the same seam): the outgoing deck is
         /// already being faded, so −30 dB of bed on top of that is silence, and
@@ -165,7 +165,7 @@ extension Audition {
 
         // MARK: The hand-over window
         //
-        // **人声不做渐弱.** The outgoing singer holds full audible level right
+        // **.** The outgoing singer holds full audible level right
         // up to the end of the line and then leaves inside one short window,
         // rather than receding through the overlap. Everything gradual in this
         // template is a *bed*; the two vocal lanes are a plateau and an
@@ -244,8 +244,8 @@ extension Audition {
         /// whose L sits anywhere near the 0.85 share ceiling had the singer
         /// riding the fader down for the last several seconds of the phrase:
         /// measured on the field geometry (20 s overlap, S = 10 s, L = 16 s)
-        /// the carried voice was 4.2 dB down by the last syllable, and 用户
-        /// heard exactly that. **人声唱完之前不做任何衰减** is the rule, and a
+        /// the carried voice was 4.2 dB down by the last syllable, and
+        /// heard exactly that. **** is the rule, and a
         /// ceiling that clips `1/fader` cannot keep it.
         ///
         /// So the ceiling is now past any fader a hand-over can reach — the
@@ -510,7 +510,7 @@ extension Audition {
         /// `0 ≤ Li − Lo ≤ tolerance`, the new singer's line starting as the old
         /// one's ends. Among the pairs that qualify the **earliest** Lo wins,
         /// which is the shortest stretch with deck B's voice muted — the exact
-        /// complaint the field seams produced ("deck B 的人声接入太迟了").
+        /// complaint the field seams produced.
         ///
         /// Nil when no pair exists, and then `compile` falls back to today's
         /// single-clock pick with the incoming release walked to its own next

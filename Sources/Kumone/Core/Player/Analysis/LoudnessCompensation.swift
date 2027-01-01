@@ -66,7 +66,6 @@ enum LoudnessCompensation {
         ///   | Kendrick "LOVE." (0 dBFS-peak) | +6.41 dB |
         ///   | Kelela "Happy Ending" | +6.17 dB |
         ///   | KnowKnow "Uh" | +5.25 dB |
-        ///   | 刘珂矣 "半壶纱" | +4.69 dB |
         ///
         /// Two findings shape how it is used. First, it does **not** scale with
         /// the bend: a 0.65 % rate change already costs the full overshoot, and

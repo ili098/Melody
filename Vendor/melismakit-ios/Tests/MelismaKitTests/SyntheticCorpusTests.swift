@@ -2,18 +2,14 @@ import XCTest
 import MelismaKit
 import MelismaKitBenchCore
 
-/// 可复现语料库的生成器驱动完整性测试。
 ///
-/// `Fixtures/` 下的语料文件由 `MelismaKitBenchCore.SyntheticTTML` 确定性生成
-/// （字节一致，SHA256 清单可复核）。本测试直接驱动生成器，校验每个语料文档
-/// 都能被解码器正确读取并具备预期结构 —— 生成器与解码器任一方的漂移都会在此红。
+/// `Fixtures/MelismaKitBenchCore.SyntheticTTML`
 final class SyntheticCorpusTests: XCTestCase {
 
     private func decode(_ file: SyntheticTTML.CorpusFile) throws -> LyricsDocument {
         try TTMLDecoder().decode(Data(SyntheticTTML.corpus(file).utf8))
     }
 
-    // MARK: - 确定性
 
     func testGeneratorIsDeterministic() {
         for file in SyntheticTTML.CorpusFile.allCases {
@@ -28,7 +24,6 @@ final class SyntheticCorpusTests: XCTestCase {
         }
     }
 
-    // MARK: - 全部语料可解码
 
     func testAllCorpusFilesDecode() throws {
         for file in SyntheticTTML.CorpusFile.allCases {
@@ -41,7 +36,6 @@ final class SyntheticCorpusTests: XCTestCase {
         }
     }
 
-    // MARK: - 各语料的特性断言
 
     func testWordTimedCorpus() throws {
         let doc = try decode(.wordTimed)
@@ -86,7 +80,6 @@ final class SyntheticCorpusTests: XCTestCase {
         let doc = try decode(.background)
         let backgrounds = doc.groups.compactMap(\.background).filter { !$0.words.isEmpty }
         XCTAssertFalse(backgrounds.isEmpty)
-        // 括号剥离：首词不以（( 开头，末词不以 ）) 结尾。
         for bg in backgrounds {
             XCTAssertFalse(bg.words[0].text.hasPrefix("("))
             XCTAssertFalse(bg.words[bg.words.count - 1].text.hasSuffix(")"))
@@ -100,7 +93,6 @@ final class SyntheticCorpusTests: XCTestCase {
             let gap = doc.groups[i].main.range.start - (doc.groups[i - 1].main.range.end ?? doc.groups[i - 1].main.range.start)
             maxGap = max(maxGap, gap)
         }
-        // 语料特意在第 4 行后留出 5.6s 空白（间奏阈值 ≥ 4s）。
         XCTAssertGreaterThanOrEqual(maxGap, 4.0)
     }
 
@@ -118,7 +110,7 @@ final class SyntheticCorpusTests: XCTestCase {
         XCTAssertTrue(text.contains("🌃"))
         XCTAssertTrue(text.contains("أنوار"))
         XCTAssertTrue(text.contains("cafe\u{301}"))
-        // ZWJ 家庭 emoji 是一个 grapheme cluster，必须整串匹配。
+        // ZWJ emoji grapheme cluster
         XCTAssertTrue(text.contains("👩\u{200D}👩\u{200D}👧\u{200D}👦"))
     }
 

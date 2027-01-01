@@ -114,7 +114,7 @@ public enum NowPlayingMode: String, CaseIterable, Identifiable {
 
 /// Layout used by the full-width now-playing page — iPhone landscape and
 /// iPad — where `NowPlayingMode`'s compact layouts no longer apply. Kept
-/// separate so a phone in portrait can stay on 黑胶 while landscape opens on
+/// separate so a phone in portrait can stay on while landscape opens on
 /// a lyrics-first page.
 public enum LandscapeNowPlayingStyle: String, CaseIterable, Identifiable {
     /// Artwork and transport on the left, lyrics on the right (the original

@@ -2,7 +2,7 @@ import Testing
 @testable import KumoneCore
 import Foundation
 
-// 转场即乐谱 P4: the three gestures the library was missing, and the template
+// P4: the three gestures the library was missing, and the template
 // layer that decides which one a pair is offered.
 //
 // The fixtures are `TransitionScoreTests`': the same mathematically exact

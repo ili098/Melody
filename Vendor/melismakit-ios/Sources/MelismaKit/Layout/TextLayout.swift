@@ -649,14 +649,10 @@ final class TextLayoutEngine {
                 }
                 hasPlacedContentInRow = true
                 let baseRuns = fontRuns(text, config: config, size: fontSize)
-                // 复用 measuredWidth 的缓存：同一文本的预测量（atomWidths）与本处
-                // 的居中宽度只做一次 Core Text 整形。
                 let baseX = max(0, (w - baseWidth(of: atom)) / 2)
                 let mainY = hasRuby ? fontSize*0.5 : 0
                 var pieces: [GlyphPlacement] = []
                 if atom.emphasis != nil && config.effects.isEmphasisEnabled {
-                    // 逐字符保持字形身份与时间；同一 run 内只解析一次字体，
-                    // 宽度仍按字符逐个度量。
                     var cx = baseX
                     var charIndex = 0
                     for run in baseRuns {
@@ -1016,8 +1012,8 @@ func naturalBreaks(widths: [Double], texts: [String], width: Double) -> Set<Int>
 }
 
 /// Pulls the trailing chunk of the penultimate row onto the final row when
-/// soft wrapping would otherwise strand a single CJK character (孤字) or a
-/// single short Latin word (孤词) on the last line of a paragraph.
+/// soft wrapping would otherwise strand a single CJK character or a
+/// single short Latin word on the last line of a paragraph.
 func preventOrphanBreak(breaks: Set<Int>, widths: [Double], texts: [String], width: Double) -> Set<Int> {
     let n = widths.count
     guard n > 1, !breaks.isEmpty else { return breaks }

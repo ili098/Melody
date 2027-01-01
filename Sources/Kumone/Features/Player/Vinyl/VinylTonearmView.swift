@@ -1,7 +1,7 @@
 import QuartzCore
 import SwiftUI
 
-/// Vector mechanical tonearm (唱臂与唱针) matching vintage turntable styling.
+/// Vector mechanical tonearm matching vintage turntable styling.
 /// Features metallic pivot base, curved tonearm tube, counterweight, headshell, cartridge, stylus tip,
 /// and smooth engaging/disengaging rotation animation.
 public struct VinylTonearmView: View {
@@ -22,11 +22,11 @@ public struct VinylTonearmView: View {
         let pivotSize = width * 0.46
 
         ZStack(alignment: .top) {
-            // 1. Static Pivot Base (固定底座)
+            // 1. Static Pivot Base
             pivotBase(size: pivotSize)
                 .zIndex(3)
 
-            // 2. Rotating Arm Assembly (可旋转的臂杆总成)
+            // 2. Rotating Arm Assembly
             EngagingTonearm(
                 arm: armAssembly(width: width, height: height),
                 engaged: isPlaying,
@@ -63,7 +63,7 @@ public struct VinylTonearmView: View {
                 .blur(radius: 3)
                 .offset(y: 2)
 
-            // Outer metallic rim (拉丝金属外环)
+            // Outer metallic rim
             Circle()
                 .fill(
                     LinearGradient(
@@ -78,7 +78,7 @@ public struct VinylTonearmView: View {
                         .stroke(Color.white.opacity(0.5), lineWidth: 0.8)
                 }
 
-            // Dark inner disc (暗色内圈台架)
+            // Dark inner disc
             Circle()
                 .fill(
                     RadialGradient(
@@ -90,7 +90,7 @@ public struct VinylTonearmView: View {
                 )
                 .frame(width: size * 0.80, height: size * 0.80)
 
-            // Inner pivot chrome cap (中心高光轴承盖)
+            // Inner pivot chrome cap
             Circle()
                 .fill(
                     LinearGradient(
@@ -102,7 +102,7 @@ public struct VinylTonearmView: View {
                 .frame(width: size * 0.40, height: size * 0.40)
                 .shadow(color: .black.opacity(0.4), radius: 1, y: 1)
 
-            // Center bearing screw (中心紧固螺栓)
+            // Center bearing screw
             Circle()
                 .fill(Color(white: 0.12))
                 .frame(width: size * 0.14, height: size * 0.14)
@@ -117,7 +117,7 @@ public struct VinylTonearmView: View {
         let tubeWidth: CGFloat = max(3.5, width * 0.058)
 
         return ZStack(alignment: .top) {
-            // Counterweight behind the pivot (后置金属配重坨)
+            // Counterweight behind the pivot
             Capsule()
                 .fill(
                     LinearGradient(
@@ -135,7 +135,7 @@ public struct VinylTonearmView: View {
                 .blur(radius: 2.5)
                 .offset(x: 2, y: 3)
 
-            // Curved Metallic Tonearm Tube (S型高光金属臂杆)
+            // Curved Metallic Tonearm Tube
             TonearmPath()
                 .stroke(
                     LinearGradient(
@@ -151,7 +151,7 @@ public struct VinylTonearmView: View {
                     style: StrokeStyle(lineWidth: tubeWidth, lineCap: .round, lineJoin: .round)
                 )
 
-            // Headshell & Cartridge at the bottom-left of the arm curve (唱头架与唱针)
+            // Headshell & Cartridge at the bottom-left of the arm curve
             headshellAndCartridge(width: width, height: height)
         }
         .frame(width: width, height: height)
@@ -178,7 +178,7 @@ public struct VinylTonearmView: View {
                         .stroke(Color.white.opacity(0.35), lineWidth: 0.8)
                 }
 
-            // Finger lift handle on headshell side (唱头提手把柄)
+            // Finger lift handle on headshell side
             Capsule()
                 .fill(
                     LinearGradient(
@@ -190,7 +190,7 @@ public struct VinylTonearmView: View {
                 .frame(width: 2.5, height: headHeight * 0.45)
                 .offset(x: headWidth * 0.52, y: -headHeight * 0.1)
 
-            // Cartridge body & Stylus needle indicator (红白经典唱头与银色探针)
+            // Cartridge body & Stylus needle indicator
             VStack(spacing: 0) {
                 Spacer()
                 // Red cartridge band
@@ -204,7 +204,7 @@ public struct VinylTonearmView: View {
                     )
                     .frame(width: headWidth * 0.65, height: 4.5)
 
-                // Silver stylus needle point (探针针尖)
+                // Silver stylus needle point
                 Triangle()
                     .fill(Color(white: 0.95))
                     .frame(width: 3, height: 3.5)

@@ -238,7 +238,7 @@ extension TransitionPlanner.Config {
               "回声间隔的上限（秒），太长会拖沓。",
               0.1, 3, 0.01, 2, \.echoDelayMax),
 
-        // --- Stem layer. Only read when人声分离可用；关掉时这四项完全不参与判断。
+        // Stem layer. Only read when
         field("stemVocalActiveRatio", "stem",
               "出曲的交接窗口里人声要有平常的几倍密，才值得动用人声分离。"
                   + "调小 = 更容易升级到 stem 手法，但也更容易选到其实没什么人声的段落。"
@@ -330,7 +330,6 @@ extension TransitionPlanner.Config {
                       + "没有分析的第一次播放也一样。关 = 照常按信号规划转场。",
                   \.albumSequentialGapless),
 
-        // --- Intent layer (P3). 默认整层关闭；关着的时候一个信号都不算，逐字段回到今天。
         boolField("intentEnabled", "intent",
                   "开 = 先问“这一对在文化上该怎么接”，再决定允许哪一类手法："
                       + "摇滚类克制（只给短的分段交叉淡入）、"
@@ -383,8 +382,6 @@ extension TransitionPlanner.Config {
                   + "切的前提。比 vocalClashRatio 严得多：“没人唱”比“不会打架”强得多。",
               0.1, 1.2, 0.05, 2, \.intentInstrumentalEdgeRatio),
 
-        // --- 高潮延长 + 人声悬崖。**不属于意图层**：这是选点上的修正，
-        // 意图层开不开都生效（语料证据见 `climaxExtendPostChorus` 的注释）。
         boolField("climaxExtendPostChorus", "structure",
                   "开 = 末段副歌之后如果紧跟着一个“只出现过一次、而且人声很密”的段落，"
                       + "把禁切区一路延到那个段落结束——歌还没唱完。"
@@ -406,8 +403,7 @@ extension TransitionPlanner.Config {
                   + "调小 = 更多候选被认成悬崖，重排更激进。",
               0.05, 1.5, 0.05, 2, \.vocalCliffDrop),
 
-        // --- Structure layer. 只在这首歌的分析里带着段落（v7 sidecar、分段器够有把握）
-        // 时才被读到；没有段落的歌整块都不参与判断。
+        // Structure layer. v7 sidecar
         boolField("useStructureOutPoints", "structure",
                   "开 = 出点优先从段落边界里选（末段副歌唱完 > 任意副歌结束 > 任意段落边界），"
                       + "能量跳变打分的老候选退到最后当兜底；关 = 完全回到今天的行为。",

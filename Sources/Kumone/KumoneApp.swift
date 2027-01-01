@@ -54,7 +54,7 @@ public struct KumoneApp: App {
                 Divider()
 
                 // One shortcut for the whole queue-order cycle, like the button
-                // it mirrors: ⇧⌘S walks 列表 → 随机 → AutoMix → 列表, and the
+                // it mirrors: ⇧⌘S walks → → AutoMix →, and the
                 // third stop is simply absent where it could do nothing.
                 Button("播放顺序") { player.cycleQueueOrder() }
                     .keyboardShortcut(shortcuts.shortcut(for: .cycleQueueOrder, isGlobal: false).keyboardShortcut)

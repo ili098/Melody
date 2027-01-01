@@ -1,6 +1,6 @@
 import Foundation
 
-// 转场即乐谱 — the data model. See docs/automix-score-predev.md §2.1.
+// the data model. See docs/automix-score-predev.md §2.1.
 //
 // Everything the engine says about "when does what happen" is a continuous
 // quantity: seconds and slopes. A club gesture is not. Cut-on-the-one is a

@@ -25,7 +25,7 @@ struct TrackRow: View {
     var playability: TrackPlayability = .playable
     /// Extra trailing text (e.g. play count for recents).
     var trailingText: String?
-    /// Set when the row lives inside a user's own playlist (enables 删除).
+    /// Set when the row lives inside a user's own playlist.
     var removableFromPlaylistID: Int?
     var onRemoved: (() -> Void)?
     var onRecommendationReplaced: ((Track) -> Void)?

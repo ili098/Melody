@@ -236,7 +236,7 @@ final class MusicClient: @unchecked Sendable {
 
     /// POST to `https://<web host>/api<path>` with a plain form, as a
     /// browser. Only for what the risk control refuses through the eapi
-    /// with -460, 检测到您的网络环境存在风险: the phone-number login and
+    /// with -460,: the phone-number login and
     /// following an artist.
     func api(_ path: String, _ form: [String: String] = [:]) async throws -> Data {
         let authentication = authenticationState

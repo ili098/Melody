@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "查看评论" in a song's menus. Cloud uploads have no public thread.
+/// in a song's menus. Cloud uploads have no public thread.
 struct SongCommentsMenuButton: View {
     let track: Track
     var showsIcons = false

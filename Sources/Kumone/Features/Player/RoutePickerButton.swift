@@ -75,28 +75,24 @@ import AppKit
 /// macOS output picker: a popover modelled on Control Centre's Sound module.
 ///
 /// ```
-/// 输出设备
-/// (◉) 系统默认                  ✓     ← follows macOS; subtitle = what it resolves to
-///     Mac mini 扬声器
-/// 此 Mac
-/// (◯) Mac mini 扬声器                 ← built-in speakers / headphone jack
-/// 外接设备
+/// (◉) ✓ ← follows macOS; subtitle = what it resolves to
+/// (◯) Mac mini ← built-in speakers / headphone jack
 /// (◯) OF27UT Pro   HDMI               ← wired, then Bluetooth
-/// 虚拟设备                              ← only when there are any
+/// ← only when there are any
 /// AirPlay
-///     AirPlay 音箱需先在控制中心…        ← hint, only when none are listed
+/// AirPlay ← hint, only when none are listed
 /// ─────────
-/// 声音设置…                            ← System Settings › Sound
+/// ← System Settings › Sound
 /// ```
 ///
 /// A popover rather than a `Menu`: a menu cannot carry the explanatory hint
-/// for the empty AirPlay section, a two-line row ("系统默认" over the device
+/// for the empty AirPlay section, a two-line row ( over the device
 /// it resolves to) or icon wells, and the player bar already hosts a popover
 /// (`VolumeControl`) without focus or dismissal trouble. Rows are listed
 /// from `AudioOutputDevices.sections`, which only ever contains devices that
 /// can actually be selected.
 ///
-/// "系统默认" is not a device — it follows whatever macOS is routing to, which
+/// is not a device — it follows whatever macOS is routing to, which
 /// is also how an AirPlay receiver picked in Control Centre reaches Kumone.
 struct OutputDevicePicker: View {
     var diameter: CGFloat = 40
@@ -415,7 +411,7 @@ private extension AudioOutputGroup {
 }
 
 private extension AudioOutputKind {
-    /// The picker's secondary line — the "类型" column of System Settings ›
+    /// The picker's secondary line — the column of System Settings ›
     /// Sound, for the sections whose header does not already say it.
     var transportLabel: Text? {
         switch self {

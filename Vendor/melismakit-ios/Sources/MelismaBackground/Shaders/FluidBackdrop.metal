@@ -205,7 +205,7 @@ vertex SilkMeshOut silk_mesh_vertex(
     float foldIntensity = clamp(u.params.y, 0.0, 1.0);
     float pauseRelax = clamp(u.tone.y, 0.0, 1.0);
 
-    // On pause (pauseRelax 0 -> 1), pinched curves smoothly unfold and expand outward 1.22x ("舒展")
+    // On pause (pauseRelax 0 -> 1), pinched curves smoothly unfold and expand outward 1.22x
     float2 unfoldedPos = v.foldAAndUV.xy * (1.0 + pauseRelax * 0.22);
     float2 pos = mix(unfoldedPos, v.foldBAndPad.xy, morphProgress * foldIntensity * (1.0 - pauseRelax));
 

@@ -543,7 +543,7 @@ struct NowPlayingView: View {
     /// `TimelineView` drives the phase rather than a `repeatForever`
     /// animation on `@State`: the artwork image arrives asynchronously, and an
     /// image inserted after the animation started inherited its end value and
-    /// stayed still — the reported "动态背景不动".
+    /// stayed still — the reported.
     private struct AnimatedKaraokeBackdrop: View {
         let image: PlatformImage?
         let colors: ArtworkColors

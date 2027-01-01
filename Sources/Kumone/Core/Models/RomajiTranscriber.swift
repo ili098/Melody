@@ -35,7 +35,7 @@ enum RomajiTranscriber {
         guard !trimmed.isEmpty else { return nil }
 
         // The analyser answers with the dictionary reading, which for a
-        // handful of words is not the one anybody sings: 私 comes back as
+        // handful of words is not the one anybody sings: comes back as
         // わたくし. Rewriting those to kana first is what turns `watakushi`
         // into `watashi`.
         let source = ReadingOverrides.applied(to: trimmed) as CFString

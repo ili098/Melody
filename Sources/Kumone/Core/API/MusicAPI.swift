@@ -166,7 +166,7 @@ enum MusicAPI {
     }
 
     /// Through the eapi as the desktop client likes a
-    /// song: the web API answers "当前环境异常，已取消喜欢" to a client its
+    /// song: the web API answers to a client its
     /// risk control does not recognize, and the heart goes back.
     static func likeTrack(id: Int, like: Bool) async throws {
         _ = try await eapi(CodeOnly.self, "/radio/like",
@@ -223,7 +223,7 @@ enum MusicAPI {
         let data: Body?
     }
 
-    /// The official 最近播放 list: songs in the order they were last played,
+    /// The official list: songs in the order they were last played
     /// on any device of the account. `/v1/play/record` (`playRecords`) is the
     /// listening ranking instead, ordered by play count (#198).
     static func recentSongs(limit: Int = 300, using client: MusicClient = .shared) async throws -> [RecentPlay] {
@@ -263,9 +263,9 @@ enum MusicAPI {
         _ = try await eapi(CodeOnly.self, "/cloud/del", ["songIds": "[\(id)]"])
     }
 
-    /// `startplay` weblog — writes the song into the 最近播放 (recent-plays)
+    /// `startplay` weblog — writes the song into the (recent-plays)
     /// list. The service needs this *and* the `play` weblog; sending only `play`
-    /// (as before) bumped the listening ranking but never wrote 最近播放 (#33).
+    /// (as before) bumped the listening ranking but never wrote (#33).
     static func scrobbleStart(trackID: Int, sourceID: Int) async {
         await sendWeblog([[
             "action": "startplay",
@@ -561,7 +561,7 @@ enum MusicAPI {
         let data: [Item]?
     }
 
-    /// 心动模式 — generates a heartbeat-mode queue from a seed song in a playlist.
+    /// generates a heartbeat-mode queue from a seed song in a playlist.
     static func intelligenceList(songID: Int, playlistID: Int) async throws -> [Track] {
         let resp = try await eapi(IntelligenceResponse.self, "/playmode/intelligence/list",
                                   ["songId": songID, "type": "fromPlayOne",
@@ -607,7 +607,7 @@ enum MusicAPI {
     /// transit. The first request after the app sat idle often lands on a
     /// pooled connection the server already closed; URLSession retries a GET
     /// on its own but not this POST, so the first song played failed with
-    /// 无法播放 while a second try a moment later worked (#210). Reading a
+    /// while a second try a moment later worked (#210). Reading a
     /// playback URL changes nothing, so asking twice is safe.
     static func songURLRetrying(ids: [Int], level: String, using client: MusicClient = .shared,
                                 retryDelay: Duration = .milliseconds(400)) async throws -> [SongURLData] {

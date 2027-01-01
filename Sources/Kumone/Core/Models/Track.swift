@@ -191,7 +191,7 @@ enum TrackPlayability: Hashable {
 
 extension Track {
     /// Mirrors YesPlayMusic's `isTrackPlayable` decision chain,
-    /// with the VIP check widened to cover 黑胶 SVIP (vipType 110 etc).
+    /// with the VIP check widened to cover SVIP (vipType 110 etc).
     func playability(privilege: TrackPrivilege?, isLoggedIn: Bool, vipType: Int) -> TrackPlayability {
         let privilege = privilege ?? embeddedPrivilege
         if let pl = privilege?.pl, pl > 0 { return .playable }

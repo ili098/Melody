@@ -21,9 +21,9 @@ final class AudioOutputController: ObservableObject {
     @Published private(set) var devices: [AudioOutputDevice] = []
     /// What the menu shows a checkmark against.
     @Published private(set) var selection: AudioOutputSelection = .systemDefault
-    /// What "系统默认" currently resolves to. Published separately because a
+    /// What currently resolves to. Published separately because a
     /// default-output change leaves `devices` untouched, and the picker's
-    /// "系统默认 · …" line and the button's highlight both depend on it.
+    /// line and the button's highlight both depend on it.
     @Published private(set) var defaultDeviceID: AudioDeviceID?
 
     private var state = AudioOutputSelectionState()
@@ -50,13 +50,13 @@ final class AudioOutputController: ObservableObject {
             selection: selection, devices: devices, defaultID: defaultDeviceID)
     }
 
-    /// Name of the device "系统默认" resolves to, when known.
+    /// Name of the device resolves to, when known.
     var systemDefaultName: String? {
         AudioOutputDevices.systemDefaultName(defaultID: defaultDeviceID, devices: devices)
     }
 
     /// The name shown on the button's tooltip / VoiceOver value: the chosen
-    /// device, or "系统默认 · <device>" when following the default.
+    /// device, or when following the default.
     var currentDisplayName: String {
         if case .device(let uid) = selection,
            let device = devices.first(where: { $0.uid == uid }) {

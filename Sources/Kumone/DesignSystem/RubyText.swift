@@ -47,22 +47,22 @@ enum RubyAttributedString {
                 continue
             }
             // An annotated run has to stay a *single* attribute run. Core Text
-            // draws the annotation once per run, so colouring 気 and 分
+            // draws the annotation once per run, so colouring and
             // separately as the wipe passes between them repeats きぶん over
             // each of them and prises the pair apart. The run fades as a whole
             // instead, on the mean of the characters it covers.
             let level = span.map { $0.reduce(0, +) / Double(max($0.count, 1)) } ?? 1
 
             // `.auto` alignment spreads the reading evenly across its base,
-            // which at lyric sizes reads as loose tracking: あなた over 貴方
+            // which at lyric sizes reads as loose tracking: あなた over
             // comes out あ な た. Centring keeps it together.
             //
             // A reading too wide for its base still has to go somewhere, and
             // overhanging the neighbouring kana is what Japanese typesetting
             // does. Scaling it down to fit instead would keep every line at its
             // unannotated width, but the reading size would then swing with the
-            // ratio: なみだ over 涙 would render two thirds the size of あじ
-            // over 味, in the same line. Ruby is set at one size.
+            // ratio: なみだ over would render two thirds the size of あじ
+            // over, in the same line. Ruby is set at one size.
             let annotation = CTRubyAnnotationCreateWithAttributes(
                 .center, .auto, .before, ruby as CFString,
                 [

@@ -1,7 +1,7 @@
 import Foundation
 import MelismaModel
 
-/// Detects instrumental placeholder lyrics (e.g. "纯音乐，请欣赏") without false positives on real songs.
+/// Detects instrumental placeholder lyrics (e.g. ) without false positives on real songs.
 internal enum InstrumentalDetector {
     private static let placeholderPatterns: Set<String> = [
         "纯音乐请欣赏",

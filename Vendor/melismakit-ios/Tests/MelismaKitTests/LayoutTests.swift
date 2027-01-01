@@ -643,7 +643,7 @@ final class LayoutTests: XCTestCase {
 
     func testEachSyllableStartsUnderItsOwnCharacter() throws {
         // Apple sidecars often author one span over several characters, and
-        // sometimes over a space ("歡 什麼都不"). Every syllable must still
+        // sometimes over a space. Every syllable must still
         // start under its own glyph, and no two syllables may touch.
         let ttml = """
         <tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word" xml:lang="zh-Hant"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><transliterations><transliteration xml:lang="zh-Latn-pinyin"><text for="L1"><span begin="1.000" end="1.600" xmlns="http://www.w3.org/ns/ttml">ni xi</span> <span begin="1.600" end="3.000" xmlns="http://www.w3.org/ns/ttml">huan shen me dou bu</span> <span begin="3.000" end="3.500" xmlns="http://www.w3.org/ns/ttml">shuo</span></text></transliteration></transliterations></iTunesMetadata></metadata></head><body><div><p begin="1.000" end="3.500" itunes:key="L1"><span begin="1.000" end="1.600">你喜</span><span begin="1.600" end="3.000">歡 什麼都不</span><span begin="3.000" end="3.500">說</span></p></div></body></tt>
@@ -756,7 +756,7 @@ final class LayoutTests: XCTestCase {
 
     func testNaturalBreaksPreventSingleCharacterCJKOrphan() {
         // 7 CJK characters in a 6-character column: greedy wrapping would leave
-        // "身" alone on line 2; anti-orphan pulls "身外" down to form "身外身".
+        // alone on line 2; anti-orphan pulls down to form.
         let texts = ["还要", "见", "那", "身外", "身"]
         let widths = [60.0, 30.0, 30.0, 60.0, 30.0]
         let breaks = naturalBreaks(widths: widths, texts: texts, width: 180.0)

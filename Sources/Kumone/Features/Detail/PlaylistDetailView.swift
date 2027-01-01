@@ -37,7 +37,7 @@ struct PlaylistDetailView: View {
         #endif
     }
 
-    /// The account's own 我喜欢的音乐, whose 更多 menu also offers sorting.
+    /// The account's own, whose menu also offers sorting.
     private var isOwnLikedSongs: Bool {
         model.detail?.specialType == 5 && isOwnPlaylist
     }
