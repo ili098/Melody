@@ -792,6 +792,7 @@ struct NowPlayingView: View {
 
             ZStack {
                 immersiveArtworkContent(artworkDimension: artworkDimension)
+                    .offset(y: -16)
                     .padding(.bottom, immersiveChromeHeight)
                     .opacity(showsExpandedArtwork ? 1 : 0)
                     .allowsHitTesting(showsExpandedArtwork)
