@@ -10,7 +10,7 @@
 
 # Melody
 
-**Melody 是基于 Kumone 的第三方网易云音乐 iOS 播放器，加入了歌词匹配、LX 自定义音源等特色功能。**
+**面向 iPhone 与 iPad，使用原生 SwiftUI 构建的第三方网易云音乐播放器**
 
 [![License](https://img.shields.io/github/license/ili098/Melody)](LICENSE)
 [![Download](https://img.shields.io/github/v/release/ili098/Melody)](https://github.com/ili098/Melody/releases)
