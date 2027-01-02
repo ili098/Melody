@@ -13,54 +13,33 @@
 
 ### Fixed
 
-- Update check now falls back to the release page when the GitHub API is unreachable, instead of reporting a loading failure.
-- Lyrics matching settings no longer show the extra explanatory notes.
-
-### Improved
-
-- Immersive player artwork sits higher and scales proportionally on large and small iPhones, keeping the same look as on iPhone 14 Pro.
-
----
-
-### 修复
-
-- 检查更新在 GitHub 接口不通时自动改走发布页，不再报数据加载失败。
-- 歌词匹配设置页删掉多余的说明文字。
-
-### 改进
-
-- 沉浸播放页大封面上移，并按大屏小屏等比缩放，效果与 iPhone 14 Pro 上一致。
-
+- Lyrics matching notes are back, rewritten in short plain sentences.
+- Beat vignette notes are simplified.
 
 ### Added
 
-- The lyrics component switch moved from the player page features to the main settings page, directly under player page mode, and now uses the same picker as audio quality.
-- 推荐, 精选, 漫游, 搜索 and 我的 use the system inline-large title style: the title sits higher, collapses together with the bar, and leaves room for a trailing settings button, which only 我的 has.
-- The iOS job builds with Xcode 27 against the iOS 27 SDK, so the system tab bar, navigation bars and sheets adopt the current Liquid Glass materials.
-
-### Fixed
-
-- The tab bar keeps its five plain tabs: the search role that split search into a separate button is reverted.
+- With smart matching off, lyrics now come from the first platform in the platform order.
 
 ### Improved
 
-- The vendored Metal lyrics component is updated from MelismaKit 1.2.0 to 1.3.0 (cleaning and repair fixes, privacy manifests, DocC catalogs, timing cleanup); the legacy component is untouched.
+- "Online TTML lyrics" is renamed to "Fetch AMLL TTML lyrics".
+- The LX custom source description in the README is simplified.
 
 ---
 
-### 新增
-
-- 歌词组件开关从播放页功能移到设置主页面「播放页模式」正下方，改用和音质相同的 Picker。
-- 推荐、精选、漫游、搜索、我的改用系统 inline-large 大标题：标题位置更靠上、随导航栏收起，右侧留出设置按钮，且该按钮只在「我的」出现。
-- iOS 构建改用 Xcode 27 / iOS 27 SDK，系统底部栏、导航栏和弹窗自动采用最新的液态玻璃材质。
-
 ### 修复
 
-- 底部栏保持五个普通标签，把搜索拆成独立按钮的 search role 已还原。
+- 歌词匹配的说明改回来了，并改成一句一句的大白话，容易看懂。
+- 重拍暗角的说明改简单了。
+
+### 新增
+
+- 关闭智能匹配后，会自动用平台顺序里的第一个平台取歌词。
 
 ### 改进
 
-- 内置的 Metal 歌词组件从 MelismaKit 1.2.0 升到 1.3.0（清理与修复规则、隐私清单、DocC、计时清理）；旧版组件未改动。
+- “在线 TTML 歌词”改名为“拉取 AMLL TTML 歌词”。
+- README 里 LX 自定义音源的介绍改简单了。
 
 ## 0.3.111 - 2026-12-07
 
