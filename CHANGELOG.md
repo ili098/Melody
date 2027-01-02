@@ -13,18 +13,23 @@
 
 ### Added
 
-- Credits now open on their own page in Settings, with this project's address at the top.
-- The fluid artwork background is back in the player background options, renamed to "MelismaKit background".
-- Landscape immersive player transport buttons no longer have circular backgrounds.
+- Added a dedicated Credits page in Settings, with the project repository address shown at the top.
+- Restored the fluid artwork background in the player background options, renamed to "MelismaKit background".
+
+### Improved
+
+- Removed the circular backgrounds from the transport buttons in the landscape immersive player.
 
 ---
 
 ### 新增
 
-- 设置里的致谢改成单独一页，点进去看，上面写了本项目地址。
-- 封面流体背景彻底解封，改名为「MelismaKit 背景」，在播放器背景里可选。
-- 横屏沉浸播放页底部按钮去掉圆圈底，只剩图标。
+- 设置中新增独立的「致谢」页面，页面顶部附本项目仓库地址。
+- 恢复播放器背景中的流体封面背景选项，并更名为「MelismaKit 背景」。
 
+### 改进
+
+- 移除横屏沉浸播放页底部播放控制按钮的圆形背景。
 
 ## 2.1.0 - 2027-01-02
 
