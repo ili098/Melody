@@ -716,11 +716,8 @@ final class SettingsManager: ObservableObject {
         audioCacheSizeMB = normalizedAudioCacheSizeMB
         defaults.set(normalizedAudioCacheSizeMB, forKey: Keys.audioCacheSizeMB)
         appearance = defaults.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .auto
-        let storedPlayerBackgroundStyle = defaults.string(forKey: Keys.playerBackgroundStyle)
+        playerBackgroundStyle = defaults.string(forKey: Keys.playerBackgroundStyle)
             .flatMap(PlayerBackgroundStyle.init) ?? .artworkGradient
-        playerBackgroundStyle = storedPlayerBackgroundStyle == .fluidArtwork
-            ? .artworkGradient
-            : storedPlayerBackgroundStyle
         showBeatVignette = defaults.object(forKey: Keys.showBeatVignette) as? Bool ?? false
         beatVignetteIntensity = defaults.string(forKey: Keys.beatVignetteIntensity)
             .flatMap(BeatVignetteIntensity.init) ?? .medium

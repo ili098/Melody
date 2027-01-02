@@ -55,6 +55,8 @@ struct SettingsSheet: View {
                         LyricsAppearanceView()
                     case .lyricMatching:
                         LyricMatchingSettingsView()
+                    case .credits:
+                        CreditsView()
                     }
                 }
         }
@@ -79,6 +81,7 @@ struct SettingsView: View {
         case lxSources
         case lyricsAppearance
         case lyricMatching
+        case credits
         #if os(iOS)
         case soundEffects
         case tabBar
@@ -187,7 +190,7 @@ struct SettingsView: View {
                 Toggle("动态封面", isOn: $settings.animatedArtwork)
                 #if os(iOS)
                 Picker("播放器背景", selection: $settings.playerBackgroundStyle) {
-                    ForEach(PlayerBackgroundStyle.allCases.filter { $0 != .fluidArtwork }) { style in
+                    ForEach(PlayerBackgroundStyle.allCases) { style in
                         Text(style.displayName).tag(style)
                     }
                 }
@@ -367,18 +370,9 @@ struct SettingsView: View {
                 }
             }
 
-            Section("致谢") {
-                Link(destination: URL(string: "https://github.com/missuo/kumone")!) {
-                    LabeledContent("Kumone", value: "上游项目")
-                }
-                Link(destination: URL(string: "https://github.com/kmgcc/melismakit")!) {
-                    LabeledContent("MelismaKit", value: "歌词与播放控件")
-                }
-                Link(destination: URL(string: "https://github.com/youshen2/MeloX")!) {
-                    LabeledContent("MeloX", value: "流动光影背景与重拍暗角")
-                }
-                Link(destination: URL(string: "https://github.com/lyswhut/lx-music-mobile")!) {
-                    LabeledContent("LX Music", value: "自定义音源规范")
+            Section {
+                NavigationLink(value: SettingsPage.credits) {
+                    Text("致谢")
                 }
             }
 
@@ -418,6 +412,8 @@ struct SettingsView: View {
                     LyricsAppearanceView()
                 case .lyricMatching:
                     LyricMatchingSettingsView()
+                case .credits:
+                    CreditsView()
                 }
             }
             .navigationBarBackButtonHidden()
@@ -430,6 +426,7 @@ struct SettingsView: View {
                     case .lxSources: Text("自定义音源").font(.headline)
                     case .lyricsAppearance: Text("播放页功能").font(.headline)
                     case .lyricMatching: Text("歌词匹配").font(.headline)
+                    case .credits: Text("致谢").font(.headline)
                     }
                 }
             }
@@ -537,3 +534,36 @@ struct SettingsWindowToolbar: NSViewRepresentable {
     }
 }
 #endif
+
+
+struct CreditsView: View {
+    var body: some View {
+        Form {
+            Section("本项目") {
+                Link(destination: URL(string: "https://github.com/ili098/Melody")!) {
+                    LabeledContent("Melody", value: "github.com/ili098/Melody")
+                }
+            }
+
+            Section("致谢") {
+                Link(destination: URL(string: "https://github.com/missuo/kumone")!) {
+                    LabeledContent("Kumone", value: "上游项目")
+                }
+                Link(destination: URL(string: "https://github.com/kmgcc/melismakit")!) {
+                    LabeledContent("MelismaKit", value: "歌词与播放控件")
+                }
+                Link(destination: URL(string: "https://github.com/youshen2/MeloX")!) {
+                    LabeledContent("MeloX", value: "流动光影背景与重拍暗角")
+                }
+                Link(destination: URL(string: "https://github.com/lyswhut/lx-music-mobile")!) {
+                    LabeledContent("LX Music", value: "自定义音源规范")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("致谢")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+}

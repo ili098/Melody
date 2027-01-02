@@ -11,7 +11,7 @@ enum PlayerBackgroundStyle: String, CaseIterable, Identifiable {
         switch self {
         case .artworkGradient: return String(localized: "封面渐变")
         case .flowingLight: return String(localized: "流动光影")
-        case .fluidArtwork: return String(localized: "封面流体")
+        case .fluidArtwork: return String(localized: "MelismaKit 背景")
         }
     }
 }
