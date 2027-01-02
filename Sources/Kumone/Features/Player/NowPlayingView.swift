@@ -504,14 +504,14 @@ struct NowPlayingView: View {
 
     private var landscapeTransportRow: some View {
         HStack(spacing: 14) {
-            circleButton(icon: "backward.fill", size: 18) {
+            circleButton(icon: "backward.fill", size: 18, plain: true) {
                 player.previous()
             }
             .accessibilityLabel("上一首")
 
-            playPauseButton(diameter: 50, glyphSize: 20)
+            playPauseButton(diameter: 50, glyphSize: 20, plain: true)
 
-            circleButton(icon: "forward.fill", size: 18) {
+            circleButton(icon: "forward.fill", size: 18, plain: true) {
                 player.next()
             }
             .accessibilityLabel("下一首")
@@ -1717,18 +1717,23 @@ struct NowPlayingView: View {
         .accessibilityIdentifier("nowPlayingTransport")
     }
 
-    private func playPauseButton(diameter: CGFloat = 58, glyphSize: CGFloat = 21) -> some View {
+    private func playPauseButton(
+        diameter: CGFloat = 58, glyphSize: CGFloat = 21, plain: Bool = false
+    ) -> some View {
         Button {
             player.togglePlayPause()
         } label: {
             ZStack {
-                Circle()
-                    .fill(.white)
-                    .frame(width: diameter, height: diameter)
-                    .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
+                if !plain {
+                    Circle()
+                        .fill(.white)
+                        .frame(width: diameter, height: diameter)
+                        .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
+                }
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: glyphSize, weight: .bold))
-                    .foregroundStyle(.black.opacity(0.85))
+                    .foregroundStyle(plain ? .white : .black.opacity(0.85))
+                    .frame(width: diameter, height: diameter)
                     .contentTransition(.opacity)
             }
         }
@@ -1775,13 +1780,15 @@ struct NowPlayingView: View {
     }
 
     private func circleButton(icon: String, size: CGFloat,
-                              tint: Color? = nil, action: @escaping () -> Void) -> some View {
+                              tint: Color? = nil, plain: Bool = false,
+                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: size, weight: .medium))
                 .foregroundStyle(tint ?? .white.opacity(0.8))
                 .frame(width: 40, height: 40)
-                .background(.white.opacity(0.1), in: Circle())
+                .background(
+                    plain ? Color.clear : .white.opacity(0.1), in: Circle())
         }
         .buttonStyle(.pressable)
     }
